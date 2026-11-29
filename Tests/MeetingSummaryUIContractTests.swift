@@ -285,7 +285,7 @@ struct MeetingSummaryUIContractTests {
         precondition(noteBrowser.contains("&& now.timeIntervalSince(firstSlotChangedAt) > 0.6"))
         precondition(noteBrowser.contains(".onChange(of: state.firstSlot) { _ in\n            firstSlotChangedAt = Date()"))
         // #768: the toolbar reads the note's work from the board.
-        precondition(noteBrowser.contains("noteWork.toolbarWork"), "the first transcription shows the toolbar")
+        precondition(noteBrowser.contains("NoteBrowserToolbarWork.work(") && noteBrowser.contains("isRetrying: appState.retryingItemIDs.contains(item.id)") && noteBrowser.contains("return work.toolbarWork"), "the first transcription shows the toolbar")
         // #689: while a transcription runs, the same slot cancels it, like
         // the iPhone. Nothing is saved, so the current transcript stays.
         precondition(noteBrowser.contains("appState.cancelTranscriptionRetry(item: item)"))

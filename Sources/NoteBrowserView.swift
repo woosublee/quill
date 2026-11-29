@@ -2576,6 +2576,20 @@ private struct NoteBrowserKeyCommandMonitor: NSViewRepresentable {
 
 // MARK: - Note Detail View
 
+/// The Note Browser toolbar's work for a note.
+enum NoteBrowserToolbarWork {
+    /// A retry started during Recover Again waits behind "Recovering…": the
+    /// board keeps `.recovering` until the recovery ends, and the retry
+    /// starts then. The toolbar shows it as the running retry meanwhile, as
+    /// before #886 (#888).
+    static func work(_ work: NoteWork, isRetrying: Bool, isAudioOnly: Bool) -> NoteToolbarWork {
+        if isRetrying, work.transcription == .recovering, work.cleanup == nil {
+            return isAudioOnly ? .transcribing : .retranscribing
+        }
+        return work.toolbarWork
+    }
+}
+
 private struct NoteDetailView: View {
     let item: PipelineHistoryItem
     let isSearchActive: Bool
@@ -3439,7 +3453,7 @@ private struct NoteDetailView: View {
     @ViewBuilder
     private var transcriptTabIndicator: some View {
         if isShowingSummaryTab {
-            if showsWorkOverText {
+            if showsRetryWorkStatus {
                 NoteWorkStatusIndicator(workStatusPresentation(retryingWorkStatus))
             } else if transcriptCandidate != nil {
                 Circle()
@@ -4138,7 +4152,18 @@ private struct NoteDetailView: View {
     /// The note's transcription work: a retranscription from here (or a
     /// resumed one), or the first transcription after its recording.
     private var toolbarWork: NoteToolbarWork {
-        noteWork.toolbarWork
+        NoteBrowserToolbarWork.work(
+            noteWork,
+            isRetrying: appState.retryingItemIDs.contains(item.id),
+            isAudioOnly: isAudioOnly
+        )
+    }
+
+    /// The Note Browser's retry has work on the board, over the text or
+    /// queued behind "Recovering…": the progress slot and the transcript
+    /// tab read its status.
+    private var showsRetryWorkStatus: Bool {
+        noteWork.isActive && appState.retryingItemIDs.contains(item.id)
     }
 
     /// Whether this note's running work can stop from here: a cleanup
@@ -4172,7 +4197,7 @@ private struct NoteDetailView: View {
             },
             // While retrying (or recovering) the progress slot says what
             // the overlay says.
-            progress: showsWorkOverText
+            progress: showsRetryWorkStatus
                 ? workStatusPresentation(retryingWorkStatus).title
                 : localizedCatalogString(toolbarWork.progressLabelKey),
             copy: localizedCatalogString("Copy content"),
