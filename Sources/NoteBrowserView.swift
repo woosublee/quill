@@ -3020,22 +3020,14 @@ private struct NoteDetailView: View {
                 }
                 contentArea
                     .overlay {
-                        // Retranscribing covers only the transcript; the
-                        // Summary tab stays usable meanwhile.
-                        if showsWorkOverText, selectedContentMode == .transcript || !showsSummaryTab {
-                            retryingOverlay
-                        } else if noteWork.transcription == .recovering {
-                            retryingOverlay
-                        } else if isGeneratingSummary,
-                                  selectedContentMode == .summary,
-                                  showsSummaryTab {
-                            // Same progress look as transcribing again (#262).
-                            NoteWorkStatusOverlay(workStatusPresentation(summaryWorkStatus))
-                        }
+                        workOverlay
+                            // The capsule comes and goes as it did with the
+                            // retry set (0.16 s), when the note's work moves
+                            // over its text. Only the capsule animates: the
+                            // transcript a finished retry saves in the same
+                            // change lands at once (#889).
+                            .animation(.easeOut(duration: 0.16), value: showsWorkOverText)
                     }
-                    // The capsule comes and goes as it did with the retry
-                    // set (0.16 s), now when the note's work moves over its text.
-                    .animation(.easeOut(duration: 0.16), value: showsWorkOverText)
             }
             // The recording's own note has nothing to act on yet, and
             // deleting it mid-recording would bring it back (#437).
@@ -4079,6 +4071,24 @@ private struct NoteDetailView: View {
             localize: { localizedCatalogString($0) },
             locale: Locale(identifier: preferredLocalizedStringLanguage())
         )
+    }
+
+    /// The work shown over the note's content.
+    private var workOverlay: some View {
+        ZStack {
+            // Retranscribing covers only the transcript; the
+            // Summary tab stays usable meanwhile.
+            if showsWorkOverText, selectedContentMode == .transcript || !showsSummaryTab {
+                retryingOverlay
+            } else if noteWork.transcription == .recovering {
+                retryingOverlay
+            } else if isGeneratingSummary,
+                      selectedContentMode == .summary,
+                      showsSummaryTab {
+                // Same progress look as transcribing again (#262).
+                NoteWorkStatusOverlay(workStatusPresentation(summaryWorkStatus))
+            }
+        }
     }
 
     /// Covers the note body while it is transcribed again, keeping the
