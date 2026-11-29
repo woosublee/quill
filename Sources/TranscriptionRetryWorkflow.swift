@@ -317,7 +317,9 @@ final class TranscriptionRetryWorkflow: @unchecked Sendable {
             session: session
         )
         state.retryingNoteIDs.insert(noteID)
-        if request.origin == .startupResume {
+        // Only a cloud job can read as resuming; a Local AI job resumed at
+        // launch on a cloud-transcribing note stays a retry.
+        if request.origin == .startupResume, case .cloud = request.execution {
             state.startupResumeNoteIDs.insert(noteID)
         } else {
             state.startupResumeNoteIDs.remove(noteID)

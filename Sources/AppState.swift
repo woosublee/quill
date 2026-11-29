@@ -3057,7 +3057,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         if let progress { sendNoteWork(.transcriptionProgressed(progress), noteID: noteID) }
     }
 
-    /// A saved first cloud transcription that resumed at launch: the note
+    /// A saved first cloud transcription that resumed at launch (the
+    /// workflow marks only cloud jobs): the note
     /// is still cloud-transcribing, with no text yet. It reads as a first
     /// transcription, "Resuming cloud transcription…" until its next upload,
     /// as before #886 (#887). A resumed retranscription stays a retry.
