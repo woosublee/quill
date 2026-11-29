@@ -14,6 +14,7 @@ enum AppStateNoteWorkTests {
         try await verifiesFirstTranscriptionProgress()
         try verifiesJobNoteMoves()
         try await verifiesImportLetsGoOfItsNote()
+        try await verifiesStartupResumeReadsAsResuming()
         print("AppStateNoteWorkTests passed")
     }
 
@@ -73,6 +74,71 @@ enum AppStateNoteWorkTests {
                 try expect(board.work(for: noteB.uuidString).isPostProcessing, "letting go of the note keeps its cleanup")
                 appState.finishTranscriptionJobForTesting(cleanupJob)
                 try expect(board.works[noteB.uuidString] == nil, "the job's finish ends its cleanup")
+            }
+        }
+    }
+
+    /// A first cloud transcription resumed at launch runs as a retry, but
+    /// reads "Resuming cloud transcription…" until its next upload, as before
+    /// #886 (#887). A saved retranscription resumed at launch, or a retry the
+    /// user started on the same kind of note, stays a retry (rule 1).
+    private static func verifiesStartupResumeReadsAsResuming() async throws {
+        try await AppStateTestStorage.withIsolatedStorage { environment in
+            let store = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
+            _ = try store.append(makeNote(id: noteA, status: NoteMachineStatus.cloudTranscribingStatus), maxCount: Int.max)
+            _ = try store.append(makeNote(id: noteB, status: "Post-processing succeeded"), maxCount: Int.max)
+            _ = try store.append(makeNote(id: noteC, status: NoteMachineStatus.cloudTranscribingStatus), maxCount: Int.max)
+            _ = try store.append(makeNote(id: noteD, status: NoteMachineStatus.cloudTranscribingStatus), maxCount: Int.max)
+            let appState = await MainActor.run { AppState(dependencies: environment.dependencies) }
+            try await MainActor.run {
+                let board = appState.noteWorkBoard
+                func progress(_ done: Int, _ total: Int, attempt: Int? = nil) -> CloudTranscriptionDisplayProgress {
+                    CloudTranscriptionDisplayProgress(completedChunkCount: done, totalChunkCount: total, activeAttempt: attempt)
+                }
+                @MainActor func transcription(_ id: UUID) -> NoteWork.Transcription? { board.work(for: id.uuidString).transcription }
+                let half = NoteWorkProgress(completed: 2, total: 4)
+
+                appState.setCloudTranscriptionProgressForTesting([noteA: progress(2, 4), noteB: progress(2, 4), noteC: progress(2, 4)])
+                appState.setStartupResumeRetryNoteIDsForTesting([noteA, noteB])
+                appState.retryingItemIDs.formUnion([noteA, noteB, noteC])
+                appState.noteRetriesChanged(from: [], progressBefore: [:])
+                try expect(transcription(noteA) == .resumingCloud(half), "a first cloud job resumed at launch reads as resuming")
+                guard case .resumingCloudTranscription? = board.work(for: noteA.uuidString).status else {
+                    throw Failure(description: "AppStateNoteWorkTests: the empty note reads \"Resuming cloud transcription…\"")
+                }
+                try expect(board.work(for: noteA.uuidString).toolbarWork == .transcribing, "its toolbar shows a first transcription")
+                try expect(transcription(noteB) == .running(.retranscription, half), "a resumed retranscription stays a retry")
+                try expect(transcription(noteC) == .running(.retranscription, half), "a retry the user started never resumes")
+
+
+                let before = appState.cloudTranscriptionProgressByHistoryID
+                appState.setCloudTranscriptionProgressForTesting([noteA: progress(2, 4, attempt: 1), noteB: progress(2, 4), noteC: progress(2, 4)])
+                appState.noteRetriesChanged(from: appState.retryingItemIDs, progressBefore: before)
+                try expect(transcription(noteA) == .running(.first, half), "the next upload transcribes, from the saved progress")
+
+                let uploading = appState.cloudTranscriptionProgressByHistoryID
+                appState.setCloudTranscriptionProgressForTesting([noteA: progress(3, 4), noteB: progress(2, 4), noteC: progress(2, 4)])
+                appState.noteRetriesChanged(from: appState.retryingItemIDs, progressBefore: uploading)
+                try expect(
+                    transcription(noteA) == .resumingCloud(NoteWorkProgress(completed: 3, total: 4)),
+                    "between uploads it reads as a first cloud transcription does"
+                )
+
+                let joined = appState.retryingItemIDs
+                appState.retryingItemIDs.subtract([noteA])
+                appState.setStartupResumeRetryNoteIDsForTesting([noteB])
+                appState.noteRetriesChanged(from: joined, progressBefore: appState.cloudTranscriptionProgressByHistoryID)
+                try expect(board.works[noteA.uuidString] == nil, "the resumed job's end leaves no work")
+
+                // A note whose board still holds a cleanup doesn't take the
+                // resume; it shows its first transcription running instead.
+                board.send(.cleanupStarted(), for: noteD.uuidString)
+                appState.setCloudTranscriptionProgressForTesting([noteD: progress(2, 4)])
+                appState.setStartupResumeRetryNoteIDsForTesting([noteD])
+                let beforeD = appState.retryingItemIDs
+                appState.retryingItemIDs.insert(noteD)
+                appState.noteRetriesChanged(from: beforeD, progressBefore: [:])
+                try expect(transcription(noteD) == .running(.first, half), "a resume the board can't take still shows the work")
             }
         }
     }
@@ -191,6 +257,8 @@ enum AppStateNoteWorkTests {
 
     private static let noteA = UUID(uuidString: "00000000-0000-0000-0000-0000000007A1")!
     private static let noteB = UUID(uuidString: "00000000-0000-0000-0000-0000000007B1")!
+    private static let noteC = UUID(uuidString: "00000000-0000-0000-0000-0000000007C1")!
+    private static let noteD = UUID(uuidString: "00000000-0000-0000-0000-0000000007D1")!
 
     private static func makeNote(id: UUID, status: String) -> PipelineHistoryItem {
         let isAudioOnly = status == NoteMachineStatus.audioOnlyStatus

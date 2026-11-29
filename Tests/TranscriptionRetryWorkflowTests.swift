@@ -970,6 +970,7 @@ struct TranscriptionRetryWorkflowTests {
         try await waitUntil { events.outcomes.count == 1 }
         try expect(workflow.state.progressByNoteID[item.id] == nil, "progress cleared")
         try expect(!workflow.state.retryingNoteIDs.contains(item.id), "retry state cleared")
+        try expect(workflow.state.startupResumeNoteIDs.isEmpty, "a manual retry is no startup resume")
     }
 
     @MainActor
@@ -2982,9 +2983,11 @@ struct TranscriptionRetryWorkflowTests {
             ),
             "startup seeded progress"
         )
+        try expect(workflow.state.startupResumeNoteIDs == [item.id], "a startup resume is marked as one (#887)")
         await gate.succeed(transcriptionResult(text: "resumed"))
         try await waitUntil { events.outcomes.count == 1 }
         try expect(workflow.state.progressByNoteID[item.id] == nil, "startup progress cleared")
+        try expect(workflow.state.startupResumeNoteIDs.isEmpty, "the mark goes with the retry")
     }
 
     nonisolated private static func fakeLocalAISnapshot(

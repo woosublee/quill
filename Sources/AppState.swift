@@ -3034,14 +3034,37 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// audio-only note for the first time) starts, unless the note is being
     /// recovered: "Recovering…" shows first, and the retry starts when it
     /// ends. Work that will report progress starts at 0% (rule 3). A retry
-    /// never reads as resuming (rule 1).
+    /// never reads as resuming (rule 1), apart from a first cloud
+    /// transcription resumed at launch (`resumesFirstCloudTranscription`).
     @MainActor
     func noteRetryStarted(noteID: UUID) {
         guard noteWork(noteID).transcription != .recovering else { return }
+        let rawProgress = cloudTranscriptionProgressByHistoryID[noteID]
+        let progress = rawProgress.flatMap(Self.noteWorkProgress)
+        if resumesFirstCloudTranscription(noteID: noteID) {
+            if let rawProgress, Self.isResumingCloudTranscription(rawProgress) {
+                sendNoteWork(.cloudTranscriptionResuming(progress), noteID: noteID)
+                // The board takes a resume only on a note without work; any
+                // other note still shows its first transcription running.
+                if noteWork(noteID).transcription != nil { return }
+            }
+            sendNoteWork(.transcriptionStarted(.first, reportsProgress: progress != nil), noteID: noteID)
+            if let progress { sendNoteWork(.transcriptionProgressed(progress), noteID: noteID) }
+            return
+        }
         let isAudioOnly = pipelineHistory.first { $0.id == noteID }?.machineStatus == .audioOnly
-        let progress = cloudTranscriptionProgressByHistoryID[noteID].flatMap(Self.noteWorkProgress)
         sendNoteWork(.transcriptionStarted(isAudioOnly ? .first : .retranscription, reportsProgress: progress != nil), noteID: noteID)
         if let progress { sendNoteWork(.transcriptionProgressed(progress), noteID: noteID) }
+    }
+
+    /// A saved first cloud transcription that resumed at launch: the note
+    /// is still cloud-transcribing, with no text yet. It reads as a first
+    /// transcription, "Resuming cloud transcription…" until its next upload,
+    /// as before #886 (#887). A resumed retranscription stays a retry.
+    @MainActor
+    func resumesFirstCloudTranscription(noteID: UUID) -> Bool {
+        guard startupResumeRetryNoteIDs.contains(noteID) else { return false }
+        return pipelineHistory.first { $0.id == noteID }?.machineStatus == .cloudTranscribing
     }
 
     /// The notes `retryingItemIDs` gained and lost since `before`, and the
@@ -3061,8 +3084,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         for noteID in retryingItemIDs.intersection(before) {
             let progress = cloudTranscriptionProgressByHistoryID[noteID]
-            guard progress != progressBefore[noteID], let progress,
-                  let shown = Self.noteWorkProgress(progress) else { continue }
+            guard progress != progressBefore[noteID], let progress else { continue }
+            let shown = Self.noteWorkProgress(progress)
+            if resumesFirstCloudTranscription(noteID: noteID), Self.isResumingCloudTranscription(progress) {
+                sendNoteWork(.cloudTranscriptionResuming(shown), noteID: noteID)
+                continue
+            }
+            guard let shown else { continue }
             sendNoteWork(.transcriptionProgressed(shown), noteID: noteID)
         }
     }
@@ -3072,7 +3100,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @MainActor
     func noteFirstTranscriptionProgressed(noteID: UUID, progress: CloudTranscriptionDisplayProgress) {
         guard !retryingItemIDs.contains(noteID) else {
-            if let shown = Self.noteWorkProgress(progress) {
+            if resumesFirstCloudTranscription(noteID: noteID), Self.isResumingCloudTranscription(progress) {
+                sendNoteWork(.cloudTranscriptionResuming(Self.noteWorkProgress(progress)), noteID: noteID)
+            } else if let shown = Self.noteWorkProgress(progress) {
                 sendNoteWork(.transcriptionProgressed(shown), noteID: noteID)
             }
             return
@@ -3140,6 +3170,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     private var transcriptionRetryWorkflowItemIDs: Set<UUID> = []
     private var transcriptionRetryWorkflowProgressIDs: Set<UUID> = []
+    /// Retrying notes whose saved job resumed at launch (#887). Set before
+    /// `noteRetriesChanged` reads it.
+    private(set) var startupResumeRetryNoteIDs: Set<UUID> = []
     @Published var lastTranscript: String = ""
     @Published var errorMessage: String?
     @Published private(set) var historyPersistenceWarning: QuillUserIssueRecord?
@@ -6903,6 +6936,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         transcriptionRetryWorkflowProgressIDs = Set(
             state.progressByNoteID.keys
         )
+        startupResumeRetryNoteIDs = state.startupResumeNoteIDs
         noteRetriesChanged(from: retryingBefore, progressBefore: progressBefore)
 
         var candidates: [UUID: String] = [:]
@@ -7436,6 +7470,18 @@ final class AppState: ObservableObject, @unchecked Sendable {
         guard job.liveNoteID != nil else { return }
         // The job's own cleanup choice can change the note's split.
         noteWorkBoard.setStage(noteCleanupStage(noteID: noteAfter), for: noteAfter.uuidString)
+    }
+
+    /// Test seams for what a retry reads (#887): the published chunk
+    /// progress, and which retries resumed at launch.
+    @MainActor
+    func setCloudTranscriptionProgressForTesting(_ progress: [UUID: CloudTranscriptionDisplayProgress]) {
+        cloudTranscriptionProgressByHistoryID = progress
+    }
+
+    @MainActor
+    func setStartupResumeRetryNoteIDsForTesting(_ noteIDs: Set<UUID>) {
+        startupResumeRetryNoteIDs = noteIDs
     }
 
     /// Test seams for the board's job paths (#886): a dictation import job,
