@@ -1287,6 +1287,27 @@ struct AppStateStorageSafetyTests {
             }
             try expect(!lockedWhileRecording, "Recover Again is locked while recording")
 
+            let lockedWhileRetrying = await MainActor.run { () -> Bool in
+                launched.retryingItemIDs.insert(recordingID)
+                defer { launched.retryingItemIDs.remove(recordingID) }
+                let item = launched.pipelineHistory.first { $0.id == recordingID }!
+                return launched.canRecoverRecordingAgain(item)
+            }
+            try expect(!lockedWhileRetrying, "Recover Again is locked while the note is retried (#891)")
+
+            let lockedWhileCleaning = await MainActor.run { () -> Bool in
+                launched.setPostProcessingNoteIDsForTesting([recordingID])
+                defer { launched.setPostProcessingNoteIDsForTesting([]) }
+                let item = launched.pipelineHistory.first { $0.id == recordingID }!
+                return launched.canRecoverRecordingAgain(item)
+            }
+            try expect(!lockedWhileCleaning, "Recover Again is locked while the note is cleaned up")
+            let unlocked = await MainActor.run { () -> Bool in
+                let item = launched.pipelineHistory.first { $0.id == recordingID }!
+                return launched.canRecoverRecordingAgain(item)
+            }
+            try expect(unlocked, "with no work left, Recover Again runs again")
+
             let failedAgain = try await recoverAgain(launched, id: recordingID)
             try expect(!failedAgain, "Recover Again reports a failure")
             let stillFailed = await MainActor.run {

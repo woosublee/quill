@@ -7481,6 +7481,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     @MainActor
+    func setPostProcessingNoteIDsForTesting(_ noteIDs: Set<UUID>) {
+        postProcessingNoteIDs = noteIDs
+    }
+
+    @MainActor
     func setStartupResumeRetryNoteIDsForTesting(_ noteIDs: Set<UUID>) {
         startupResumeRetryNoteIDs = noteIDs
     }
@@ -9417,12 +9422,29 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     /// Whether Recover Again can run for this note now. It stays locked
-    /// while recording and while the same note is being recovered.
+    /// while recording, while the same note is being recovered, and while
+    /// transcript work runs for it (`hasTranscriptWork`).
     @MainActor
     func canRecoverRecordingAgain(_ item: PipelineHistoryItem) -> Bool {
         item.unrecoveredRecordingContext?.kind == .recoveryFailed
             && !isRecording
             && !recoveringRecordingIDs.contains(item.id)
+            && !hasTranscriptWork(noteID: item.id)
+    }
+
+    /// Transcript work that runs for the note, or waits for its choice: a
+    /// retry (a retranscription or Retry Post-processing), a result waiting
+    /// to be compared, a first cloud transcription, or a cleanup. Recovering
+    /// under it would start its bar over and let its result land on the
+    /// recovered recording (#891). A retry started during the recovery
+    /// still waits for it (#888).
+    @MainActor
+    func hasTranscriptWork(noteID: UUID) -> Bool {
+        retryingItemIDs.contains(noteID)
+            || transcriptionCandidates[noteID] != nil
+            || transcriptionRetryWorkflow.state.candidateNoteIDs.contains(noteID)
+            || cloudTranscriptionHistoryCoordinator.activeSession(historyID: noteID) != nil
+            || postProcessingNoteIDs.contains(noteID)
     }
 
     /// Runs journal recovery again for one note's recording. The work runs
