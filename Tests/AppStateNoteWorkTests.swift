@@ -15,6 +15,8 @@ enum AppStateNoteWorkTests {
         try verifiesJobNoteMoves()
         try await verifiesImportLetsGoOfItsNote()
         try await verifiesStartupResumeReadsAsResuming()
+        try verifiesRetryQueuedBehindRecovery()
+        try await verifiesRetryAroundRecoverAgain()
         print("AppStateNoteWorkTests passed")
     }
 
@@ -139,6 +141,64 @@ enum AppStateNoteWorkTests {
                 appState.retryingItemIDs.insert(noteD)
                 appState.noteRetriesChanged(from: beforeD, progressBefore: [:])
                 try expect(transcription(noteD) == .running(.first, half), "a resume the board can't take still shows the work")
+            }
+        }
+    }
+
+    /// A retry started during Recover Again waits behind "Recovering…" (the
+    /// board keeps `.recovering`). The Note Browser's toolbar shows it as the
+    /// running retry, so ✨ and Retranscribe are off, as before #886 (#888).
+    /// Recovering alone has no toolbar work.
+    private static func verifiesRetryQueuedBehindRecovery() throws {
+        var recovering = NoteWork(stage: .off)
+        recovering.apply(.recoveringStarted)
+        try expect(NoteBrowserToolbarWork.work(recovering, isRetrying: false, isAudioOnly: false) == .none, "recovering alone runs no transcription")
+        try expect(NoteBrowserToolbarWork.work(recovering, isRetrying: true, isAudioOnly: false) == .retranscribing, "a queued retry is the running work")
+        try expect(NoteBrowserToolbarWork.work(recovering, isRetrying: true, isAudioOnly: true) == .transcribing, "an audio-only note is transcribed")
+
+        var running = NoteWork(stage: .off)
+        running.apply(.transcriptionStarted(.retranscription))
+        try expect(NoteBrowserToolbarWork.work(running, isRetrying: true, isAudioOnly: false) == .retranscribing, "a running retry reads from the board")
+        try expect(NoteBrowserToolbarWork.work(NoteWork(stage: .off), isRetrying: false, isAudioOnly: false) == .none)
+    }
+
+    /// Through AppState (#888): a retry started during Recover Again waits
+    /// behind "Recovering…", with the toolbar showing it as running work, and
+    /// starts when the recovery ends. A retry that ended during the recovery
+    /// leaves no cleanup behind.
+    private static func verifiesRetryAroundRecoverAgain() async throws {
+        try await AppStateTestStorage.withIsolatedStorage { environment in
+            let store = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
+            _ = try store.append(makeNote(id: noteA, status: "Post-processing succeeded"), maxCount: Int.max)
+            let appState = await MainActor.run { AppState(dependencies: environment.dependencies) }
+            try await MainActor.run {
+                let board = appState.noteWorkBoard
+                @MainActor func toolbar() -> NoteToolbarWork {
+                    NoteBrowserToolbarWork.work(
+                        board.work(for: noteA.uuidString),
+                        isRetrying: appState.retryingItemIDs.contains(noteA),
+                        isAudioOnly: false
+                    )
+                }
+
+                board.send(.recoveringStarted, for: noteA.uuidString)
+                try expect(toolbar() == .none, "recovering alone")
+                appState.retryingItemIDs.insert(noteA)
+                appState.noteRetriesChanged(from: [], progressBefore: [:])
+                try expect(board.work(for: noteA.uuidString).transcription == .recovering, "the retry waits behind the recovery")
+                try expect(toolbar() == .retranscribing, "the toolbar shows the waiting retry")
+                appState.noteRecoveryEnded(noteID: noteA)
+                try expect(board.work(for: noteA.uuidString).transcription == .running(.retranscription, nil), "the retry starts when the recovery ends")
+
+                // A retry that ran its cleanup and ended during the recovery.
+                board.send(.recoveringStarted, for: noteA.uuidString)
+                board.send(.cleanupStarted(), for: noteA.uuidString)
+                let joined = appState.retryingItemIDs
+                appState.retryingItemIDs.remove(noteA)
+                appState.noteRetriesChanged(from: joined, progressBefore: [:])
+                try expect(board.work(for: noteA.uuidString).transcription == .recovering, "Recovering… stays until the recovery ends")
+                appState.noteRecoveryEnded(noteID: noteA)
+                try expect(board.works[noteA.uuidString] == nil, "no cleanup is left once the recovery ends")
             }
         }
     }

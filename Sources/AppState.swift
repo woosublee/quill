@@ -9459,13 +9459,24 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     journalStore: journalStore
                 )
                 self.recoveringRecordingIDs.remove(id)
-                if self.noteWork(id).transcription == .recovering {
-                    // A retry that waited for the recovery starts now.
-                    self.sendNoteWork(.transcriptionEnded, noteID: id)
-                    if self.retryingItemIDs.contains(id) { self.noteRetryStarted(noteID: id) }
-                }
+                self.noteRecoveryEnded(noteID: id)
                 completion(didRecover)
             }
+        }
+    }
+
+    /// Recover Again ended. A retry that waited for the recovery starts
+    /// now. A retry that ended meanwhile left its cleanup on the board
+    /// (`noteRetriesChanged` skips a recovering note): it ends here, unless
+    /// a cleanup still runs for the note (#888).
+    @MainActor
+    func noteRecoveryEnded(noteID: UUID) {
+        guard noteWork(noteID).transcription == .recovering else { return }
+        sendNoteWork(.transcriptionEnded, noteID: noteID)
+        if retryingItemIDs.contains(noteID) {
+            noteRetryStarted(noteID: noteID)
+        } else if !postProcessingNoteIDs.contains(noteID) {
+            sendNoteWork(.cleanupEnded, noteID: noteID)
         }
     }
 
