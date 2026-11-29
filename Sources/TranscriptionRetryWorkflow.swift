@@ -156,6 +156,9 @@ struct TranscriptionRetryWorkflowState: Equatable, Sendable {
     var progressByNoteID: [UUID: CloudTranscriptionDisplayProgress]
     /// Notes whose new transcript waits to be chosen.
     var candidateNoteIDs: Set<UUID> = []
+    /// Retrying notes whose saved job resumed at launch, not a retry the
+    /// user started (#887).
+    var startupResumeNoteIDs: Set<UUID> = []
 
     static let initial = TranscriptionRetryWorkflowState(
         retryingNoteIDs: [],
@@ -314,6 +317,13 @@ final class TranscriptionRetryWorkflow: @unchecked Sendable {
             session: session
         )
         state.retryingNoteIDs.insert(noteID)
+        // Only a cloud job can read as resuming; a Local AI job resumed at
+        // launch on a cloud-transcribing note stays a retry.
+        if request.origin == .startupResume, case .cloud = request.execution {
+            state.startupResumeNoteIDs.insert(noteID)
+        } else {
+            state.startupResumeNoteIDs.remove(noteID)
+        }
         if let seededProgress {
             state.progressByNoteID[noteID] = seededProgress
         } else {
@@ -1321,6 +1331,7 @@ final class TranscriptionRetryWorkflow: @unchecked Sendable {
         attempt?.task?.cancel()
         attempt?.jobStore.invalidateSession(historyID: noteID)
         let removedRetry = state.retryingNoteIDs.remove(noteID) != nil
+        state.startupResumeNoteIDs.remove(noteID)
         let removedProgress = state.progressByNoteID.removeValue(
             forKey: noteID
         ) != nil
@@ -1372,6 +1383,7 @@ final class TranscriptionRetryWorkflow: @unchecked Sendable {
         activeAttempts.removeValue(forKey: noteID)
         attempt.jobStore.invalidateSession(historyID: noteID)
         state.retryingNoteIDs.remove(noteID)
+        state.startupResumeNoteIDs.remove(noteID)
         state.progressByNoteID.removeValue(forKey: noteID)
         emitState()
         onEvent?(.completed(noteID, outcome))

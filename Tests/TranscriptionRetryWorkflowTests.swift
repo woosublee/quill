@@ -970,6 +970,7 @@ struct TranscriptionRetryWorkflowTests {
         try await waitUntil { events.outcomes.count == 1 }
         try expect(workflow.state.progressByNoteID[item.id] == nil, "progress cleared")
         try expect(!workflow.state.retryingNoteIDs.contains(item.id), "retry state cleared")
+        try expect(workflow.state.startupResumeNoteIDs.isEmpty, "a manual retry is no startup resume")
     }
 
     @MainActor
@@ -2982,9 +2983,11 @@ struct TranscriptionRetryWorkflowTests {
             ),
             "startup seeded progress"
         )
+        try expect(workflow.state.startupResumeNoteIDs == [item.id], "a startup resume is marked as one (#887)")
         await gate.succeed(transcriptionResult(text: "resumed"))
         try await waitUntil { events.outcomes.count == 1 }
         try expect(workflow.state.progressByNoteID[item.id] == nil, "startup progress cleared")
+        try expect(workflow.state.startupResumeNoteIDs.isEmpty, "the mark goes with the retry")
     }
 
     nonisolated private static func fakeLocalAISnapshot(
@@ -3175,16 +3178,19 @@ struct TranscriptionRetryWorkflowTests {
         let captured = TranscriptionRetryExecutionRecorder()
         let history = TranscriptionRetryHistoryRecorder(item: item)
         let events = TranscriptionRetryEventRecorder()
+        let marks = StartupResumeMarkRecorder()
         let workflow = TranscriptionRetryWorkflow(
             dependencies: TranscriptionRetryWorkflowDependencies(
                 transcribe: { execution, _, _, context in
                     await captured.record(execution: execution, hasContext: context != nil)
+                    await MainActor.run { marks.record() }
                     return transcriptionResult(text: "resumed local")
                 },
                 makeAttemptToken: { UUID() }
             )
         )
         workflow.onEvent = events.record
+        marks.workflow = workflow
         let processing = TranscriptionRetryStartupProcessingRecorder(
             result: processingResult(raw: "resumed local", final: "resumed local")
         )
@@ -3207,6 +3213,8 @@ struct TranscriptionRetryWorkflowTests {
         try await waitUntil { events.outcomes.count == 1 }
         let summary = await captured.summary()
         try expectEqual(summary, ["local-ai:digest context:true"], "local execution with context")
+        try expectEqual(marks.observed, [Set<UUID>()], "a Local AI resume never reads as a cloud resume (#887)")
+        marks.workflow = nil
         try expectEqual(
             history.persistedItems.last?.usedLocalTranscription,
             true,
@@ -4764,5 +4772,16 @@ private struct TranscriptionRetryWorkflowTestFailure:
 
     init(_ description: String) {
         self.description = description
+    }
+}
+
+/// What `startupResumeNoteIDs` held while a resumed job ran (#887).
+@MainActor
+final class StartupResumeMarkRecorder {
+    var workflow: TranscriptionRetryWorkflow?
+    private(set) var observed: [Set<UUID>?] = []
+
+    func record() {
+        observed.append(workflow?.state.startupResumeNoteIDs)
     }
 }
