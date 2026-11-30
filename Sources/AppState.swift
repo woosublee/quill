@@ -15134,8 +15134,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
         )
         cloudTranscriptionJobStore.invalidateSession(historyID: historyID)
         cloudTranscriptionProgressByHistoryID.removeValue(forKey: historyID)
-        if retryingItemIDs.remove(historyID) != nil {
-            sendNoteWork(.transcriptionEnded, noteID: historyID)
+        if retryingItemIDs.contains(historyID) {
+            // The retry ends as every retry does, its cleanup with it (#889).
+            let before = retryingItemIDs
+            retryingItemIDs.remove(historyID)
+            noteRetriesChanged(from: before, progressBefore: cloudTranscriptionProgressByHistoryID)
         } else if !activeTranscriptionJobs.values.contains(where: { Self.noteWorkKey(of: $0) == historyID }) {
             // A job for the note ends its work when it finishes.
             noteFirstTranscriptionEnded(noteID: historyID)

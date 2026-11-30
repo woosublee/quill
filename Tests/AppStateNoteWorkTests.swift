@@ -17,6 +17,7 @@ enum AppStateNoteWorkTests {
         try await verifiesStartupResumeReadsAsResuming()
         try verifiesRetryQueuedBehindRecovery()
         try await verifiesRetryAroundRecoverAgain()
+        try verifiesWorkEndsTheSameWayEverywhere()
         print("AppStateNoteWorkTests passed")
     }
 
@@ -201,6 +202,33 @@ enum AppStateNoteWorkTests {
                 try expect(board.works[noteA.uuidString] == nil, "no cleanup is left once the recovery ends")
             }
         }
+    }
+
+    /// #889: AppState's own cloud job finishing a retrying note ends the
+    /// retry as `noteRetriesChanged` does, its cleanup with it; and only the
+    /// capsule animates, not the transcript a finished retry saves.
+    private static func verifiesWorkEndsTheSameWayEverywhere() throws {
+        let appState = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
+        let finish = try sourceBlock(appState, from: "private func finishCloudTranscriptionJob(", to: "private func createLiveNote(")
+        try expect(finish.contains("noteRetriesChanged(from: before, progressBefore: cloudTranscriptionProgressByHistoryID)"), "the job's retry end goes through noteRetriesChanged")
+        try expect(!finish.contains("sendNoteWork(.transcriptionEnded"), "no retry end that leaves its cleanup")
+
+        let browser = try String(contentsOfFile: "Sources/NoteBrowserView.swift", encoding: .utf8)
+        // The whole `contentArea` chain: its one animation sits inside the
+        // overlay, on `workOverlay`, never on the chain itself.
+        let chain = try sourceBlock(browser, from: "                contentArea\n", to: "\n            }")
+        let overlay = try sourceBlock(chain, from: ".overlay {\n", to: "\n                    }")
+        try expect(overlay.contains("workOverlay"), "the capsule sits in its own overlay view")
+        try expect(overlay.contains(".animation(.easeOut(duration: 0.16), value: showsWorkOverText)"), "the animation is on the capsule")
+        try expect(chain.components(separatedBy: ".animation(").count == 2, "the transcript doesn't animate with it")
+    }
+
+    private static func sourceBlock(_ source: String, from start: String, to end: String) throws -> String {
+        guard let lower = source.range(of: start),
+              let upper = source.range(of: end, range: lower.upperBound..<source.endIndex) else {
+            throw Failure(description: "AppStateNoteWorkTests: missing source block \(start)")
+        }
+        return String(source[lower.lowerBound..<upper.lowerBound])
     }
 
     private static func verifiesRetryStartsAndEnds() async throws {

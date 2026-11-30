@@ -174,7 +174,8 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         precondition(setupBranch.contains("Set up a model in Settings to retry transcription."))
 
         // Retrying covers the body with a loading layer instead of replacing it.
-        precondition(source.contains("if showsWorkOverText, selectedContentMode == .transcript || !showsSummaryTab {\n                            retryingOverlay"))
+        precondition(source.contains("if showsWorkOverText, selectedContentMode == .transcript || !showsSummaryTab {\n                retryingOverlay"))
+        precondition(source.contains(".overlay {\n                        workOverlay"), "the capsule covers the content")
         let sharedStatusView = (try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteWorkStatusView.swift", encoding: .utf8)) ?? ""
         precondition(sharedStatusView.contains(".fill(QuillColor.surfaceNote(for: colorScheme).opacity(QuillOpacity.statusWash))"))
         // The wash is the note page token, which on the Mac is still the
@@ -464,8 +465,9 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         // #578: nor does work in progress, which the transcript overlay and
         // the empty body show instead.
         precondition(!indicator.contains("ProgressView"))
-        precondition(source.contains("if showsWorkOverText, selectedContentMode == .transcript || !showsSummaryTab {\n                            retryingOverlay"))
-        precondition(source.contains("} else if noteWork.transcription == .recovering {\n                            retryingOverlay"))
+        precondition(source.contains("if showsWorkOverText, selectedContentMode == .transcript || !showsSummaryTab {\n                retryingOverlay"))
+        precondition(source.contains(".overlay {\n                        workOverlay"), "the capsule covers the content")
+        precondition(source.contains("} else if noteWork.transcription == .recovering {\n                retryingOverlay"))
         precondition(source.contains("} else if isCloudTranscribing\n"))
         precondition(!source.contains("LiveRecordingBadge"))
 
