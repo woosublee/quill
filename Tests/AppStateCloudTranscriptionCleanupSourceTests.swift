@@ -257,22 +257,52 @@ struct AppStateCloudTranscriptionCleanupSourceTests {
         )
         try expectOrdered(
             [
-                "item.keepingOnlyAudio()",
+                "?.keepingOnlyAudio() != nil",
                 "job.task?.cancel()",
                 "cloudTranscriptionHistoryCoordinator.cancelAndInvalidate(",
                 "try? cloudTranscriptionJobStore.delete(historyID: noteID, session: nil)",
-                "try pipelineHistoryStore.upsert(",
-                "updatePipelineHistoryItem(audioOnly)",
-                "discardRecordingJournalAfterSuccessfulTranscription(",
+                "keepNoteAsAudioOnly(noteID: noteID)",
                 "finishTranscriptionJob(jobID)"
             ],
             in: cancel,
             label: "first transcription cancel order"
         )
-        let success = cancel.components(separatedBy: "} catch {").first ?? ""
+        let keep = block(
+            source,
+            from: "private func keepNoteAsAudioOnly(noteID: UUID) -> Bool {",
+            to: "/// The first transcription after recording or import runs"
+        )
+        try expectOrdered(
+            [
+                "item.keepingOnlyAudio()",
+                "try pipelineHistoryStore.upsert(",
+                "updatePipelineHistoryItem(audioOnly)",
+                "discardRecordingJournalAfterSuccessfulTranscription("
+            ],
+            in: keep,
+            label: "keeping only the audio"
+        )
+        let success = keep.components(separatedBy: "} catch {").first ?? ""
         guard !success.contains("errorMessage") else {
             throw TestFailure("a stopped transcription shows no warning")
         }
+        // #885: a first cloud transcription resumed at launch stops the
+        // same way when its Cancel runs (it runs as a retry).
+        let retryCancel = block(
+            source,
+            from: "func cancelTranscriptionRetry(item: PipelineHistoryItem) {",
+            to: "func settleCancelledRetry("
+        )
+        try expectOrdered(
+            [
+                "let endsFirstTranscription = cancelEndsFirstTranscription(noteID: item.id)",
+                "transcriptionRetryWorkflow.cancel(noteID: item.id)",
+                "try? cloudTranscriptionJobStore.delete(historyID: item.id, session: nil)",
+                "settleCancelledRetry(noteID: item.id, endsFirstTranscription: endsFirstTranscription)"
+            ],
+            in: retryCancel,
+            label: "a resumed first transcription's cancel"
+        )
         // A cancelled run that fails on its way out can't record a failure
         // over the audio-only note.
         guard source.contains("guard !Task.isCancelled,\n                              self.isCurrentCloudTranscriptionExecution(") else {

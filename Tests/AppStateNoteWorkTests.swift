@@ -18,6 +18,7 @@ enum AppStateNoteWorkTests {
         try verifiesRetryQueuedBehindRecovery()
         try await verifiesRetryAroundRecoverAgain()
         try verifiesWorkEndsTheSameWayEverywhere()
+        try await verifiesCancelledStartupResumeKeepsAudioOnly()
         print("AppStateNoteWorkTests passed")
     }
 
@@ -229,6 +230,72 @@ enum AppStateNoteWorkTests {
             throw Failure(description: "AppStateNoteWorkTests: missing source block \(start)")
         }
         return String(source[lower.lowerBound..<upper.lowerBound])
+    }
+
+    /// #885: a first cloud transcription resumed at launch, when cancelled,
+    /// leaves the note as audio only, as any stopped first transcription
+    /// does. Another cancelled cloud retry leaves a stopped transcription
+    /// that offers Retry.
+    private static func verifiesCancelledStartupResumeKeepsAudioOnly() async throws {
+        try await AppStateTestStorage.withIsolatedStorage { environment in
+            let audioDirectory = environment.storageLayout.audioDirectory
+            try FileManager.default.createDirectory(at: audioDirectory, withIntermediateDirectories: true)
+            func emptyCloudNote(_ id: UUID, audio: String) throws -> PipelineHistoryItem {
+                try Data(repeating: 0, count: 64).write(to: audioDirectory.appendingPathComponent(audio))
+                return PipelineHistoryItem(
+                    id: id,
+                    timestamp: Date(timeIntervalSince1970: 1_000),
+                    rawTranscript: "",
+                    postProcessedTranscript: "",
+                    postProcessingPrompt: nil,
+                    contextSummary: "",
+                    contextScreenshotDataURL: nil,
+                    contextScreenshotStatus: "No screenshot",
+                    postProcessingStatus: NoteMachineStatus.cloudTranscribingStatus,
+                    debugStatus: "Synthetic",
+                    customVocabulary: "",
+                    audioFileName: audio,
+                    usedPostProcessing: false,
+                    transcriptionLanguageCode: "en"
+                )
+            }
+            let store = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
+            _ = try store.append(try emptyCloudNote(noteA, audio: "synthetic-a.wav"), maxCount: Int.max)
+            _ = try store.append(try emptyCloudNote(noteB, audio: "synthetic-b.wav"), maxCount: Int.max)
+            _ = try store.append(makeNote(id: noteC, status: NoteMachineStatus.cloudTranscribingStatus), maxCount: Int.max)
+            let appState = await MainActor.run { AppState(dependencies: environment.dependencies) }
+            try await MainActor.run {
+                @MainActor func note(_ id: UUID) -> PipelineHistoryItem? { appState.pipelineHistory.first { $0.id == id } }
+
+                // Which cancels end a first transcription.
+                appState.setStartupResumeRetryNoteIDsForTesting([noteA])
+                try expect(appState.cancelEndsFirstTranscription(noteID: noteA), "a resumed empty cloud note")
+                try expect(!appState.cancelEndsFirstTranscription(noteID: noteB), "a retry the user started")
+                appState.noteWorkBoard.send(.recoveringStarted, for: noteA.uuidString)
+                try expect(!appState.cancelEndsFirstTranscription(noteID: noteA), "not while Recover Again reads the recording")
+                appState.noteWorkBoard.send(.transcriptionEnded, for: noteA.uuidString)
+                appState.setStartupResumeRetryNoteIDsForTesting([noteA, noteC])
+                try expect(!appState.cancelEndsFirstTranscription(noteID: noteC), "a note with text keeps it")
+                appState.setStartupResumeRetryNoteIDsForTesting([])
+
+                appState.settleCancelledRetry(noteID: noteA, endsFirstTranscription: true)
+                try expect(note(noteA)?.machineStatus == .audioOnly, "a cancelled first transcription keeps only the audio")
+                try expect(note(noteA)?.audioFileName == "synthetic-a.wav", "the recording stays")
+                try expect(!appState.isCloudTranscriptionStopped(try required(note(noteA))), "it offers no cloud Retry")
+                let saved = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
+                    .loadAllHistory().first { $0.id == noteA }
+                try expect(saved?.machineStatus == .audioOnly, "the audio-only note is saved")
+
+                appState.settleCancelledRetry(noteID: noteB, endsFirstTranscription: false)
+                try expect(note(noteB)?.machineStatus == .cloudTranscribing, "another retry's note stays as it was")
+                try expect(appState.isCloudTranscriptionStopped(try required(note(noteB))), "and offers Retry")
+            }
+        }
+    }
+
+    private static func required<T>(_ value: T?) throws -> T {
+        guard let value else { throw Failure(description: "AppStateNoteWorkTests: missing value") }
+        return value
     }
 
     private static func verifiesRetryStartsAndEnds() async throws {
