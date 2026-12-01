@@ -8,6 +8,19 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.5.2] - 2026-12-01
+
+### Changed
+
+- **Quill shows up in the Dock while it starts.** The Dock icon bounces until Quill is ready, and clicking it before setup is finished opens the setup window again.
+- **Transcription progress reads the same everywhere in a note.** A cloud transcription that picks up again after you reopen Quill says "Resuming cloud transcription…", a retry waiting for Recover Again shows as running work, and only the status capsule animates.
+
+### Fixed
+
+- **Cancel ends a resumed first transcription cleanly.** Cancelling a cloud transcription that picked up again after you reopened Quill keeps the note's recording, offers Transcribe audio, and doesn't start again on the next launch.
+- **Recover Again waits while a note's transcript is still being worked on**, so it can't reset a retry or cleanup that is running.
+
+
 ## [1.5.1] - 2026-11-27
 
 ### Changed
