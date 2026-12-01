@@ -246,20 +246,29 @@ public struct NoteBanner: View {
     /// Mac's, and the popover then starts with the whole title (#872). A
     /// group's first banner shows only its title while folded, like the
     /// Mac. Buttons have a 44 pt touch area, so a banner with one is 44 pt
-    /// tall. At accessibility text sizes nothing is cut off: the title
-    /// wraps and the action drops to its own line so it doesn't squeeze
-    /// the title.
+    /// tall. When even a shortened title leaves no room for the action
+    /// beside the buttons (a narrow iPhone or iPad column, quill#878), the
+    /// action moves into the info button's popover, below the details, so
+    /// the close button stays on screen. At accessibility text sizes
+    /// nothing is cut off: the title wraps and the action drops to its own
+    /// line so it doesn't squeeze the title.
     private var touchBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             // ViewThatFits measures each title at its one-line width, so a
             // title that doesn't fit moves on to the next layout; the last
-            // one is used when none fits.
+            // one is used when none fits. A shortened title beside an
+            // action counts as its narrowest (`shortenedTitleMinWidth`), so
+            // the action moves into the popover only when even that
+            // doesn't fit (quill#878).
             ViewThatFits(in: .horizontal) {
                 if showsDetail {
                     touchRow(.detailBeside)
                 }
                 touchRow(.titleOnly)
                 touchRow(.titleShortened)
+                if movesActionIntoDetails {
+                    touchRow(.actionInDetails)
+                }
             }
             if let action, stacksAction {
                 NoteBannerActionButton(action: action)
@@ -279,7 +288,22 @@ public struct NoteBanner: View {
         /// The title cut short with "…" (or wrapped, at accessibility
         /// sizes); the info button holds the whole title and the detail.
         case titleShortened
+        /// The title cut short with "…" and the action in the info
+        /// button's popover: the row has no room for the action beside
+        /// a shortened title (quill#878).
+        case actionInDetails
     }
+
+    /// The narrowest a shortened title gets before the action moves into
+    /// the info button's popover: a word or two and "…", growing with the
+    /// title's text size. 72 is off the spacing scale (#736); it stays a
+    /// literal for now.
+    @ScaledMetric(relativeTo: .caption) private var shortenedTitleMinWidth: CGFloat = 72
+
+    /// The action can leave the row only when it sits on the row. A banner
+    /// without close or "+N" moves it too: an action wider than the row
+    /// would otherwise run off the edge.
+    private var movesActionIntoDetails: Bool { action != nil && !stacksAction }
 
     /// A folded group's first banner shows only its title, like the Mac.
     private var showsDetail: Bool {
@@ -301,8 +325,20 @@ public struct NoteBanner: View {
                     case .titleOnly:
                         titleText.lineLimit(1).fixedSize()
                     case .titleShortened:
+                        // ViewThatFits measures a row at its ideal width, so
+                        // the title counts as its narrowest here: the row
+                        // fits when the action and buttons leave it that much.
                         titleText
                             .lineLimit(stacksAction ? nil : 1)
+                            .truncationMode(.tail)
+                            .frame(
+                                idealWidth: movesActionIntoDetails ? shortenedTitleMinWidth : nil,
+                                maxWidth: .infinity,
+                                alignment: .leading
+                            )
+                    case .actionInDetails:
+                        titleText
+                            .lineLimit(1)
                             .truncationMode(.tail)
                     }
                 }
@@ -323,9 +359,13 @@ public struct NoteBanner: View {
             .layoutPriority(1)
             if let rowDetails {
                 // Several banners can each have one, so the spoken name says which, like the close button.
-                NoteBannerDetailsButton(details: rowDetails, spokenLabel: "\(rowDetails.label), \(title)")
+                NoteBannerDetailsButton(
+                    details: rowDetails,
+                    spokenLabel: "\(rowDetails.label), \(title)",
+                    action: layout == .actionInDetails ? action : nil
+                )
             }
-            if let action, !stacksAction {
+            if let action, !stacksAction, layout != .actionInDetails {
                 NoteBannerActionButton(action: action)
             }
             if let expansion {
@@ -343,7 +383,7 @@ public struct NoteBanner: View {
     /// (`NoteBannerDetails.withLeadingLines`).
     private func detailsButtonContent(_ layout: TouchLayout) -> NoteBannerDetails? {
         var leading: [String] = []
-        if layout == .titleShortened, !stacksAction {
+        if layout == .titleShortened || layout == .actionInDetails, !stacksAction {
             leading.append(title)
         }
         if showsDetail, layout != .detailBeside {
@@ -357,6 +397,7 @@ public struct NoteBanner: View {
     private var stacksAction: Bool { dynamicTypeSize.isAccessibilitySize }
 
     private func hasRowButtons(details: NoteBannerDetails?) -> Bool {
+        // A row whose action is in the popover still has the info button.
         onDismiss != nil || expansion != nil || details != nil || (action != nil && !stacksAction)
     }
 
@@ -522,15 +563,22 @@ private struct NoteBannerProminentLabel: ViewModifier {
 /// The banner's info button and its popover: the lines, then the label
 /// and value rows. It is the Mac issue banner's ⓘ (`QuillUserIssueView`
 /// draws it too), shared so the iPhone shows the same details (#234). On
-/// the iPhone the popover stays a popover instead of a sheet.
+/// the iPhone the popover stays a popover instead of a sheet. A banner too
+/// narrow for its action puts it here, below the details (quill#878);
+/// pressing it closes the popover.
 public struct NoteBannerDetailsButton: View {
     let details: NoteBannerDetails
     let spokenLabel: String
+    var action: NoteBannerAction?
     @State private var isShowing = false
+    /// The popover's action, run once the popover has closed so a screen
+    /// it opens isn't presented over a closing popover.
+    @State private var pendingAction: (() -> Void)?
 
-    public init(details: NoteBannerDetails, spokenLabel: String? = nil) {
+    public init(details: NoteBannerDetails, spokenLabel: String? = nil, action: NoteBannerAction? = nil) {
         self.details = details
         self.spokenLabel = spokenLabel ?? details.label
+        self.action = action
     }
 
     public var body: some View {
@@ -556,16 +604,26 @@ public struct NoteBannerDetailsButton: View {
         .help(Text(verbatim: details.label))
         #endif
         .accessibilityLabel(Text(verbatim: spokenLabel))
+        // VoiceOver offers the moved action on the button itself, so it
+        // isn't lost behind the popover (quill#878).
+        .modifier(NoteBannerDetailsSpokenAction(action: action))
         .popover(isPresented: $isShowing, arrowEdge: .bottom) {
-            #if os(iOS)
-            if #available(iOS 16.4, *) {
-                content.presentationCompactAdaptation(.popover)
-            } else {
+            Group {
+                #if os(iOS)
+                if #available(iOS 16.4, *) {
+                    content.presentationCompactAdaptation(.popover)
+                } else {
+                    content
+                }
+                #else
                 content
+                #endif
             }
-            #else
-            content
-            #endif
+            .onDisappear {
+                let perform = pendingAction
+                pendingAction = nil
+                perform?()
+            }
         }
     }
 
@@ -599,9 +657,29 @@ public struct NoteBannerDetailsButton: View {
                 .quillTextStyle(.callout)
                 #endif
             }
+            if let action {
+                NoteBannerActionButton(action: NoteBannerAction(title: action.title, isProminent: action.isProminent) {
+                    pendingAction = action.perform
+                    isShowing = false
+                })
+            }
         }
         .padding(QuillSpacing.space12)
         .frame(width: 300, alignment: .leading)
+    }
+}
+
+/// The info button's VoiceOver action for a banner action moved into its
+/// popover.
+private struct NoteBannerDetailsSpokenAction: ViewModifier {
+    let action: NoteBannerAction?
+
+    func body(content: Content) -> some View {
+        if let action {
+            content.accessibilityAction(named: Text(verbatim: action.title), action.perform)
+        } else {
+            content
+        }
     }
 }
 
