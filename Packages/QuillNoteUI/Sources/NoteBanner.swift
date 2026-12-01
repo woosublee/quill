@@ -501,9 +501,17 @@ public struct NoteBannerDismissButton: View {
 /// token yet, #736) and a 1 pt `hairline` edge, on `radius-6`.
 public struct NoteBannerActionButton: View {
     let action: NoteBannerAction
+    /// In the info popover the label wraps to the popover's width instead
+    /// of keeping one line (quill#878); on the row it keeps one line.
+    var wrapsTitle = false
 
     public init(action: NoteBannerAction) {
         self.action = action
+    }
+
+    init(action: NoteBannerAction, wrapsTitle: Bool) {
+        self.action = action
+        self.wrapsTitle = wrapsTitle
     }
 
     public var body: some View {
@@ -515,8 +523,8 @@ public struct NoteBannerActionButton: View {
                 #else
                 .font(.system(.caption, weight: .medium))
                 #endif
-                .lineLimit(1)
-                .fixedSize()
+                .lineLimit(wrapsTitle ? nil : 1)
+                .fixedSize(horizontal: !wrapsTitle, vertical: true)
                 .modifier(NoteBannerProminentLabel(isProminent: action.isProminent))
                 .padding(.horizontal, QuillSpacing.space9)
                 .padding(.vertical, QuillSpacing.space3)
@@ -528,9 +536,9 @@ public struct NoteBannerActionButton: View {
                 #endif
         }
         if action.isProminent {
-            button.buttonStyle(NoteBannerProminentPressStyle()).fixedSize()
+            button.buttonStyle(NoteBannerProminentPressStyle()).fixedSize(horizontal: !wrapsTitle, vertical: true)
         } else {
-            button.buttonStyle(.plain).fixedSize()
+            button.buttonStyle(.plain).fixedSize(horizontal: !wrapsTitle, vertical: true)
         }
     }
 }
@@ -658,10 +666,13 @@ public struct NoteBannerDetailsButton: View {
                 #endif
             }
             if let action {
-                NoteBannerActionButton(action: NoteBannerAction(title: action.title, isProminent: action.isProminent) {
-                    pendingAction = action.perform
-                    isShowing = false
-                })
+                NoteBannerActionButton(
+                    action: NoteBannerAction(title: action.title, isProminent: action.isProminent) {
+                        pendingAction = action.perform
+                        isShowing = false
+                    },
+                    wrapsTitle: true
+                )
             }
         }
         .padding(QuillSpacing.space12)
