@@ -6762,10 +6762,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     /// Stops a transcription the Note Browser started for this note (#689).
     /// Nothing is saved, so the current transcript stays. A cloud job stops
-    /// the way one left by an earlier run does: the note offers Retry.
+    /// the way one left by an earlier run does: the note offers Retry. A
+    /// first cloud transcription resumed at launch stops like any first
+    /// transcription instead: the note keeps only its audio (#885).
     @MainActor
     func cancelTranscriptionRetry(item: PipelineHistoryItem) {
         guard canCancelTranscriptionRetry(item) else { return }
+        // Read before the cancel: the workflow forgets the startup mark.
+        let endsFirstTranscription = cancelEndsFirstTranscription(noteID: item.id)
         transcriptionRetryWorkflow.cancel(noteID: item.id)
         // The same stop a new attempt uses for a running cloud job.
         cloudTranscriptionHistoryCoordinator.cancelAndInvalidate(
@@ -6775,7 +6779,62 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // The person stopped it: the saved job must not resume at the next
         // launch (an invalidated session leaves its record on disk).
         try? cloudTranscriptionJobStore.delete(historyID: item.id, session: nil)
-        markStoppedCloudTranscriptions(among: [item.id])
+        settleCancelledRetry(noteID: item.id, endsFirstTranscription: endsFirstTranscription)
+    }
+
+    /// Whether cancelling this note's retry ends a first transcription
+    /// (#885): a first cloud transcription resumed at launch, on a note with
+    /// no text yet, that isn't waiting behind Recover Again (the recovery
+    /// still reads the recording).
+    @MainActor
+    func cancelEndsFirstTranscription(noteID: UUID) -> Bool {
+        guard resumesFirstCloudTranscription(noteID: noteID),
+              noteWork(noteID).transcription != .recovering,
+              let item = pipelineHistory.first(where: { $0.id == noteID }) else { return false }
+        return !TranscriptionRetryWorkflow.hasTranscriptText(item)
+    }
+
+    /// What a cancelled retry leaves: an audio-only note for a first
+    /// transcription (#885), else a stopped cloud transcription that offers
+    /// Retry. A note that couldn't be saved as audio only offers Retry too.
+    @MainActor
+    func settleCancelledRetry(noteID: UUID, endsFirstTranscription: Bool) {
+        if endsFirstTranscription, keepNoteAsAudioOnly(noteID: noteID) { return }
+        markStoppedCloudTranscriptions(among: [noteID])
+    }
+
+    /// Saves the note with its audio and no transcript, the same as
+    /// recording with transcription off (#699), and settles its recording.
+    /// False when the note has no audio to keep, or couldn't be saved.
+    @MainActor
+    @discardableResult
+    private func keepNoteAsAudioOnly(noteID: UUID) -> Bool {
+        guard let item = pipelineHistory.first(where: { $0.id == noteID }),
+              let audioOnly = item.keepingOnlyAudio() else { return false }
+        cloudTranscriptionProgressByHistoryID.removeValue(forKey: noteID)
+        do {
+            let removedStoredFiles = try pipelineHistoryStore.upsert(
+                audioOnly,
+                maxCount: maxPipelineHistoryCount
+            )
+            for removedAssets in removedStoredFiles {
+                cleanupDeletedPipelineHistoryAssets(removedAssets)
+            }
+            updatePipelineHistoryItem(audioOnly)
+            // The recording is settled; don't offer it again as recovered.
+            if let journalRecordingID = audioOnly.audioFileName.flatMap(
+                recordingJournalID(forAudioFileName:)
+            ) {
+                discardRecordingJournalAfterSuccessfulTranscription(
+                    recordingID: journalRecordingID
+                )
+            }
+        } catch {
+            errorMessage = QuillUserIssueRecord(code: .historyPersistenceUnavailable)
+                .presentation().compactMessage
+            return false
+        }
+        return true
     }
 
     /// The running cleanup will report chunk progress, so the note's bar
@@ -6835,8 +6894,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     func cancelFirstTranscription(noteID: UUID) {
         guard let jobID = firstTranscriptionJobID(noteID: noteID),
               let job = activeTranscriptionJobs[jobID],
-              let item = pipelineHistory.first(where: { $0.id == noteID }),
-              let audioOnly = item.keepingOnlyAudio() else { return }
+              pipelineHistory.first(where: { $0.id == noteID })?.keepingOnlyAudio() != nil else { return }
         job.task?.cancel()
         // The same stop a retry uses for a running cloud or Local AI job,
         // and the saved job must not resume at the next launch.
@@ -6845,28 +6903,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             store: cloudTranscriptionJobStore
         )
         try? cloudTranscriptionJobStore.delete(historyID: noteID, session: nil)
-        cloudTranscriptionProgressByHistoryID.removeValue(forKey: noteID)
-        do {
-            let removedStoredFiles = try pipelineHistoryStore.upsert(
-                audioOnly,
-                maxCount: maxPipelineHistoryCount
-            )
-            for removedAssets in removedStoredFiles {
-                cleanupDeletedPipelineHistoryAssets(removedAssets)
-            }
-            updatePipelineHistoryItem(audioOnly)
-            // The recording is settled; don't offer it again as recovered.
-            if let journalRecordingID = audioOnly.audioFileName.flatMap(
-                recordingJournalID(forAudioFileName:)
-            ) {
-                discardRecordingJournalAfterSuccessfulTranscription(
-                    recordingID: journalRecordingID
-                )
-            }
-        } catch {
-            errorMessage = QuillUserIssueRecord(code: .historyPersistenceUnavailable)
-                .presentation().compactMessage
-        }
+        keepNoteAsAudioOnly(noteID: noteID)
         if foregroundTranscriptionJobID == jobID, !isRecording {
             dismissTranscribingOverlay(resetOverlayOwner: true)
         }
