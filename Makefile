@@ -257,7 +257,10 @@ $(SHARED_CORE_TOOLCHAIN): FORCE
 $(APP_SOURCES_STAMP): FORCE
 	@mkdir -p "$(@D)"
 	@printf '%s\n' $(SOURCES) > "$@.tmp"
-	@if [ ! -f "$@" ] || ! cmp -s "$@.tmp" "$@"; then mv "$@.tmp" "$@"; else rm "$@.tmp"; fi
+	@if [ ! -f "$@" ] || ! cmp -s "$@.tmp" "$@"; then \
+		rm -f "$(APP_EXECUTABLE)" "$(FULL_SOURCE_TRANSCRIPTION_RUNNER)" "$(FULL_SOURCE_APP_STATE_RUNNER)"; \
+		mv "$@.tmp" "$@"; \
+	else rm "$@.tmp"; fi
 
 $(SHARED_CORE_SOURCES_STAMP): FORCE
 	@mkdir -p "$(@D)"

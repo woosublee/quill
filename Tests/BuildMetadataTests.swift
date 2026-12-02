@@ -93,11 +93,19 @@ struct BuildMetadataTests {
         // the two full-source runners (#828): they depend on a stamp of the app's
         // source list, rewritten only when the list changes.
         assertContains(makefile, "APP_SOURCES_STAMP = $(BUILD_DIR)/.app-sources")
-        assertContains(makefile, "$(APP_SOURCES_STAMP): FORCE\n\t@mkdir -p \"$(@D)\"\n\t@printf '%s\\n' $(SOURCES) > \"$@.tmp\"\n\t@if [ ! -f \"$@\" ] || ! cmp -s \"$@.tmp\" \"$@\"; then mv \"$@.tmp\" \"$@\"; else rm \"$@.tmp\"; fi")
-        let lines = makefile.components(separatedBy: "\n")
-        for target in ["$(APP_EXECUTABLE_TARGET):", "$(FULL_SOURCE_TRANSCRIPTION_RUNNER):", "$(FULL_SOURCE_APP_STATE_RUNNER):"] {
-            let rule = lines.first { $0.hasPrefix(target) }!
-            precondition(rule.contains(" $(APP_SOURCES_STAMP) "), "\(target) depends on the app's source list")
+        assertContains(makefile, "\t@printf '%s\\n' $(SOURCES) > \"$@.tmp\"")
+        // A changed list also removes the binaries built from it, so a rebuild
+        // never rests on the stamp being newer within the same second.
+        assertContains(makefile, "rm -f \"$(APP_EXECUTABLE)\" \"$(FULL_SOURCE_TRANSCRIPTION_RUNNER)\" \"$(FULL_SOURCE_APP_STATE_RUNNER)\"")
+        // Every rule built from the whole of Sources/ depends on the stamp.
+        let wholeSourceRules = makefile.components(separatedBy: "\n").filter { line in
+            guard let colon = line.range(of: ": "), !line.hasPrefix("\t"), !line.hasPrefix("#") else { return false }
+            let prerequisites = line[colon.upperBound...]
+            return prerequisites.contains("$(SOURCES) ") || prerequisites.contains(",$(SOURCES))")
+        }
+        precondition(wholeSourceRules.count >= 3, "the app and both full-source runners are found")
+        for rule in wholeSourceRules {
+            precondition(rule.contains(" $(APP_SOURCES_STAMP) "), "\(rule.prefix(60)) depends on the app's source list")
         }
         // The localization tests read the strings from the build folder in use (#823).
         assertContains(makefile, "export QUILL_LOCALIZATION_DIR = $(if $(filter /%,$(LOCALIZATION_BUILD_DIR)),$(LOCALIZATION_BUILD_DIR),$(CURDIR)/$(LOCALIZATION_BUILD_DIR))")
