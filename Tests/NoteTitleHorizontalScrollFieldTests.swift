@@ -104,7 +104,7 @@ struct NoteTitleHorizontalScrollFieldTests {
         let updateNSView = sourceBlock(
             in: source,
             from: "func updateNSView(_ scrollView: TitleHorizontalScrollView, context: Context)",
-            to: "\n        textView.updateDocumentWidth(minimumWidth: scrollView.contentView.bounds.width)"
+            to: "\n            textView.undoManager?.removeAllActions()"
         )
 
         precondition(updateNSView.contains("clampedRanges"))
