@@ -3188,7 +3188,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private func beginNativeWhisperFirstTranscription(noteID: UUID, run: UUID) -> Bool {
         guard isRunningFirstTranscription(noteID: noteID) else { return false }
         nativeWhisperFirstTranscriptionRuns[noteID] = run
-        cloudTranscriptionProgressByHistoryID[noteID] = .preparing
+        nativeWhisperFirstTranscriptionPercents[noteID] = nil
         noteFirstTranscriptionProgressed(noteID: noteID, progress: .preparing)
         return true
     }
@@ -3198,26 +3198,21 @@ final class AppState: ObservableObject, @unchecked Sendable {
         guard nativeWhisperFirstTranscriptionRuns[noteID] == run,
               isRunningFirstTranscription(noteID: noteID) else { return }
         // The bar never moves back within a run.
-        if let shown = cloudTranscriptionProgressByHistoryID[noteID], shown != .preparing,
-           percent < shown.completedChunkCount { return }
-        let progress = CloudTranscriptionDisplayProgress(
-            completedChunkCount: percent,
-            totalChunkCount: 100,
-            activeAttempt: 1
+        if let shown = nativeWhisperFirstTranscriptionPercents[noteID], percent < shown { return }
+        nativeWhisperFirstTranscriptionPercents[noteID] = percent
+        noteFirstTranscriptionProgressed(
+            noteID: noteID,
+            progress: CloudTranscriptionDisplayProgress(completedChunkCount: percent, totalChunkCount: 100, activeAttempt: 1)
         )
-        cloudTranscriptionProgressByHistoryID[noteID] = progress
-        noteFirstTranscriptionProgressed(noteID: noteID, progress: progress)
     }
 
-    /// The transcript is in (or the run failed): the percent goes, and any
-    /// report still on its way is late. The note's work moves on as before.
+    /// The transcript is in (or the run failed): any report still on its
+    /// way is late. The note's work moves on as before.
     @MainActor
     private func endNativeWhisperFirstTranscription(noteID: UUID, run: UUID) {
         guard nativeWhisperFirstTranscriptionRuns[noteID] == run else { return }
         nativeWhisperFirstTranscriptionRuns[noteID] = nil
-        // A retry started on the note meanwhile keeps its own progress.
-        guard !retryingItemIDs.contains(noteID) else { return }
-        cloudTranscriptionProgressByHistoryID.removeValue(forKey: noteID)
+        nativeWhisperFirstTranscriptionPercents[noteID] = nil
     }
 
     /// A first transcription stopped without a job left for the note (a
@@ -3263,6 +3258,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// The running native Whisper first transcription of each note (#799):
     /// a report from an older run is late.
     private var nativeWhisperFirstTranscriptionRuns: [UUID: UUID] = [:]
+    /// The percent each run last showed, so its bar never moves back. Not
+    /// published: only the note's work draws it.
+    private var nativeWhisperFirstTranscriptionPercents: [UUID: Int] = [:]
     /// Retrying notes whose saved job resumed at launch (#887). Set before
     /// `noteRetriesChanged` reads it.
     private(set) var startupResumeRetryNoteIDs: Set<UUID> = []
@@ -7151,6 +7149,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             pendingAudioImportJobIDs = []
             cloudTranscriptionProgressByHistoryID = [:]
             nativeWhisperFirstTranscriptionRuns = [:]
+            nativeWhisperFirstTranscriptionPercents = [:]
             for key in noteWorkBoard.works.keys { noteWorkBoard.forget(key) }
             meetingSummaryWorkflow.forgetAll()
             forgetMeetingSummarySourceFingerprints()
