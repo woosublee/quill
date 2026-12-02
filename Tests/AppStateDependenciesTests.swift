@@ -59,10 +59,14 @@ struct AppStateDependenciesTests {
         try expect(layout.cloudTranscriptionJobsDirectory == root
             .appendingPathComponent("cloud-transcription/jobs", isDirectory: true),
                    "cloud jobs keep their existing relative path")
-        try expect(layout.cloudTranscriptionTemporaryDirectory == FileManager.default.temporaryDirectory
+        // The app keeps its bundle-scoped folder; this test process, which has no
+        // bundle identifier, gets its own instead of the release app's (#586).
+        try expect(layout.cloudTranscriptionTemporaryDirectory == CloudTranscriptionTemporaryFolder.url(),
+                   "cloud temporary files use the bundle-scoped folder")
+        try expect(CloudTranscriptionTemporaryFolder.url(bundleIdentifier: bundleID) == FileManager.default.temporaryDirectory
             .appendingPathComponent(bundleID, isDirectory: true)
             .appendingPathComponent("cloud-transcription", isDirectory: true),
-                   "cloud temporary files keep the bundle-scoped path")
+                   "an app's folder is named after its bundle identifier")
     }
 
     private static func verifiesLiveDependenciesReturnFreshValues() throws {

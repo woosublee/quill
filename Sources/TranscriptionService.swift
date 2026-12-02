@@ -38,12 +38,7 @@ struct CloudTranscriptionDependencies: Sendable {
     var audioPreparation = AudioImportConversionService()
 
     static var live: CloudTranscriptionDependencies {
-        let temporaryRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent(
-                Bundle.main.bundleIdentifier ?? "com.woosublee.quill",
-                isDirectory: true
-            )
-            .appendingPathComponent("cloud-transcription", isDirectory: true)
+        let temporaryRoot = CloudTranscriptionTemporaryFolder.url()
         return CloudTranscriptionDependencies(
             encodedUploadCeilingBytes: 20_000_000,
             upload: { request, body in
@@ -56,6 +51,26 @@ struct CloudTranscriptionDependencies: Sendable {
                 try await Task.sleep(for: .seconds(seconds))
             }
         )
+    }
+}
+
+/// The folder cloud and Local AI chunk files are written to, which the job
+/// store empties when the app starts (#586). It is named after the app's
+/// bundle identifier. A process without one, such as a command-line test
+/// runner, gets a folder of its own named after the process: falling back to
+/// the release app's identifier shared the release app's folder, so an app
+/// starting up deleted a test's chunk files mid-write.
+enum CloudTranscriptionTemporaryFolder {
+    static func url(
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        processName: String = ProcessInfo.processInfo.processName,
+        processIdentifier: Int32 = ProcessInfo.processInfo.processIdentifier,
+        temporaryDirectory: URL = FileManager.default.temporaryDirectory
+    ) -> URL {
+        let owner = bundleIdentifier ?? "com.woosublee.quill.process.\(processName).\(processIdentifier)"
+        return temporaryDirectory
+            .appendingPathComponent(owner, isDirectory: true)
+            .appendingPathComponent("cloud-transcription", isDirectory: true)
     }
 }
 

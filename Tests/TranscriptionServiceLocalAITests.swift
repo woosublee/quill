@@ -13,6 +13,7 @@ struct TranscriptionServiceLocalAITests {
         try await runtimeFailureMapsToLocalIssueWithoutContent()
         try await explicitLanguageIsPassedToEveryChunk()
         try await convertedWAVWithExtraChunksIsTranscribed()
+        try commandLineProcessesDontShareTheAppsChunkFolder()
         print("TranscriptionServiceLocalAITests passed")
     }
 
@@ -148,6 +149,39 @@ struct TranscriptionServiceLocalAITests {
         try expectEqual(result.text, "converted", "converted import transcribed")
         try expectEqual(frames.values(), ["32000"], "all audio frames sent")
         try expectEqual(store.savedCount(), 0, "converted audio uses in-memory checkpoints")
+    }
+
+    /// #586: chunk files go to a folder the app empties when it starts. A
+    /// process without a bundle identifier (this test runner) used the
+    /// release app's folder, so the app starting up could delete a test's
+    /// chunks mid-write and the test failed with `localTranscriptionFailed`.
+    /// The app keeps its folder; any other process gets its own.
+    private static func commandLineProcessesDontShareTheAppsChunkFolder() throws {
+        let tmp = URL(fileURLWithPath: "/synthetic-tmp", isDirectory: true)
+        let appFolder = CloudTranscriptionTemporaryFolder.url(
+            bundleIdentifier: "com.woosublee.quill", processName: "Quill", processIdentifier: 7, temporaryDirectory: tmp
+        )
+        try expectEqual(appFolder.path, "/synthetic-tmp/com.woosublee.quill/cloud-transcription", "the app's folder is unchanged")
+        let runner = CloudTranscriptionTemporaryFolder.url(
+            bundleIdentifier: nil, processName: "SyntheticRunner", processIdentifier: 42, temporaryDirectory: tmp
+        )
+        try expectEqual(
+            runner.path,
+            "/synthetic-tmp/com.woosublee.quill.process.SyntheticRunner.42/cloud-transcription",
+            "a process without a bundle identifier gets its own folder"
+        )
+        let other = CloudTranscriptionTemporaryFolder.url(
+            bundleIdentifier: nil, processName: "SyntheticRunner", processIdentifier: 43, temporaryDirectory: tmp
+        )
+        try expectEqual(runner == other, false, "two runners don't share a folder")
+        let releaseFolder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("com.woosublee.quill", isDirectory: true)
+            .appendingPathComponent("cloud-transcription", isDirectory: true)
+        try expectEqual(
+            CloudTranscriptionDependencies.live.temporaryRoot.standardizedFileURL == releaseFolder.standardizedFileURL,
+            false,
+            "this test process doesn't write into the release app's folder"
+        )
     }
 
     // MARK: - Helpers

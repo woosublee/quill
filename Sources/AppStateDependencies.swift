@@ -30,12 +30,7 @@ struct AppStateStorageLayout: Sendable {
     }
 
     var cloudTranscriptionTemporaryDirectory: URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent(
-                Bundle.main.bundleIdentifier ?? "com.woosublee.quill",
-                isDirectory: true
-            )
-            .appendingPathComponent("cloud-transcription", isDirectory: true)
+        CloudTranscriptionTemporaryFolder.url()
     }
 
     static var live: AppStateStorageLayout {
