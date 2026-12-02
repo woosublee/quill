@@ -12,6 +12,7 @@ enum AppStateNoteWorkTests {
         try await verifiesStageFollowsTheSetting()
         try await verifiesDeleteNowForgetsTheWork()
         try await verifiesFirstTranscriptionProgress()
+        try await verifiesNativeWhisperFirstTranscriptionProgress()
         try verifiesJobNoteMoves()
         try await verifiesImportLetsGoOfItsNote()
         try await verifiesStartupResumeReadsAsResuming()
@@ -407,6 +408,55 @@ enum AppStateNoteWorkTests {
                 appState.noteFirstTranscriptionProgressed(noteID: noteB, progress: progress(1, 4, attempt: 1))
                 try expect(transcription(noteB) == .running(.first, NoteWorkProgress(completed: 2, total: 4)))
             }
+        }
+    }
+
+    /// A stopped recording or an import on native Whisper shows its bar
+    /// from the start and its percent out of 100, like a retry (#799).
+    /// Other engines run unchanged, and a report after the transcript is in
+    /// is late.
+    private static func verifiesNativeWhisperFirstTranscriptionProgress() async throws {
+        try await AppStateTestStorage.withIsolatedStorage { environment in
+            let store = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
+            _ = try store.append(makeNote(id: noteA, status: NoteMachineStatus.liveRecordingStatus), maxCount: Int.max)
+            _ = try store.append(makeNote(id: noteB, status: NoteMachineStatus.liveRecordingStatus), maxCount: Int.max)
+            let appState = await MainActor.run { AppState(dependencies: environment.dependencies) }
+            let transcription: @MainActor @Sendable (UUID) -> NoteWork.Transcription? = { id in
+                appState.noteWorkBoard.work(for: id.uuidString).transcription
+            }
+
+            var seen: [NoteWork.Transcription?] = []
+            var late: (@Sendable (Int) -> Void)?
+            let text = try await appState.withNativeWhisperFirstTranscriptionProgress(
+                noteID: noteA,
+                usesNativeWhisper: true
+            ) { () async throws -> String in
+                seen.append(await MainActor.run { transcription(noteA) })
+                NativeWhisperProgress.report?(40)
+                NativeWhisperProgress.report?(25)
+                late = NativeWhisperProgress.report
+                for _ in 0 ..< 3 { await MainActor.run {} }
+                seen.append(await MainActor.run { transcription(noteA) })
+                let shown = await MainActor.run { appState.cloudTranscriptionProgressByHistoryID[noteA] }
+                try expect(shown?.completedChunkCount == 40 && shown?.totalChunkCount == 100, "the list ring reads the same percent")
+                return "synthetic"
+            }
+            try expect(text == "synthetic")
+            try expect(seen.first == .running(.first, .starting), "the bar shows from the start")
+            try expect(seen.last == .running(.first, NoteWorkProgress(completed: 40, total: 100)), "the percent, never moving back")
+
+            late?(90)
+            for _ in 0 ..< 3 { await MainActor.run {} }
+            try await MainActor.run {
+                try expect(appState.cloudTranscriptionProgressByHistoryID[noteA] == nil, "the percent goes once the transcript is in")
+                try expect(transcription(noteA) == .running(.first, NoteWorkProgress(completed: 40, total: 100)), "a late report changes nothing")
+            }
+
+            _ = try await appState.withNativeWhisperFirstTranscriptionProgress(noteID: noteB, usesNativeWhisper: false) {
+                try expect(NativeWhisperProgress.report == nil, "other engines get no reporter")
+                return 0
+            }
+            try await MainActor.run { try expect(transcription(noteB) == nil, "other engines start no bar") }
         }
     }
 

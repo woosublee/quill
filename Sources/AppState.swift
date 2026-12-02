@@ -205,6 +205,12 @@ private struct AudioImportTaskConfiguration {
         localAIExecution?.modelID ?? localTranscriptionModel.id
     }
 
+    /// Native Whisper runs this transcription and reports its percent
+    /// (#799). Same order as `TranscriptionService.transcribeAudioLocally`.
+    var usesNativeWhisper: Bool {
+        useLocalTranscription && localAIExecution == nil && nativeWhisperExecution != nil
+    }
+
     var systemPrompt: String {
         AppState.resolvedSystemPrompt(customSystemPrompt)
     }
@@ -3131,6 +3137,65 @@ final class AppState: ObservableObject, @unchecked Sendable {
         if let shown { sendNoteWork(.transcriptionProgressed(shown), noteID: noteID) }
     }
 
+    /// Runs a first transcription (a stopped recording or an import) and,
+    /// on native Whisper, shows its percent on the note's bar from the start,
+    /// out of 100 like a retry (#798, #799). Native Whisper has no job
+    /// store, so the percent goes straight to the note's progress. Other
+    /// engines run `body` unchanged.
+    func withNativeWhisperFirstTranscriptionProgress<T>(
+        noteID: UUID,
+        usesNativeWhisper: Bool,
+        _ body: () async throws -> T
+    ) async throws -> T {
+        guard usesNativeWhisper else { return try await body() }
+        let run = UUID()
+        await MainActor.run { beginNativeWhisperFirstTranscription(noteID: noteID, run: run) }
+        let report: @Sendable (Int) -> Void = { [weak self] percent in
+            Task { @MainActor [weak self] in
+                self?.recordNativeWhisperFirstTranscription(percent, noteID: noteID, run: run)
+            }
+        }
+        do {
+            let result = try await NativeWhisperProgress.$report.withValue(report) { try await body() }
+            await MainActor.run { endNativeWhisperFirstTranscription(noteID: noteID, run: run) }
+            return result
+        } catch {
+            await MainActor.run { endNativeWhisperFirstTranscription(noteID: noteID, run: run) }
+            throw error
+        }
+    }
+
+    @MainActor
+    private func beginNativeWhisperFirstTranscription(noteID: UUID, run: UUID) {
+        nativeWhisperFirstTranscriptionRuns[noteID] = run
+        cloudTranscriptionProgressByHistoryID[noteID] = .preparing
+        noteFirstTranscriptionProgressed(noteID: noteID, progress: .preparing)
+    }
+
+    @MainActor
+    private func recordNativeWhisperFirstTranscription(_ percent: Int, noteID: UUID, run: UUID) {
+        guard nativeWhisperFirstTranscriptionRuns[noteID] == run else { return }
+        // The bar never moves back within a run.
+        if let shown = cloudTranscriptionProgressByHistoryID[noteID], shown != .preparing,
+           percent < shown.completedChunkCount { return }
+        let progress = CloudTranscriptionDisplayProgress(
+            completedChunkCount: percent,
+            totalChunkCount: 100,
+            activeAttempt: 1
+        )
+        cloudTranscriptionProgressByHistoryID[noteID] = progress
+        noteFirstTranscriptionProgressed(noteID: noteID, progress: progress)
+    }
+
+    /// The transcript is in (or the run failed): the percent goes, and any
+    /// report still on its way is late. The note's work moves on as before.
+    @MainActor
+    private func endNativeWhisperFirstTranscription(noteID: UUID, run: UUID) {
+        guard nativeWhisperFirstTranscriptionRuns[noteID] == run else { return }
+        nativeWhisperFirstTranscriptionRuns[noteID] = nil
+        cloudTranscriptionProgressByHistoryID.removeValue(forKey: noteID)
+    }
+
     /// A first transcription stopped without a job left for the note (a
     /// cloud job resumed at launch, a stopped one). A cleanup carries on.
     @MainActor
@@ -3171,6 +3236,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     private var transcriptionRetryWorkflowItemIDs: Set<UUID> = []
     private var transcriptionRetryWorkflowProgressIDs: Set<UUID> = []
+    /// The running native Whisper first transcription of each note (#799):
+    /// a report from an older run is late.
+    private var nativeWhisperFirstTranscriptionRuns: [UUID: UUID] = [:]
     /// Retrying notes whose saved job resumed at launch (#887). Set before
     /// `noteRetriesChanged` reads it.
     private(set) var startupResumeRetryNoteIDs: Set<UUID> = []
@@ -10294,7 +10362,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     let transcriptionService = try configuration.makeTranscriptionService(
                         cloudExecutionContext: cloudExecutionContext
                     )
-                    let transcription = try await transcriptionService.transcribe(fileURL: savedAudioFile.fileURL)
+                    let transcription = try await self.withNativeWhisperFirstTranscriptionProgress(
+                        noteID: noteID,
+                        usesNativeWhisper: configuration.usesNativeWhisper
+                    ) {
+                        try await transcriptionService.transcribe(fileURL: savedAudioFile.fileURL)
+                    }
                     try Task.checkCancellation()
                     let parsedTranscript = Self.parseTranscriptCommands(
                         from: transcription.text,
@@ -14648,13 +14721,20 @@ final class AppState: ObservableObject, @unchecked Sendable {
                             localAIExecution: capturedLocalAIExecution,
                             cloudExecutionContext: cloudExecutionContext
                         )
-                        transcription = try await Self.resolveRawTranscript(
-                            realtimeService: activeRealtime,
-                            fileService: transcriptionService,
-                            fileURL: transcriptionFileURL,
-                            requestedLanguageCode: activeRealtimeLanguageConfiguration?.requestedLanguageCode
-                                ?? capturedSettings.transcriptionLanguage.code
-                        )
+                        transcription = try await self.withNativeWhisperFirstTranscriptionProgress(
+                            noteID: cloudHistoryID,
+                            usesNativeWhisper: activeRealtime == nil
+                                && capturedNativeWhisperExecution != nil
+                                && capturedLocalAIExecution == nil
+                        ) {
+                            try await Self.resolveRawTranscript(
+                                realtimeService: activeRealtime,
+                                fileService: transcriptionService,
+                                fileURL: transcriptionFileURL,
+                                requestedLanguageCode: activeRealtimeLanguageConfiguration?.requestedLanguageCode
+                                    ?? capturedSettings.transcriptionLanguage.code
+                            )
+                        }
                     }
                     try Task.checkCancellation()
                     let isCurrentCloudExecution = await MainActor.run {
