@@ -121,6 +121,10 @@ public struct NoteBanner: View {
     /// one of the rows `ViewThatFits` picks from, so an open popover stays
     /// open when a small width change picks another row (quill#898).
     @State private var isShowingDetails = false
+    /// The popover's action waiting for the popover to close. It belongs
+    /// to the banner too, so a row change while the popover closes doesn't
+    /// drop it.
+    @State private var pendingDetailsAction: (() -> Void)?
     #endif
 
     public init(
@@ -315,20 +319,29 @@ public struct NoteBanner: View {
             if let anchor {
                 GeometryReader { proxy in
                     let rect = proxy[anchor.bounds]
+                    // Only the placeholder ignores touches and VoiceOver,
+                    // not the popover it presents.
                     Color.clear
                         .frame(width: rect.width, height: rect.height)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                         .modifier(NoteBannerDetailsPopover(
                             isShowing: $isShowingDetails,
+                            pendingAction: $pendingDetailsAction,
                             details: anchor.details,
                             action: anchor.action
                         ))
                         .position(x: rect.midX, y: rect.midY)
                 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
                 // A row without the info button closes the popover, so it
-                // doesn't open by itself when the button comes back.
-                .onDisappear { isShowingDetails = false }
+                // doesn't open by itself when the button comes back, and
+                // runs an action pressed just before, once.
+                .onDisappear {
+                    isShowingDetails = false
+                    let perform = pendingDetailsAction
+                    pendingDetailsAction = nil
+                    perform?()
+                }
             }
         }
         .padding(.leading, QuillSpacing.space10)
@@ -641,6 +654,7 @@ public struct NoteBannerDetailsButton: View {
     let spokenLabel: String
     var action: NoteBannerAction?
     @State private var isShowing = false
+    @State private var pendingAction: (() -> Void)?
 
     public init(details: NoteBannerDetails, spokenLabel: String? = nil, action: NoteBannerAction? = nil) {
         self.details = details
@@ -650,7 +664,12 @@ public struct NoteBannerDetailsButton: View {
 
     public var body: some View {
         NoteBannerDetailsTrigger(details: details, spokenLabel: spokenLabel, action: action, isShowing: $isShowing)
-            .modifier(NoteBannerDetailsPopover(isShowing: $isShowing, details: details, action: action))
+            .modifier(NoteBannerDetailsPopover(
+                isShowing: $isShowing,
+                pendingAction: $pendingAction,
+                details: details,
+                action: action
+            ))
     }
 }
 
@@ -696,11 +715,11 @@ struct NoteBannerDetailsTrigger: View {
 /// action, which runs once the popover has closed.
 struct NoteBannerDetailsPopover: ViewModifier {
     @Binding var isShowing: Bool
-    let details: NoteBannerDetails
-    let action: NoteBannerAction?
     /// The popover's action, run once the popover has closed so a screen
     /// it opens isn't presented over a closing popover.
-    @State private var pendingAction: (() -> Void)?
+    @Binding var pendingAction: (() -> Void)?
+    let details: NoteBannerDetails
+    let action: NoteBannerAction?
 
     func body(content: Content) -> some View {
         content.popover(isPresented: $isShowing, arrowEdge: .bottom) {
