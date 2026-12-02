@@ -48,7 +48,6 @@ struct AppStateDependenciesTests {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("quill-layout-contract", isDirectory: true)
         let layout = AppStateStorageLayout(rootDirectory: root)
-        let bundleID = Bundle.main.bundleIdentifier ?? "com.woosublee.quill"
 
         try expect(layout.audioDirectory == root.appendingPathComponent("audio", isDirectory: true),
                    "audio remains below the AppState root")
@@ -59,14 +58,23 @@ struct AppStateDependenciesTests {
         try expect(layout.cloudTranscriptionJobsDirectory == root
             .appendingPathComponent("cloud-transcription/jobs", isDirectory: true),
                    "cloud jobs keep their existing relative path")
-        // The app keeps its bundle-scoped folder; this test process, which has no
-        // bundle identifier, gets its own instead of the release app's (#586).
-        try expect(layout.cloudTranscriptionTemporaryDirectory == CloudTranscriptionTemporaryFolder.url(),
-                   "cloud temporary files use the bundle-scoped folder")
-        try expect(CloudTranscriptionTemporaryFolder.url(bundleIdentifier: bundleID) == FileManager.default.temporaryDirectory
-            .appendingPathComponent(bundleID, isDirectory: true)
+        // A layout other than the app's keeps its chunk folder below its root, so
+        // an AppState starting up never empties another's (#586).
+        try expect(layout.cloudTranscriptionTemporaryDirectory == root
+            .appendingPathComponent("cloud-transcription/temporary", isDirectory: true),
+                   "a test layout's chunk folder is below its root")
+        let releaseFolder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("com.woosublee.quill", isDirectory: true)
+            .appendingPathComponent("cloud-transcription", isDirectory: true)
+        try expect(CloudTranscriptionTemporaryFolder.url() != releaseFolder,
+                   "this test process doesn't use the release app's folder")
+        try expect(CloudTranscriptionTemporaryFolder.url(bundleIdentifier: "com.example.synthetic") == FileManager.default.temporaryDirectory
+            .appendingPathComponent("com.example.synthetic", isDirectory: true)
             .appendingPathComponent("cloud-transcription", isDirectory: true),
                    "an app's folder is named after its bundle identifier")
+        try expect(AppStateStorageLayout(rootDirectory: AppName.applicationSupportDirectory).cloudTranscriptionTemporaryDirectory
+            == CloudTranscriptionTemporaryFolder.url(),
+                   "the app's layout empties the folder its transcriptions write to")
     }
 
     private static func verifiesLiveDependenciesReturnFreshValues() throws {

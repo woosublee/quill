@@ -159,21 +159,17 @@ struct TranscriptionServiceLocalAITests {
     private static func commandLineProcessesDontShareTheAppsChunkFolder() throws {
         let tmp = URL(fileURLWithPath: "/synthetic-tmp", isDirectory: true)
         let appFolder = CloudTranscriptionTemporaryFolder.url(
-            bundleIdentifier: "com.woosublee.quill", processName: "Quill", processIdentifier: 7, temporaryDirectory: tmp
+            bundleIdentifier: "com.woosublee.quill", processName: "Quill", temporaryDirectory: tmp
         )
         try expectEqual(appFolder.path, "/synthetic-tmp/com.woosublee.quill/cloud-transcription", "the app's folder is unchanged")
         let runner = CloudTranscriptionTemporaryFolder.url(
-            bundleIdentifier: nil, processName: "SyntheticRunner", processIdentifier: 42, temporaryDirectory: tmp
+            bundleIdentifier: nil, processName: "SyntheticRunner", temporaryDirectory: tmp
         )
         try expectEqual(
             runner.path,
-            "/synthetic-tmp/com.woosublee.quill.process.SyntheticRunner.42/cloud-transcription",
-            "a process without a bundle identifier gets its own folder"
+            "/synthetic-tmp/com.woosublee.quill.process.SyntheticRunner/cloud-transcription",
+            "a process without a bundle identifier gets a folder named after it, not the app's"
         )
-        let other = CloudTranscriptionTemporaryFolder.url(
-            bundleIdentifier: nil, processName: "SyntheticRunner", processIdentifier: 43, temporaryDirectory: tmp
-        )
-        try expectEqual(runner == other, false, "two runners don't share a folder")
         let releaseFolder = FileManager.default.temporaryDirectory
             .appendingPathComponent("com.woosublee.quill", isDirectory: true)
             .appendingPathComponent("cloud-transcription", isDirectory: true)
