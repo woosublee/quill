@@ -1934,8 +1934,12 @@ private struct HorizontallyScrollableTitleField: NSViewRepresentable {
             textView.selectedRanges = clampedRanges
             // Undo steps from typing point into the old title.
             textView.undoManager?.removeAllActions()
+            textView.updateDocumentWidth(minimumWidth: scrollView.contentView.bounds.width)
+            // A new title (another note, a sync) shows its first words.
+            scrollView.restAtTitleStart()
+        } else {
+            textView.updateDocumentWidth(minimumWidth: scrollView.contentView.bounds.width)
         }
-        textView.updateDocumentWidth(minimumWidth: scrollView.contentView.bounds.width)
         textView.needsDisplay = true
     }
 
@@ -1958,10 +1962,20 @@ private struct HorizontallyScrollableTitleField: NSViewRepresentable {
             textView.updateDocumentWidth(minimumWidth: textView.enclosingScrollView?.contentView.bounds.width ?? 0)
             parent.text = textView.string
         }
+
+        /// Editing ended: the title shows its first words again (#866).
+        func textDidEndEditing(_ notification: Notification) {
+            guard let textView = notification.object as? TitleSingleLineTextView else { return }
+            (textView.enclosingScrollView as? TitleHorizontalScrollView)?.restAtTitleStart(evenWhileEditing: true)
+        }
     }
 }
 
 private final class TitleHorizontalScrollView: NSScrollView {
+    /// The person scrolled the title sideways since it last rested at its
+    /// start, so a width change keeps their place (#866, like the iPhone).
+    private var scrolledSinceRest = false
+
     private var maximumScrollX: CGFloat {
         max(0, (documentView?.bounds.width ?? 0) - contentView.bounds.width)
     }
@@ -1969,10 +1983,29 @@ private final class TitleHorizontalScrollView: NSScrollView {
     override func resizeSubviews(withOldSize oldSize: NSSize) {
         super.resizeSubviews(withOldSize: oldSize)
         (documentView as? TitleSingleLineTextView)?.updateDocumentWidth(minimumWidth: contentView.bounds.width)
+        if !scrolledSinceRest { restAtTitleStart() }
+    }
+
+    /// Shows the title's first words: the left end, or the right end of a
+    /// right-to-left title wider than the field, which would otherwise open
+    /// on the end of its sentence (#866). Not while the title is being
+    /// typed, where the caret leads.
+    func restAtTitleStart(evenWhileEditing: Bool = false) {
+        guard let textView = documentView as? TitleSingleLineTextView else { return }
+        guard evenWhileEditing || window?.firstResponder !== textView else { return }
+        scrolledSinceRest = false
+        let x = NoteTitleText.restingScrollOffset(
+            title: textView.string,
+            documentWidth: Double(textView.bounds.width),
+            visibleWidth: Double(contentView.bounds.width)
+        )
+        contentView.scroll(to: NSPoint(x: CGFloat(x), y: 0))
+        reflectScrolledClipView(contentView)
     }
 
     override func scrollWheel(with event: NSEvent) {
         if abs(event.scrollingDeltaX) > 0.01 {
+            scrolledSinceRest = true
             super.scrollWheel(with: event)
             return
         }
@@ -2006,6 +2039,7 @@ private final class TitleHorizontalScrollView: NSScrollView {
     }
 
     private func scrollHorizontally(by delta: CGFloat) {
+        scrolledSinceRest = true
         let maximumX = maximumScrollX
         let nextX = min(max(contentView.bounds.origin.x + delta, 0), maximumX)
         contentView.scroll(to: NSPoint(x: nextX, y: 0))
