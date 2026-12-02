@@ -205,10 +205,13 @@ private struct AudioImportTaskConfiguration {
         localAIExecution?.modelID ?? localTranscriptionModel.id
     }
 
-    /// Native Whisper runs this transcription and reports its percent
-    /// (#799). Same order as `TranscriptionService.transcribeAudioLocally`.
+    /// Native Whisper runs this transcription and reports its percent (#799).
     var usesNativeWhisper: Bool {
-        useLocalTranscription && localAIExecution == nil && nativeWhisperExecution != nil
+        AppState.usesNativeWhisper(
+            useLocalTranscription: useLocalTranscription,
+            localAIExecution: localAIExecution,
+            nativeWhisperExecution: nativeWhisperExecution
+        )
     }
 
     var systemPrompt: String {
@@ -3171,8 +3174,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// count, so a late one never brings back a bar that ended.
     @MainActor
     private func isRunningFirstTranscription(noteID: UUID) -> Bool {
-        !retryingItemIDs.contains(noteID)
-            && activeTranscriptionJobs.values.contains { Self.noteWorkKey(of: $0) == noteID }
+        guard !retryingItemIDs.contains(noteID),
+              activeTranscriptionJobs.values.contains(where: { Self.noteWorkKey(of: $0) == noteID }),
+              pipelineHistory.contains(where: { $0.id == noteID }) else { return false }
+        // Only a note showing its first transcription, or no work yet.
+        switch noteWork(noteID).transcription {
+        case nil, .running(.first, _)?: return true
+        default: return false
+        }
     }
 
     @MainActor
@@ -6671,6 +6680,19 @@ final class AppState: ObservableObject, @unchecked Sendable {
         )
     }
 
+    /// Native Whisper runs a local transcription: Local AI goes first, and
+    /// the native Whisper snapshot exists only when the model isn't Apple
+    /// Speech or legacy MLX (`nativeWhisperExecutionSnapshot`), the order
+    /// `TranscriptionService.transcribeAudioLocally` takes. One rule for the
+    /// stopped-recording and import paths (#799).
+    fileprivate static func usesNativeWhisper(
+        useLocalTranscription: Bool,
+        localAIExecution: LocalAITranscriptionExecutionSnapshot?,
+        nativeWhisperExecution: NativeWhisperExecutionSnapshot?
+    ) -> Bool {
+        useLocalTranscription && localAIExecution == nil && nativeWhisperExecution != nil
+    }
+
     fileprivate static func usesTranscriptionJobStore(
         useLocalTranscription: Bool,
         localAIExecution: LocalAITranscriptionExecutionSnapshot?
@@ -7128,6 +7150,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             retryingItemIDs = []
             pendingAudioImportJobIDs = []
             cloudTranscriptionProgressByHistoryID = [:]
+            nativeWhisperFirstTranscriptionRuns = [:]
             for key in noteWorkBoard.works.keys { noteWorkBoard.forget(key) }
             meetingSummaryWorkflow.forgetAll()
             forgetMeetingSummarySourceFingerprints()
@@ -14738,9 +14761,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
                         )
                         transcription = try await self.withNativeWhisperFirstTranscriptionProgress(
                             noteID: cloudHistoryID,
-                            usesNativeWhisper: activeRealtime == nil
-                                && capturedNativeWhisperExecution != nil
-                                && capturedLocalAIExecution == nil
+                            usesNativeWhisper: activeRealtime == nil && Self.usesNativeWhisper(
+                                useLocalTranscription: capturedUseLocalTranscription,
+                                localAIExecution: capturedLocalAIExecution,
+                                nativeWhisperExecution: capturedNativeWhisperExecution
+                            )
                         ) {
                             try await Self.resolveRawTranscript(
                                 realtimeService: activeRealtime,
