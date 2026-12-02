@@ -3147,9 +3147,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         usesNativeWhisper: Bool,
         _ body: () async throws -> T
     ) async throws -> T {
-        guard usesNativeWhisper else { return try await body() }
+        guard usesNativeWhisper, !Task.isCancelled else { return try await body() }
         let run = UUID()
-        await MainActor.run { beginNativeWhisperFirstTranscription(noteID: noteID, run: run) }
+        let began = await MainActor.run { beginNativeWhisperFirstTranscription(noteID: noteID, run: run) }
+        guard began else { return try await body() }
         let report: @Sendable (Int) -> Void = { [weak self] percent in
             Task { @MainActor [weak self] in
                 self?.recordNativeWhisperFirstTranscription(percent, noteID: noteID, run: run)
@@ -3165,16 +3166,28 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// A job's first transcription still runs on the note: not cancelled,
+    /// finished, deleted, or taken over by a retry. Only then does a percent
+    /// count, so a late one never brings back a bar that ended.
     @MainActor
-    private func beginNativeWhisperFirstTranscription(noteID: UUID, run: UUID) {
+    private func isRunningFirstTranscription(noteID: UUID) -> Bool {
+        !retryingItemIDs.contains(noteID)
+            && activeTranscriptionJobs.values.contains { Self.noteWorkKey(of: $0) == noteID }
+    }
+
+    @MainActor
+    private func beginNativeWhisperFirstTranscription(noteID: UUID, run: UUID) -> Bool {
+        guard isRunningFirstTranscription(noteID: noteID) else { return false }
         nativeWhisperFirstTranscriptionRuns[noteID] = run
         cloudTranscriptionProgressByHistoryID[noteID] = .preparing
         noteFirstTranscriptionProgressed(noteID: noteID, progress: .preparing)
+        return true
     }
 
     @MainActor
     private func recordNativeWhisperFirstTranscription(_ percent: Int, noteID: UUID, run: UUID) {
-        guard nativeWhisperFirstTranscriptionRuns[noteID] == run else { return }
+        guard nativeWhisperFirstTranscriptionRuns[noteID] == run,
+              isRunningFirstTranscription(noteID: noteID) else { return }
         // The bar never moves back within a run.
         if let shown = cloudTranscriptionProgressByHistoryID[noteID], shown != .preparing,
            percent < shown.completedChunkCount { return }
@@ -3193,6 +3206,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private func endNativeWhisperFirstTranscription(noteID: UUID, run: UUID) {
         guard nativeWhisperFirstTranscriptionRuns[noteID] == run else { return }
         nativeWhisperFirstTranscriptionRuns[noteID] = nil
+        // A retry started on the note meanwhile keeps its own progress.
+        guard !retryingItemIDs.contains(noteID) else { return }
         cloudTranscriptionProgressByHistoryID.removeValue(forKey: noteID)
     }
 

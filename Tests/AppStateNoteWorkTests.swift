@@ -424,40 +424,85 @@ enum AppStateNoteWorkTests {
             let transcription: @MainActor @Sendable (UUID) -> NoteWork.Transcription? = { id in
                 appState.noteWorkBoard.work(for: id.uuidString).transcription
             }
+            let jobA = UUID(uuidString: "00000000-0000-0000-0000-0000000000E1")!
+            let jobB = UUID(uuidString: "00000000-0000-0000-0000-0000000000E2")!
+            await MainActor.run {
+                appState.registerImportJobForTesting(id: jobA)
+                appState.setJobLiveNoteForTesting(noteA, job: jobA)
+                appState.registerImportJobForTesting(id: jobB)
+                appState.setJobLiveNoteForTesting(noteB, job: jobB)
+            }
+            let fortyPercent = NoteWork.Transcription.running(.first, NoteWorkProgress(completed: 40, total: 100))
 
-            var seen: [NoteWork.Transcription?] = []
+            var started: NoteWork.Transcription?
             var late: (@Sendable (Int) -> Void)?
             let text = try await appState.withNativeWhisperFirstTranscriptionProgress(
                 noteID: noteA,
                 usesNativeWhisper: true
             ) { () async throws -> String in
-                seen.append(await MainActor.run { transcription(noteA) })
+                started = await MainActor.run { transcription(noteA) }
                 NativeWhisperProgress.report?(40)
+                try await waitUntil("the percent arrives") { await MainActor.run { transcription(noteA) == fortyPercent } }
                 NativeWhisperProgress.report?(25)
                 late = NativeWhisperProgress.report
-                for _ in 0 ..< 3 { await MainActor.run {} }
-                seen.append(await MainActor.run { transcription(noteA) })
                 let shown = await MainActor.run { appState.cloudTranscriptionProgressByHistoryID[noteA] }
                 try expect(shown?.completedChunkCount == 40 && shown?.totalChunkCount == 100, "the list ring reads the same percent")
                 return "synthetic"
             }
-            try expect(text == "synthetic")
-            try expect(seen.first == .running(.first, .starting), "the bar shows from the start")
-            try expect(seen.last == .running(.first, NoteWorkProgress(completed: 40, total: 100)), "the percent, never moving back")
+            try expect(text == "synthetic", "the body result")
+            try expect(started == .running(.first, .starting), "the bar shows from the start")
 
             late?(90)
-            for _ in 0 ..< 3 { await MainActor.run {} }
+            await settle()
             try await MainActor.run {
+                try expect(transcription(noteA) == fortyPercent, "the bar never moves back, and a report after the transcript changes nothing")
                 try expect(appState.cloudTranscriptionProgressByHistoryID[noteA] == nil, "the percent goes once the transcript is in")
-                try expect(transcription(noteA) == .running(.first, NoteWorkProgress(completed: 40, total: 100)), "a late report changes nothing")
             }
 
+            // Cancelled meanwhile: the job finishes and ends the note's work;
+            // a report still on its way doesn't bring the bar back.
+            _ = try await appState.withNativeWhisperFirstTranscriptionProgress(noteID: noteB, usesNativeWhisper: true) {
+                let report = NativeWhisperProgress.report
+                await MainActor.run { appState.finishTranscriptionJobForTesting(jobB) }
+                report?(55)
+                await settle()
+                try await MainActor.run {
+                    try expect(transcription(noteB) == nil, "a late report starts no work after a cancel")
+                    try expect(
+                        appState.cloudTranscriptionProgressByHistoryID[noteB] == .preparing,
+                        "a report after the cancel doesn't move the list ring"
+                    )
+                }
+                return 0
+            }
+            try await MainActor.run {
+                try expect(appState.cloudTranscriptionProgressByHistoryID[noteB] == nil, "the run's end clears the list ring")
+            }
+
+            // Other engines, and a job already gone, run plainly.
             _ = try await appState.withNativeWhisperFirstTranscriptionProgress(noteID: noteB, usesNativeWhisper: false) {
                 try expect(NativeWhisperProgress.report == nil, "other engines get no reporter")
                 return 0
             }
-            try await MainActor.run { try expect(transcription(noteB) == nil, "other engines start no bar") }
+            _ = try await appState.withNativeWhisperFirstTranscriptionProgress(noteID: noteB, usesNativeWhisper: true) {
+                try expect(NativeWhisperProgress.report == nil, "no job left for the note: no bar")
+                return 0
+            }
+            try await MainActor.run { try expect(transcription(noteB) == nil, "noteB end: \(String(describing: transcription(noteB)))") }
         }
+    }
+
+    /// Lets queued main-actor work run.
+    private static func settle() async {
+        for _ in 0 ..< 20 { await MainActor.run {} ; await Task.yield() }
+    }
+
+    private static func waitUntil(_ what: String, _ condition: () async -> Bool) async throws {
+        for _ in 0 ..< 500 {
+            if await condition() { return }
+            try await Task.sleep(nanoseconds: 2_000_000)
+        }
+        try expect(false, "timed out: \(what)")
     }
 
     private static let noteA = UUID(uuidString: "00000000-0000-0000-0000-0000000007A1")!
