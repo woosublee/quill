@@ -117,6 +117,14 @@ public struct NoteBanner: View {
 
     #if os(iOS)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Whether the info popover is open. It belongs to the banner, not to
+    /// one of the rows `ViewThatFits` picks from, so an open popover stays
+    /// open when a small width change picks another row (quill#898).
+    @State private var isShowingDetails = false
+    /// The popover's action waiting for the popover to close. It belongs
+    /// to the banner too, so a row change while the popover closes doesn't
+    /// drop it.
+    @State private var pendingDetailsAction: (() -> Void)?
     #endif
 
     public init(
@@ -140,6 +148,36 @@ public struct NoteBanner: View {
         self.onDismiss = onDismiss
         self.details = NoteBannerDetails.shown(details)
     }
+
+    #if os(iOS)
+    /// A banner whose info popover starts open, for tests (quill#898):
+    /// a unit test can't press the info button.
+    init(
+        systemImage: String,
+        tint: Color,
+        title: String,
+        detail: String,
+        strings: NoteBannerStrings,
+        action: NoteBannerAction? = nil,
+        expansion: NoteBannerExpansion? = nil,
+        onDismiss: (() -> Void)? = nil,
+        details: NoteBannerDetails? = nil,
+        showsDetailsAtFirst: Bool
+    ) {
+        self.init(
+            systemImage: systemImage,
+            tint: tint,
+            title: title,
+            detail: detail,
+            strings: strings,
+            action: action,
+            expansion: expansion,
+            onDismiss: onDismiss,
+            details: details
+        )
+        _isShowingDetails = State(initialValue: showsDetailsAtFirst)
+    }
+    #endif
 
     public var body: some View {
         #if os(macOS)
@@ -274,6 +312,38 @@ public struct NoteBanner: View {
                 NoteBannerActionButton(action: action)
             }
         }
+        // The popover hangs from one view that stays put while the rows
+        // change, placed over whichever info button is on screen, with
+        // that row's contents (quill#898).
+        .overlayPreferenceValue(NoteBannerDetailsAnchorKey.self) { anchor in
+            if let anchor {
+                GeometryReader { proxy in
+                    let rect = proxy[anchor.bounds]
+                    // Only the placeholder ignores touches and VoiceOver,
+                    // not the popover it presents.
+                    Color.clear
+                        .frame(width: rect.width, height: rect.height)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .modifier(NoteBannerDetailsPopover(
+                            isShowing: $isShowingDetails,
+                            pendingAction: $pendingDetailsAction,
+                            details: anchor.details,
+                            action: anchor.action
+                        ))
+                        .position(x: rect.midX, y: rect.midY)
+                }
+                // A row without the info button closes the popover, so it
+                // doesn't open by itself when the button comes back, and
+                // runs an action pressed just before, once.
+                .onDisappear {
+                    isShowingDetails = false
+                    let perform = pendingDetailsAction
+                    pendingDetailsAction = nil
+                    perform?()
+                }
+            }
+        }
         .padding(.leading, QuillSpacing.space10)
         .padding(.trailing, onDismiss == nil && expansion == nil ? QuillSpacing.space10 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -358,12 +428,17 @@ public struct NoteBanner: View {
             .padding(.vertical, hasRowButtons(details: rowDetails) ? QuillSpacing.space3 : 7)
             .layoutPriority(1)
             if let rowDetails {
+                let detailsAction = layout == .actionInDetails ? action : nil
                 // Several banners can each have one, so the spoken name says which, like the close button.
-                NoteBannerDetailsButton(
+                NoteBannerDetailsTrigger(
                     details: rowDetails,
                     spokenLabel: "\(rowDetails.label), \(title)",
-                    action: layout == .actionInDetails ? action : nil
+                    action: detailsAction,
+                    isShowing: $isShowingDetails
                 )
+                .anchorPreference(key: NoteBannerDetailsAnchorKey.self, value: .bounds) {
+                    NoteBannerDetailsAnchor(bounds: $0, details: rowDetails, action: detailsAction)
+                }
             }
             if let action, !stacksAction, layout != .actionInDetails {
                 NoteBannerActionButton(action: action)
@@ -579,8 +654,6 @@ public struct NoteBannerDetailsButton: View {
     let spokenLabel: String
     var action: NoteBannerAction?
     @State private var isShowing = false
-    /// The popover's action, run once the popover has closed so a screen
-    /// it opens isn't presented over a closing popover.
     @State private var pendingAction: (() -> Void)?
 
     public init(details: NoteBannerDetails, spokenLabel: String? = nil, action: NoteBannerAction? = nil) {
@@ -590,6 +663,26 @@ public struct NoteBannerDetailsButton: View {
     }
 
     public var body: some View {
+        NoteBannerDetailsTrigger(details: details, spokenLabel: spokenLabel, action: action, isShowing: $isShowing)
+            .modifier(NoteBannerDetailsPopover(
+                isShowing: $isShowing,
+                pendingAction: $pendingAction,
+                details: details,
+                action: action
+            ))
+    }
+}
+
+/// The info button alone. `NoteBannerDetailsButton` hangs the popover from
+/// it; the iPhone banner hangs it from a view that outlives its rows
+/// (quill#898).
+struct NoteBannerDetailsTrigger: View {
+    let details: NoteBannerDetails
+    let spokenLabel: String
+    let action: NoteBannerAction?
+    @Binding var isShowing: Bool
+
+    var body: some View {
         Button {
             isShowing.toggle()
         } label: {
@@ -615,16 +708,30 @@ public struct NoteBannerDetailsButton: View {
         // VoiceOver offers the moved action on the button itself, so it
         // isn't lost behind the popover (quill#878).
         .modifier(NoteBannerDetailsSpokenAction(action: action))
-        .popover(isPresented: $isShowing, arrowEdge: .bottom) {
+    }
+}
+
+/// The info popover: the lines, the label and value rows, then a moved
+/// action, which runs once the popover has closed.
+struct NoteBannerDetailsPopover: ViewModifier {
+    @Binding var isShowing: Bool
+    /// The popover's action, run once the popover has closed so a screen
+    /// it opens isn't presented over a closing popover.
+    @Binding var pendingAction: (() -> Void)?
+    let details: NoteBannerDetails
+    let action: NoteBannerAction?
+
+    func body(content: Content) -> some View {
+        content.popover(isPresented: $isShowing, arrowEdge: .bottom) {
             Group {
                 #if os(iOS)
                 if #available(iOS 16.4, *) {
-                    content.presentationCompactAdaptation(.popover)
+                    popoverContent.presentationCompactAdaptation(.popover)
                 } else {
-                    content
+                    popoverContent
                 }
                 #else
-                content
+                popoverContent
                 #endif
             }
             .onDisappear {
@@ -635,7 +742,7 @@ public struct NoteBannerDetailsButton: View {
         }
     }
 
-    private var content: some View {
+    private var popoverContent: some View {
         VStack(alignment: .leading, spacing: QuillSpacing.space8) {
             ForEach(Array(details.lines.enumerated()), id: \.offset) { _, line in
                 Text(verbatim: line)
@@ -743,5 +850,21 @@ extension View {
     /// The shared banner look on `radius-9`.
     public func noteBannerBackground() -> some View {
         background(NoteBannerSurface())
+    }
+}
+
+/// Where the iPhone banner's info button is, and what its popover holds
+/// for the row on screen (quill#898).
+struct NoteBannerDetailsAnchor {
+    let bounds: Anchor<CGRect>
+    let details: NoteBannerDetails
+    let action: NoteBannerAction?
+}
+
+struct NoteBannerDetailsAnchorKey: PreferenceKey {
+    static var defaultValue: NoteBannerDetailsAnchor? { nil }
+
+    static func reduce(value: inout NoteBannerDetailsAnchor?, nextValue: () -> NoteBannerDetailsAnchor?) {
+        value = value ?? nextValue()
     }
 }
