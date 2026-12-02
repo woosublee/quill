@@ -172,10 +172,12 @@ struct CalendarEventMatcherTests {
         precondition(!NoteTitleText.startsRightToLeft("\u{200E}סיכום"), "LRM")
         precondition(!NoteTitleText.startsRightToLeft(""), "no strong letter reads left to right")
         precondition(!NoteTitleText.startsRightToLeft("2026-12-03"))
+        precondition(NoteTitleText.startsRightToLeft("\u{2066}Q3\u{2069} סיכום"), "text in an isolate is skipped")
+        precondition(!NoteTitleText.startsRightToLeft("\u{2067}סיכום\u{2069} Weekly"))
 
-        precondition(NoteTitleText.restingScrollOffset(title: "סיכום", documentWidth: 580, visibleWidth: 300) == 280)
-        precondition(NoteTitleText.restingScrollOffset(title: "Weekly", documentWidth: 580, visibleWidth: 300) == 0)
-        precondition(NoteTitleText.restingScrollOffset(title: "סיכום", documentWidth: 200, visibleWidth: 300) == 0, "a title that fits doesn't scroll")
+        precondition(NoteTitleText.restingScrollOffset(title: "סיכום", textWidth: 580, visibleWidth: 300) == 280)
+        precondition(NoteTitleText.restingScrollOffset(title: "Weekly", textWidth: 580, visibleWidth: 300) == 0)
+        precondition(NoteTitleText.restingScrollOffset(title: "סיכום", textWidth: 200, visibleWidth: 300) == 0, "a title that fits doesn't scroll")
     }
 
     // #361 (the iPhone's #355 rule, now shared): a title reads as one line.

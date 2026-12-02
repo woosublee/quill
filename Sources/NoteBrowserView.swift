@@ -1992,11 +1992,13 @@ private final class TitleHorizontalScrollView: NSScrollView {
     /// typed, where the caret leads.
     func restAtTitleStart(evenWhileEditing: Bool = false) {
         guard let textView = documentView as? TitleSingleLineTextView else { return }
-        guard evenWhileEditing || window?.firstResponder !== textView else { return }
+        // A new title or an ended edit forgets an earlier scroll, so a later
+        // resize rests the title even if typing is still going on now.
         scrolledSinceRest = false
+        guard evenWhileEditing || window?.firstResponder !== textView else { return }
         let x = NoteTitleText.restingScrollOffset(
             title: textView.string,
-            documentWidth: Double(textView.bounds.width),
+            textWidth: Double(textView.measuredTextWidth),
             visibleWidth: Double(contentView.bounds.width)
         )
         contentView.scroll(to: NSPoint(x: CGFloat(x), y: 0))
@@ -2005,8 +2007,10 @@ private final class TitleHorizontalScrollView: NSScrollView {
 
     override func scrollWheel(with event: NSEvent) {
         if abs(event.scrollingDeltaX) > 0.01 {
-            scrolledSinceRest = true
+            let before = contentView.bounds.origin.x
             super.scrollWheel(with: event)
+            // Only a swipe that moved the title counts as scrolling it.
+            if contentView.bounds.origin.x != before { scrolledSinceRest = true }
             return
         }
 
@@ -2039,9 +2043,9 @@ private final class TitleHorizontalScrollView: NSScrollView {
     }
 
     private func scrollHorizontally(by delta: CGFloat) {
-        scrolledSinceRest = true
         let maximumX = maximumScrollX
         let nextX = min(max(contentView.bounds.origin.x + delta, 0), maximumX)
+        if nextX != contentView.bounds.origin.x { scrolledSinceRest = true }
         contentView.scroll(to: NSPoint(x: nextX, y: 0))
         reflectScrolledClipView(contentView)
     }
@@ -2091,6 +2095,10 @@ private final class CursorDeferringTextView: NSTextView {
 
 private final class TitleSingleLineTextView: NSTextView {
     var placeholder: String = ""
+    /// The title's (or placeholder's) own width, without the room left for
+    /// the caret after it. A right-to-left title rests with its first words
+    /// at the field's right edge (#866).
+    private(set) var measuredTextWidth: CGFloat = 0
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: NSView.noIntrinsicMetric, height: 38)
@@ -2135,7 +2143,8 @@ private final class TitleSingleLineTextView: NSTextView {
             .font: font ?? QuillTypeStyle.noteTitle.nsFont
         ]
         let measuredText = string.isEmpty ? placeholder : string
-        let measuredWidth = ceil((measuredText as NSString).size(withAttributes: attributes).width) + 8
+        measuredTextWidth = ceil((measuredText as NSString).size(withAttributes: attributes).width)
+        let measuredWidth = measuredTextWidth + 8
         let width = max(minimumWidth, measuredWidth)
         setFrameSize(NSSize(width: width, height: 38))
         textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 38)
