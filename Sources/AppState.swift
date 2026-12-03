@@ -3082,6 +3082,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @MainActor
     func noteRetriesChanged(from before: Set<UUID>, progressBefore: [UUID: CloudTranscriptionDisplayProgress]) {
         for noteID in retryingItemIDs.subtracting(before) {
+            // The note is the retry's now: a native Whisper first
+            // transcription still running on it reports late, also after
+            // the retry ends (#799).
+            nativeWhisperFirstTranscriptionRuns[noteID] = nil
+            nativeWhisperFirstTranscriptionPercents[noteID] = nil
             noteRetryStarted(noteID: noteID)
         }
         for noteID in before.subtracting(retryingItemIDs) where noteWork(noteID).transcription != .recovering {

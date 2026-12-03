@@ -456,6 +456,24 @@ enum AppStateNoteWorkTests {
                 try expect(transcription(noteA) == fortyPercent, "the bar never moves back, and a report after the transcript changes nothing")
             }
 
+            // A retry took the note over and ended while the first run was
+            // still going: the first run's reports stay late.
+            _ = try await appState.withNativeWhisperFirstTranscriptionProgress(noteID: noteA, usesNativeWhisper: true) {
+                let report = NativeWhisperProgress.report
+                await MainActor.run {
+                    appState.retryingItemIDs = [noteA]
+                    appState.noteRetriesChanged(from: [], progressBefore: [:])
+                    appState.retryingItemIDs = []
+                    appState.noteRetriesChanged(from: [noteA], progressBefore: [:])
+                }
+                report?(90)
+                await settle()
+                try await MainActor.run {
+                    try expect(transcription(noteA) == nil, "a report after a retry ended starts no work")
+                }
+                return 0
+            }
+
             // Cancelled meanwhile: the job finishes and ends the note's work;
             // a report still on its way doesn't bring the bar back.
             _ = try await appState.withNativeWhisperFirstTranscriptionProgress(noteID: noteB, usesNativeWhisper: true) {
