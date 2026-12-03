@@ -172,6 +172,8 @@ struct CalendarEventMatcherTests {
         precondition(!NoteTitleText.startsRightToLeft("\u{200E}סיכום"), "LRM")
         precondition(!NoteTitleText.startsRightToLeft(""), "no strong letter reads left to right")
         precondition(!NoteTitleText.startsRightToLeft("2026-12-03"))
+        precondition(!NoteTitleText.startsRightToLeft("\u{064E}Weekly planning"), "a combining mark isn't a strong letter")
+        precondition(NoteTitleText.startsRightToLeft("\u{0301}ملخص"))
         precondition(NoteTitleText.startsRightToLeft("\u{2066}Q3\u{2069} סיכום"), "text in an isolate is skipped")
         precondition(!NoteTitleText.startsRightToLeft("\u{2067}סיכום\u{2069} Weekly"))
 

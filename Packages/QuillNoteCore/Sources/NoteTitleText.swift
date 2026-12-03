@@ -23,8 +23,8 @@ public enum NoteTitleText {
     /// (#866, quill-universal-private#368). Like the Unicode bidi rules P2
     /// and P3, the first strong letter decides: a Hebrew- or Arabic-script
     /// letter, RLM, or ALM is right to left; a letter of any other script or
-    /// LRM is left to right. Digits, spaces, punctuation, and text inside an
-    /// isolate (LRI, RLI, or FSI up to its PDI) are skipped; a title with no
+    /// LRM is left to right. Digits, spaces, punctuation, combining marks, and
+    /// text inside an isolate (LRI, RLI, or FSI up to its PDI) are skipped; a title with no
     /// strong letter is left to right.
     public static func startsRightToLeft(_ title: String) -> Bool {
         var isolateDepth = 0
@@ -38,6 +38,12 @@ public enum NoteTitleText {
                 continue
             default:
                 if isolateDepth > 0 { continue }
+            }
+            // A combining mark (a Hebrew point, an Arabic vowel sign) can be
+            // alphabetic, but it isn't a strong letter.
+            switch scalar.properties.generalCategory {
+            case .nonspacingMark, .enclosingMark: continue
+            default: break
             }
             switch scalar {
             case "\u{200F}", "\u{061C}": return true // RLM, ALM
