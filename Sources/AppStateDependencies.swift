@@ -29,13 +29,16 @@ struct AppStateStorageLayout: Sendable {
         )
     }
 
+    /// Where chunk files go, which the job store empties when AppState
+    /// starts. The app's own layout uses the folder its transcriptions write
+    /// to (`CloudTranscriptionTemporaryFolder`); any other layout (a test's,
+    /// a design scene's) keeps one below its root, so an AppState starting
+    /// up never empties a folder another one is writing to (#586).
     var cloudTranscriptionTemporaryDirectory: URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent(
-                Bundle.main.bundleIdentifier ?? "com.woosublee.quill",
-                isDirectory: true
-            )
-            .appendingPathComponent("cloud-transcription", isDirectory: true)
+        guard rootDirectory.standardizedFileURL != AppName.applicationSupportDirectory.standardizedFileURL else {
+            return CloudTranscriptionTemporaryFolder.url()
+        }
+        return rootDirectory.appendingPathComponent("cloud-transcription/temporary", isDirectory: true)
     }
 
     static var live: AppStateStorageLayout {
