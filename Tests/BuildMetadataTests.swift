@@ -115,6 +115,19 @@ struct BuildMetadataTests {
         for rule in wholeSourceRules {
             precondition(rule.contains(" $(APP_SOURCES_STAMP) "), "\(rule.prefix(60)) depends on the app's source list")
         }
+        // The two full-source runners build for TEST_ARCH, so a changed ARCH in the
+        // same build folder removes and rebuilds them (#906).
+        assertContains(makefile, "FULL_SOURCE_RUNNER_ARCH_STAMP = $(TEST_BUILD_DIR)/.full-source-runner-arch")
+        let archStampRule = makefile.components(separatedBy: "\n\n").first { $0.hasPrefix("$(FULL_SOURCE_RUNNER_ARCH_STAMP): FORCE\n") }
+        precondition(archStampRule != nil, "the runner architecture stamp is rewritten on every run")
+        assertContains(archStampRule!, "\t@printf '%s\\n' \"$(TEST_ARCH)\" > \"$@.tmp\"")
+        assertContains(archStampRule!, "\t\trm -f \"$(FULL_SOURCE_TRANSCRIPTION_RUNNER)\" \"$(FULL_SOURCE_APP_STATE_RUNNER)\"; \\\n\t\tmv \"$@.tmp\" \"$@\"; \\\n\telse rm \"$@.tmp\"; fi")
+        // The wiring check counts only lines that run a runner, not the stamps' removals.
+        assertContains(makefile, "grep -Fv 'swiftc ' | grep -Fv 'rm -f ' | wc -l")
+        for runner in ["$(FULL_SOURCE_TRANSCRIPTION_RUNNER): ", "$(FULL_SOURCE_APP_STATE_RUNNER): "] {
+            let rule = makefile.components(separatedBy: "\n").first { $0.hasPrefix(runner) }!
+            precondition(rule.contains(" $(FULL_SOURCE_RUNNER_ARCH_STAMP) "), "\(runner)depends on the runner architecture stamp")
+        }
         // The localization tests read the strings from the build folder in use (#823).
         assertContains(makefile, "export QUILL_LOCALIZATION_DIR = $(if $(filter /%,$(LOCALIZATION_BUILD_DIR)),$(LOCALIZATION_BUILD_DIR),$(CURDIR)/$(LOCALIZATION_BUILD_DIR))")
         assertContains(makefile, "print-app-version:")

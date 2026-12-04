@@ -167,6 +167,7 @@ GROUPED_TEST_SOURCES = $(FULL_SOURCE_TRANSCRIPTION_TESTS) $(FULL_SOURCE_APP_STAT
 GROUPED_RUNNER_SOURCES = Tests/FullSourceTranscriptionTestRunner.swift Tests/FullSourceAppStateTestRunner.swift
 FULL_SOURCE_TRANSCRIPTION_RUNNER = $(TEST_BUILD_DIR)/FullSourceTranscriptionTestRunner
 FULL_SOURCE_APP_STATE_RUNNER = $(TEST_BUILD_DIR)/FullSourceAppStateTestRunner
+FULL_SOURCE_RUNNER_ARCH_STAMP = $(TEST_BUILD_DIR)/.full-source-runner-arch
 RUN_TIMED_TARGET = start=$$(date +%s); status=0; $(MAKE) --no-print-directory $(1) || status=$$?; end=$$(date +%s); printf '[timing] shard=%s seconds=%s status=%s\n' "$(2)" "$$((end - start))" "$$status"; exit "$$status"
 ARCH ?= $(shell uname -m)
 TEST_ARCH = $(if $(filter universal,$(ARCH)),$(shell uname -m),$(ARCH))
@@ -262,6 +263,14 @@ $(APP_SOURCES_STAMP): FORCE
 	@printf '%s\n' $(SOURCES) > "$@.tmp"
 	@if [ ! -f "$@" ] || ! cmp -s "$@.tmp" "$@"; then \
 		rm -f "$(APP_EXECUTABLE)" "$(FULL_SOURCE_TRANSCRIPTION_RUNNER)" "$(FULL_SOURCE_APP_STATE_RUNNER)"; \
+		mv "$@.tmp" "$@"; \
+	else rm "$@.tmp"; fi
+
+$(FULL_SOURCE_RUNNER_ARCH_STAMP): FORCE
+	@mkdir -p "$(@D)"
+	@printf '%s\n' "$(TEST_ARCH)" > "$@.tmp"
+	@if [ ! -f "$@" ] || ! cmp -s "$@.tmp" "$@"; then \
+		rm -f "$(FULL_SOURCE_TRANSCRIPTION_RUNNER)" "$(FULL_SOURCE_APP_STATE_RUNNER)"; \
 		mv "$@.tmp" "$@"; \
 	else rm "$@.tmp"; fi
 
@@ -635,7 +644,7 @@ check-test-wiring:
 			exit 1; \
 		fi; \
 		for runner in $(FULL_SOURCE_TRANSCRIPTION_RUNNER) $(FULL_SOURCE_APP_STATE_RUNNER); do \
-			runner_references="$$(grep -F -- "$$runner" "$$plan_file" | grep -Fv 'swiftc ' | wc -l | tr -d ' ')"; \
+			runner_references="$$(grep -F -- "$$runner" "$$plan_file" | grep -Fv 'swiftc ' | grep -Fv 'rm -f ' | wc -l | tr -d ' ')"; \
 			if [ "$$runner_references" -lt 1 ]; then \
 				echo "Grouped test runner is not executed: $$runner" >&2; \
 				exit 1; \
@@ -698,10 +707,10 @@ $(TEST_BUILD_DIR)/MeetingSummaryUIContractTests: Tests/MeetingSummaryUIContractT
 $(TEST_BUILD_DIR)/LocalizationResourceTests: Tests/LocalizationResourceTests.swift $(call shared_core_lib,$(HOST_ARCH)) | $(TEST_BUILD_DIR)
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/LocalizationResourceTests.swift -o "$@"
 
-$(FULL_SOURCE_TRANSCRIPTION_RUNNER): $(filter-out Sources/App.swift,$(SOURCES)) $(APP_SOURCES_STAMP) $(FULL_SOURCE_TRANSCRIPTION_TESTS) Tests/FullSourceTranscriptionTestRunner.swift Makefile $(SPARKLE_STAMP) $(call shared_core_lib,$(TEST_ARCH)) | $(TEST_BUILD_DIR)
+$(FULL_SOURCE_TRANSCRIPTION_RUNNER): $(filter-out Sources/App.swift,$(SOURCES)) $(APP_SOURCES_STAMP) $(FULL_SOURCE_RUNNER_ARCH_STAMP) $(FULL_SOURCE_TRANSCRIPTION_TESTS) Tests/FullSourceTranscriptionTestRunner.swift Makefile $(SPARKLE_STAMP) $(call shared_core_lib,$(TEST_ARCH)) | $(TEST_BUILD_DIR)
 	@framework="$$(cat "$(SPARKLE_STAMP)")"; framework_parent="$$(dirname "$$framework")"; swiftc -parse-as-library $(call shared_core_flags,$(TEST_ARCH)) -D QUILL_GROUPED_TEST_RUNNER -F "$$framework_parent" -framework Sparkle -Xlinker -rpath -Xlinker "$$framework_parent" -target $(TEST_ARCH)-apple-macosx13.0 $(filter-out Sources/App.swift,$(SOURCES)) $(FULL_SOURCE_TRANSCRIPTION_TESTS) Tests/FullSourceTranscriptionTestRunner.swift -o "$@"
 
-$(FULL_SOURCE_APP_STATE_RUNNER): $(filter-out Sources/App.swift,$(SOURCES)) $(APP_SOURCES_STAMP) $(FULL_SOURCE_APP_STATE_TESTS) Tests/FullSourceAppStateTestRunner.swift Makefile $(SPARKLE_STAMP) $(call shared_core_lib,$(TEST_ARCH)) | $(TEST_BUILD_DIR)
+$(FULL_SOURCE_APP_STATE_RUNNER): $(filter-out Sources/App.swift,$(SOURCES)) $(APP_SOURCES_STAMP) $(FULL_SOURCE_RUNNER_ARCH_STAMP) $(FULL_SOURCE_APP_STATE_TESTS) Tests/FullSourceAppStateTestRunner.swift Makefile $(SPARKLE_STAMP) $(call shared_core_lib,$(TEST_ARCH)) | $(TEST_BUILD_DIR)
 	@framework="$$(cat "$(SPARKLE_STAMP)")"; framework_parent="$$(dirname "$$framework")"; swiftc -parse-as-library $(call shared_core_flags,$(TEST_ARCH)) -D QUILL_GROUPED_TEST_RUNNER -F "$$framework_parent" -framework Sparkle -Xlinker -rpath -Xlinker "$$framework_parent" -target $(TEST_ARCH)-apple-macosx13.0 $(filter-out Sources/App.swift,$(SOURCES)) $(FULL_SOURCE_APP_STATE_TESTS) Tests/FullSourceAppStateTestRunner.swift -o "$@"
 
 $(TEST_BUILD_DIR)/LocalAIIntegrationTests: Sources/LocalizedStringLookup.swift Sources/LocalAIModel.swift Sources/LocalASRRequestFormat.swift Sources/TranscriptionLanguage.swift Sources/SpokenLanguageResolution.swift Sources/MeetingSummaryModels.swift Sources/LocalAIDiagnostics.swift Sources/LocalAIServerProcess.swift Sources/LocalAIServerManager.swift Sources/QuillUserIssue.swift Sources/AIProcessingBackend.swift Sources/MeetingSummaryService.swift Tests/LocalAIIntegrationTests.swift $(call shared_core_lib,$(HOST_ARCH)) | $(TEST_BUILD_DIR)
