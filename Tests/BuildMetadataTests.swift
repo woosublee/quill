@@ -89,6 +89,14 @@ struct BuildMetadataTests {
             let variable = rule.components(separatedBy: ": ")[1].split(separator: " ")[0]
             precondition(sourceList.contains(variable), "\(variable) is in the source list")
         }
+        // Building another ARCH in the same BUILD_DIR rewrites the settings stamp,
+        // so the app is rebuilt for it instead of keeping the old binary (#901).
+        assertContains(makefile, "%s\\n' \"$(ARCH)\" \"$(APP_NAME)\" \"$(BUNDLE_ID)\"")
+        // Changed settings also remove the app binary, so the rebuild never rests on
+        // the stamp being newer within the same second, and the app rule reads the stamp.
+        assertContains(makefile, "\t\trm -f \"$(APP_EXECUTABLE)\"; \\\n\t\tmv \"$@.tmp\" \"$@\"; \\\n\telse rm \"$@.tmp\"; fi")
+        let appRule = makefile.components(separatedBy: "\n").first { $0.hasPrefix("$(APP_EXECUTABLE_TARGET): ") }!
+        precondition(appRule.contains(" $(BUILD_SETTINGS) "), "the app rule depends on the settings stamp")
         // A file removed from Sources/ (or moved into Packages/) rebuilds the app and
         // the two full-source runners (#828): they depend on a stamp of the app's
         // source list, rewritten only when the list changes.

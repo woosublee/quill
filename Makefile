@@ -190,8 +190,11 @@ all: $(APP_EXECUTABLE_TARGET)
 
 $(BUILD_SETTINGS): FORCE
 	@mkdir -p "$(BUILD_DIR)"
-	@printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$(APP_NAME)" "$(BUNDLE_ID)" "$(APP_VERSION)" "$(BUILD_NUMBER)" "$(BUILD_TAG)" "$(GOOGLE_CALENDAR_OAUTH_CLIENT_ID)" "$(GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET)" "$(CODESIGN_IDENTITY)" "$(CODESIGN_TIMESTAMP)" "$(PROVISIONING_PROFILE)" "$(ICLOUD_CONTAINER)" "$(ICLOUD_ENVIRONMENT)" > "$@.tmp"
-	@if [ ! -f "$@" ] || ! cmp -s "$@.tmp" "$@"; then mv "$@.tmp" "$@"; else rm "$@.tmp"; fi
+	@printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$(ARCH)" "$(APP_NAME)" "$(BUNDLE_ID)" "$(APP_VERSION)" "$(BUILD_NUMBER)" "$(BUILD_TAG)" "$(GOOGLE_CALENDAR_OAUTH_CLIENT_ID)" "$(GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET)" "$(CODESIGN_IDENTITY)" "$(CODESIGN_TIMESTAMP)" "$(PROVISIONING_PROFILE)" "$(ICLOUD_CONTAINER)" "$(ICLOUD_ENVIRONMENT)" > "$@.tmp"
+	@if [ ! -f "$@" ] || ! cmp -s "$@.tmp" "$@"; then \
+		rm -f "$(APP_EXECUTABLE)"; \
+		mv "$@.tmp" "$@"; \
+	else rm "$@.tmp"; fi
 
 $(SPARKLE_STAMP): Package.swift BuildSupport/SparkleResolver/main.swift
 	@swift build --product SparkleResolver >/dev/null
