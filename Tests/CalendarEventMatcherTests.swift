@@ -16,6 +16,7 @@ struct CalendarEventMatcherTests {
         testSuggestionHidesWhenTitleMatchesOrDismissed()
         testSuggestionNeedsSuggestedState()
         testTitleTurnsEveryLineBreakIntoOneSpace()
+        testRightToLeftTitleRestsAtItsFirstWords()
         testCalendarTitlesWithLineBreaksApplyAsOneLine()
         testLookupNeedsNoEventAndRecordingTime()
         testRecentCandidatesStayInWindow()
@@ -156,6 +157,29 @@ struct CalendarEventMatcherTests {
         assert(CalendarTitleSuggestion.suggestion(calendarMatch: applied, customTitle: nil, date: date, isDismissed: false) == nil)
         let blank = calendarMatch(title: "  ", titleState: .suggested)
         assert(CalendarTitleSuggestion.suggestion(calendarMatch: blank, customTitle: nil, date: date, isDismissed: false) == nil)
+    }
+
+    // #866 (the iPhone's quill-universal-private#368 rule, now shared): the
+    // first strong letter decides a title's direction, and a right-to-left
+    // title wider than its field rests at its right end, its first words.
+    private static func testRightToLeftTitleRestsAtItsFirstWords() {
+        precondition(NoteTitleText.startsRightToLeft("סיכום פגישה"))
+        precondition(NoteTitleText.startsRightToLeft("ملخص الاجتماع"))
+        precondition(NoteTitleText.startsRightToLeft("2026 · סיכום"), "digits and punctuation are skipped")
+        precondition(!NoteTitleText.startsRightToLeft("Weekly sync סיכום"), "the first strong letter decides")
+        precondition(!NoteTitleText.startsRightToLeft("주간 회의"))
+        precondition(NoteTitleText.startsRightToLeft("\u{200F}Q3"), "RLM")
+        precondition(!NoteTitleText.startsRightToLeft("\u{200E}סיכום"), "LRM")
+        precondition(!NoteTitleText.startsRightToLeft(""), "no strong letter reads left to right")
+        precondition(!NoteTitleText.startsRightToLeft("2026-12-03"))
+        precondition(!NoteTitleText.startsRightToLeft("\u{064E}Weekly planning"), "a combining mark isn't a strong letter")
+        precondition(NoteTitleText.startsRightToLeft("\u{0301}ملخص"))
+        precondition(NoteTitleText.startsRightToLeft("\u{2066}Q3\u{2069} סיכום"), "text in an isolate is skipped")
+        precondition(!NoteTitleText.startsRightToLeft("\u{2067}סיכום\u{2069} Weekly"))
+
+        precondition(NoteTitleText.restingScrollOffset(title: "סיכום", textWidth: 580, visibleWidth: 300) == 280)
+        precondition(NoteTitleText.restingScrollOffset(title: "Weekly", textWidth: 580, visibleWidth: 300) == 0)
+        precondition(NoteTitleText.restingScrollOffset(title: "סיכום", textWidth: 200, visibleWidth: 300) == 0, "a title that fits doesn't scroll")
     }
 
     // #361 (the iPhone's #355 rule, now shared): a title reads as one line.

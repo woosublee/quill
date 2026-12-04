@@ -10,6 +10,7 @@ struct NoteTitleHorizontalScrollFieldTests {
         try testTitleFieldUsesSafeResizeAndSharedScrollBounds()
         try testTitleFieldClampsClipOriginAfterDocumentWidthChanges()
         try testOpeningANoteShowsItsTitleWithoutSavingIt()
+        try testTitleRestsAtItsFirstWords()
         print("NoteTitleHorizontalScrollFieldTests passed")
     }
 
@@ -29,6 +30,29 @@ struct NoteTitleHorizontalScrollFieldTests {
         precondition(header.contains(".onChange(of: titleDraft)"))
         precondition(header.contains("appState.updateHistoryItemTitle(id: item.id, title: newValue)"))
         precondition(header.contains(".overrideCursor(.iBeam)"))
+    }
+
+    // #866: a right-to-left title wider than the field opens, and returns
+    // after editing, at its first words (the shared `NoteTitleText` rule).
+    // A new title rests there too, and a width change does unless the
+    // person scrolled it; typing follows the caret instead.
+    private static func testTitleRestsAtItsFirstWords() throws {
+        let source = try String(contentsOfFile: "Sources/NoteBrowserView.swift", encoding: .utf8)
+        let scrollView = sourceBlock(in: source, from: "private final class TitleHorizontalScrollView", to: "\n/// A text view that keeps")
+        precondition(scrollView.contains("NoteTitleText.restingScrollOffset("))
+        precondition(scrollView.contains("guard evenWhileEditing || window?.firstResponder !== textView else { return }"))
+        precondition(scrollView.contains("if !scrolledSinceRest { restAtTitleStart() }"), "a width change rests unless scrolled")
+        let resting = sourceBlock(in: scrollView, from: "func restAtTitleStart(", to: "\n    }")
+        precondition(resting.contains("scrolledSinceRest = false"))
+        let wheel = sourceBlock(in: scrollView, from: "override func scrollWheel(with event: NSEvent)", to: "\n    }")
+        precondition(wheel.contains("if contentView.bounds.origin.x != before { scrolledSinceRest = true }"), "a sideways wheel counts only when it moved the title")
+        let sideways = sourceBlock(in: scrollView, from: "private func scrollHorizontally(by delta: CGFloat)", to: "\n    }")
+        precondition(sideways.contains("if nextX != contentView.bounds.origin.x { scrolledSinceRest = true }"), "a vertical wheel mapped sideways counts too, when it moves")
+        precondition(scrollView.contains("textWidth: Double(textView.measuredTextWidth)"), "the first words meet the right edge, not the caret room")
+        let field = sourceBlock(in: source, from: "private struct HorizontallyScrollableTitleField", to: "\nprivate final class TitleHorizontalScrollView")
+        precondition(field.contains("func textDidEndEditing(_ notification: Notification)"))
+        precondition(field.contains("restAtTitleStart(evenWhileEditing: true)"), "editing ends at the first words")
+        precondition(field.contains("// A new title (another note, a sync) shows its first words.\n            scrollView.restAtTitleStart()"))
     }
 
     // #361: opening a note whose saved title has line breaks shows it on one
@@ -80,7 +104,7 @@ struct NoteTitleHorizontalScrollFieldTests {
         let updateNSView = sourceBlock(
             in: source,
             from: "func updateNSView(_ scrollView: TitleHorizontalScrollView, context: Context)",
-            to: "\n        textView.updateDocumentWidth(minimumWidth: scrollView.contentView.bounds.width)"
+            to: "\n            textView.undoManager?.removeAllActions()"
         )
 
         precondition(updateNSView.contains("clampedRanges"))

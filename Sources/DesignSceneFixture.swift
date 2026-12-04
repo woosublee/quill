@@ -28,6 +28,9 @@ enum DesignSceneFixture {
         case retranscribeCompare
         case toolbar
         case metaLine
+        /// A Hebrew title wider than the field, to check it opens at its
+        /// first words (#866).
+        case rightToLeftTitle
     }
 
     struct BrowserState {
@@ -191,6 +194,12 @@ enum DesignSceneFixture {
             candidateTranscript = weeklyRetranscript
         case .toolbar:
             focused = note(title: "주간 제품 회의", transcript: weeklyTranscript, minutesAgo: 25, hasAudio: true)
+        case .rightToLeftTitle:
+            focused = note(
+                title: "סיכום פגישת הצוות השבועית על תכנון המוצר והמשימות לרבעון הבא",
+                transcript: weeklyTranscript,
+                minutesAgo: 25
+            )
         case .metaLine:
             focused = note(
                 title: "주간 제품 회의",
