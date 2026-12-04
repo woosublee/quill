@@ -8,6 +8,15 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.5.3] - 2026-12-04
+
+### Fixed
+
+- **A banner's button no longer gets cut off in a narrow note.** When the row is too narrow, the button moves into the banner's ⓘ details, and the details stay open while the row changes layout.
+- **The first on-device transcription shows Whisper's progress.** The bar fills with Whisper's percent instead of waiting at the start until the transcript appears.
+- **Long right-to-left titles open at their first words.** A Hebrew or Arabic title wider than its field shows its beginning, as on the iPhone.
+
+
 ## [1.5.2] - 2026-12-01
 
 ### Changed
