@@ -12,6 +12,7 @@ enum AppStateNoteWorkTests {
         try await verifiesStageFollowsTheSetting()
         try await verifiesDeleteNowForgetsTheWork()
         try await verifiesFirstTranscriptionProgress()
+        try await verifiesNativeWhisperFirstTranscriptionProgress()
         try verifiesJobNoteMoves()
         try await verifiesImportLetsGoOfItsNote()
         try await verifiesStartupResumeReadsAsResuming()
@@ -408,6 +409,108 @@ enum AppStateNoteWorkTests {
                 try expect(transcription(noteB) == .running(.first, NoteWorkProgress(completed: 2, total: 4)))
             }
         }
+    }
+
+    /// A stopped recording or an import on native Whisper shows its bar
+    /// from the start and its percent out of 100, like a retry (#799).
+    /// Other engines run unchanged, and a report after the transcript is in
+    /// is late.
+    private static func verifiesNativeWhisperFirstTranscriptionProgress() async throws {
+        try await AppStateTestStorage.withIsolatedStorage { environment in
+            let store = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
+            _ = try store.append(makeNote(id: noteA, status: NoteMachineStatus.liveRecordingStatus), maxCount: Int.max)
+            _ = try store.append(makeNote(id: noteB, status: NoteMachineStatus.liveRecordingStatus), maxCount: Int.max)
+            let appState = await MainActor.run { AppState(dependencies: environment.dependencies) }
+            let transcription: @MainActor @Sendable (UUID) -> NoteWork.Transcription? = { id in
+                appState.noteWorkBoard.work(for: id.uuidString).transcription
+            }
+            let jobA = UUID(uuidString: "00000000-0000-0000-0000-0000000000E1")!
+            let jobB = UUID(uuidString: "00000000-0000-0000-0000-0000000000E2")!
+            await MainActor.run {
+                appState.registerImportJobForTesting(id: jobA)
+                appState.setJobLiveNoteForTesting(noteA, job: jobA)
+                appState.registerImportJobForTesting(id: jobB)
+                appState.setJobLiveNoteForTesting(noteB, job: jobB)
+            }
+            let fortyPercent = NoteWork.Transcription.running(.first, NoteWorkProgress(completed: 40, total: 100))
+
+            var started: NoteWork.Transcription?
+            var late: (@Sendable (Int) -> Void)?
+            let text = try await appState.withNativeWhisperFirstTranscriptionProgress(
+                noteID: noteA,
+                usesNativeWhisper: true
+            ) { () async throws -> String in
+                started = await MainActor.run { transcription(noteA) }
+                NativeWhisperProgress.report?(40)
+                try await waitUntil("the percent arrives") { await MainActor.run { transcription(noteA) == fortyPercent } }
+                NativeWhisperProgress.report?(25)
+                late = NativeWhisperProgress.report
+                return "synthetic"
+            }
+            try expect(text == "synthetic", "the body result")
+            try expect(started == .running(.first, .starting), "the bar shows from the start")
+
+            late?(90)
+            await settle()
+            try await MainActor.run {
+                try expect(transcription(noteA) == fortyPercent, "the bar never moves back, and a report after the transcript changes nothing")
+            }
+
+            // A retry took the note over and ended while the first run was
+            // still going: the first run's reports stay late.
+            _ = try await appState.withNativeWhisperFirstTranscriptionProgress(noteID: noteA, usesNativeWhisper: true) {
+                let report = NativeWhisperProgress.report
+                await MainActor.run {
+                    appState.retryingItemIDs = [noteA]
+                    appState.noteRetriesChanged(from: [], progressBefore: [:])
+                    appState.retryingItemIDs = []
+                    appState.noteRetriesChanged(from: [noteA], progressBefore: [:])
+                }
+                report?(90)
+                await settle()
+                try await MainActor.run {
+                    try expect(transcription(noteA) == nil, "a report after a retry ended starts no work")
+                }
+                return 0
+            }
+
+            // Cancelled meanwhile: the job finishes and ends the note's work;
+            // a report still on its way doesn't bring the bar back.
+            _ = try await appState.withNativeWhisperFirstTranscriptionProgress(noteID: noteB, usesNativeWhisper: true) {
+                let report = NativeWhisperProgress.report
+                await MainActor.run { appState.finishTranscriptionJobForTesting(jobB) }
+                report?(55)
+                await settle()
+                try await MainActor.run {
+                    try expect(transcription(noteB) == nil, "a late report starts no work after a cancel")
+                }
+                return 0
+            }
+
+            // Other engines, and a job already gone, run plainly.
+            _ = try await appState.withNativeWhisperFirstTranscriptionProgress(noteID: noteB, usesNativeWhisper: false) {
+                try expect(NativeWhisperProgress.report == nil, "other engines get no reporter")
+                return 0
+            }
+            _ = try await appState.withNativeWhisperFirstTranscriptionProgress(noteID: noteB, usesNativeWhisper: true) {
+                try expect(NativeWhisperProgress.report == nil, "no job left for the note: no bar")
+                return 0
+            }
+            try await MainActor.run { try expect(transcription(noteB) == nil, "noteB end: \(String(describing: transcription(noteB)))") }
+        }
+    }
+
+    /// Lets queued main-actor work run.
+    private static func settle() async {
+        for _ in 0 ..< 20 { await MainActor.run {} ; await Task.yield() }
+    }
+
+    private static func waitUntil(_ what: String, _ condition: () async -> Bool) async throws {
+        for _ in 0 ..< 5_000 {
+            if await condition() { return }
+            try await Task.sleep(nanoseconds: 2_000_000)
+        }
+        try expect(false, "timed out: \(what)")
     }
 
     private static let noteA = UUID(uuidString: "00000000-0000-0000-0000-0000000007A1")!
