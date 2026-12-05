@@ -5,6 +5,7 @@ import Foundation
 struct NativeWhisperModelTests {
     static func main() throws {
         try testRecommendedModelMetadata()
+        try testCatalogDownloadsFromPinnedRevisions()
         try testStoreUsesQuillOwnedDirectory()
         try testMissingModelReportsNotInstalled()
         try testCompleteModelReportsReadyWithChecksum()
@@ -27,6 +28,17 @@ struct NativeWhisperModelTests {
         assert(model.downloadURL.absoluteString == "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin")
         assert(model.approximateBytes == 1_624_555_275)
         assert(model.checksumSHA256 == "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69")
+    }
+
+    // A model repository can replace a file under the same name (#911). Every download names a fixed
+    // revision: huggingface.co/<owner>/<repo>/resolve/<40-hex revision>/<file>.
+    private static func testCatalogDownloadsFromPinnedRevisions() throws {
+        for model in NativeWhisperModelCatalog.all {
+            let parts = model.downloadURL.path.split(separator: "/")
+            let pinned = model.downloadURL.host == "huggingface.co" && parts.count >= 5 && parts[2] == "resolve"
+                && parts[3].count == 40 && parts[3].allSatisfy(\.isHexDigit)
+            assert(pinned, "\(model.downloadURL) must name a revision")
+        }
     }
 
     private static func testStoreUsesQuillOwnedDirectory() throws {

@@ -52,13 +52,11 @@ struct LocalAIModelTests {
         }
     }
 
+    // huggingface.co/<owner>/<repo>/resolve/<40-hex revision>/<file>
     private static func isPinnedHuggingFaceURL(_ url: URL) -> Bool {
         let parts = url.path.split(separator: "/")
-        guard url.host == "huggingface.co", let resolve = parts.firstIndex(of: "resolve"), resolve + 1 < parts.count else {
-            return false
-        }
-        let revision = parts[resolve + 1]
-        return revision.count == 40 && revision.allSatisfy(\.isHexDigit)
+        guard url.host == "huggingface.co", parts.count >= 5, parts[2] == "resolve" else { return false }
+        return parts[3].count == 40 && parts[3].allSatisfy(\.isHexDigit)
     }
 
     private static func testQwenIsTextOnly() throws {
