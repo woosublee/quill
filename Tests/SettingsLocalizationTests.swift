@@ -56,7 +56,7 @@ struct SettingsLocalizationTests {
 
         assert(model.id == "whisper-large-v3-turbo")
         assert(model.expectedFileName == "ggml-large-v3-turbo.bin")
-        assert(model.downloadURL.absoluteString == "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin")
+        assert(model.downloadURL.absoluteString == "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin")
         assert(model.localizedDescription(language: "en", bundle: localizationBundle) == "Fast, accurate transcription on this Mac.")
         assert(model.localizedDescription(language: "ko", bundle: localizationBundle) == "빠르고 정확하게 이 Mac에서 전사해요.")
     }

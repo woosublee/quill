@@ -12,6 +12,7 @@ struct LocalAIModelTests {
         try testCatalogArtifactsAreCompleteAndValid()
         try testCatalogListsQwenThenGemma()
         try testQwen3ASRModelMetadata()
+        try testCatalogDownloadsFromPinnedRevisions()
         try testRetiredModelDoesNotHaveProductStorageMetadata()
         try testDownloadProgressDisplayText()
         try testLocalizedModelMetadataAndDownloadProgress()
@@ -25,13 +26,13 @@ struct LocalAIModelTests {
         assert(model.artifacts.count == 2)
 
         let first = model.artifacts[0]
-        assert(first.downloadURL.absoluteString == "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf")
+        assert(first.downloadURL.absoluteString == "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/bb5d59e06d9551d752d08b292a50eb208b07ab1f/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf")
         assert(first.expectedFileName == "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf")
         assert(first.approximateBytes == 3_993_201_344)
         assert(first.checksumSHA256 == "dfce12e3862a5283ccfb88221b48480e58745165de856439950d0f22590580db")
 
         let second = model.artifacts[1]
-        assert(second.downloadURL.absoluteString == "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf")
+        assert(second.downloadURL.absoluteString == "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/bb5d59e06d9551d752d08b292a50eb208b07ab1f/qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf")
         assert(second.expectedFileName == "qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf")
         assert(second.approximateBytes == 689_872_288)
         assert(second.checksumSHA256 == "539cf93f78e887edea1c04e2d7d8cdaca9d01dae9c9025bcb8accbe29df3d72a")
@@ -39,6 +40,25 @@ struct LocalAIModelTests {
         assert(model.approximateBytes == 4_683_073_632)
         assert(model.primaryArtifact == first)
         assert(model.approximateResidentRAMBytes > model.approximateBytes)
+    }
+
+    // A model repository can replace a file under the same name (#911). Every download names a fixed
+    // revision, so the file always matches its checksum.
+    private static func testCatalogDownloadsFromPinnedRevisions() throws {
+        for model in LocalAIModelCatalog.all {
+            for artifact in model.artifacts {
+                assert(isPinnedHuggingFaceURL(artifact.downloadURL), "\(artifact.downloadURL) must name a revision")
+            }
+        }
+    }
+
+    private static func isPinnedHuggingFaceURL(_ url: URL) -> Bool {
+        let parts = url.path.split(separator: "/")
+        guard url.host == "huggingface.co", let resolve = parts.firstIndex(of: "resolve"), resolve + 1 < parts.count else {
+            return false
+        }
+        let revision = parts[resolve + 1]
+        return revision.count == 40 && revision.allSatisfy(\.isHexDigit)
     }
 
     private static func testQwenIsTextOnly() throws {
@@ -58,13 +78,13 @@ struct LocalAIModelTests {
         assert(model.artifacts.count == 2)
 
         let weights = model.artifacts[0]
-        assert(weights.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/main/Qwen3-ASR-0.6B-Q8_0.gguf")
+        assert(weights.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/Qwen3-ASR-0.6B-Q8_0.gguf")
         assert(weights.expectedFileName == "Qwen3-ASR-0.6B-Q8_0.gguf")
         assert(weights.approximateBytes == 804_749_248)
         assert(weights.checksumSHA256 == "bca259818b50ca7c4c05e9bdb35a5dc04fa039653a6d6f3f0f331f96f6aa1971")
 
         let projector = model.artifacts[1]
-        assert(projector.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/main/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf")
+        assert(projector.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf")
         assert(projector.expectedFileName == "qwen3-asr-0.6b-mmproj-Q8_0.gguf")
         assert(projector.approximateBytes == 214_392_480)
         assert(projector.checksumSHA256 == "41a342b5e4c514e968cb756de6cd1b7be39eff43c44c57a2ef5fc6522e36603d")
@@ -89,13 +109,13 @@ struct LocalAIModelTests {
         assert(model.artifacts.count == 2)
 
         let weights = model.artifacts[0]
-        assert(weights.downloadURL.absoluteString == "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_K_M.gguf")
+        assert(weights.downloadURL.absoluteString == "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/gemma-4-E4B-it-Q4_K_M.gguf")
         assert(weights.expectedFileName == "gemma-4-E4B-it-Q4_K_M.gguf")
         assert(weights.approximateBytes == 4_977_171_584)
         assert(weights.checksumSHA256 == "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87")
 
         let projector = model.artifacts[1]
-        assert(projector.downloadURL.absoluteString == "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/mmproj-BF16.gguf")
+        assert(projector.downloadURL.absoluteString == "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/mmproj-BF16.gguf")
         assert(projector.expectedFileName == "gemma-4-e4b-it-mmproj-BF16.gguf")
         assert(projector.approximateBytes == 991_552_320)
         assert(projector.checksumSHA256 == "ee01cba03fd9c71ea2ea722225d24a84f72e7197714367e550ef705ef8851bc6")

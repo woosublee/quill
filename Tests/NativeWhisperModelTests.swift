@@ -24,7 +24,7 @@ struct NativeWhisperModelTests {
         assert(model.id == "whisper-large-v3-turbo")
         assert(model.displayName == "Whisper Large v3 Turbo")
         assert(model.expectedFileName == "ggml-large-v3-turbo.bin")
-        assert(model.downloadURL.absoluteString == "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin")
+        assert(model.downloadURL.absoluteString == "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin")
         assert(model.approximateBytes == 1_624_555_275)
         assert(model.checksumSHA256 == "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69")
     }
