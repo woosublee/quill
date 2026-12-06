@@ -5,6 +5,7 @@ repo_url="${1:?repo url required}"
 version="${2:?version required}"
 checkout_dir="${3:?checkout dir required}"
 arch="${4:-$(uname -m)}"
+expected_commit="${5:?expected commit required}"
 verify_script="$(cd "$(dirname "$0")" && pwd)/verify-llama-server.sh"
 
 mkdir -p "$(dirname "$checkout_dir")"
@@ -14,6 +15,15 @@ if [ ! -d "$checkout_dir/.git" ]; then
 else
   git -C "$checkout_dir" fetch --depth 1 origin "refs/tags/$version:refs/tags/$version"
   git -C "$checkout_dir" checkout --force "$version"
+fi
+
+# The tag must still name the commit the Makefile pins (#919). A moved tag
+# would otherwise build other source into the signed helper.
+actual_commit="$(git -C "$checkout_dir" rev-parse "HEAD^{commit}")"
+if [ "$actual_commit" != "$expected_commit" ]; then
+  echo "llama.cpp $version checked out $actual_commit, which is not the pinned commit $expected_commit." >&2
+  echo "Update the version and its commit in the Makefile together." >&2
+  exit 1
 fi
 
 license="$checkout_dir/LICENSE"

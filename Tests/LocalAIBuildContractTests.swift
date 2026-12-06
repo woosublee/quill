@@ -156,7 +156,76 @@ struct LocalAIBuildContractTests {
             "Context keeps the compatible vision screenshot request shape"
         )
 
+        try expect(
+            makefile.contains("LLAMA_CPP_COMMIT ?= 1579b02545274244eb159d204218d8dfab37baf0"),
+            "llama.cpp v1.1.1 is pinned to its commit (#919)"
+        )
+        try expect(
+            makefile.contains(#""$(LLAMA_CPP_VERSION)" "$(LLAMA_CPP_DIR)" "$(ARCH)" "$(LLAMA_CPP_COMMIT)""#),
+            "the build gets the pinned commit"
+        )
+        try buildRejectsTagAtUnpinnedCommit(buildScriptPath: buildScriptPath)
+
         print("LocalAIBuildContractTests passed")
+    }
+
+    // #919: a moved upstream tag must fail the build instead of compiling
+    // other source into the signed helper. Runs the real build script against
+    // a local repository whose tag points somewhere other than the pin.
+    private static func buildRejectsTagAtUnpinnedCommit(buildScriptPath: String) throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("quill-engine-pin-\(UUID().uuidString)")
+        defer { try? fileManager.removeItem(at: root) }
+        let upstream = root.appendingPathComponent("upstream")
+        try fileManager.createDirectory(at: upstream, withIntermediateDirectories: true)
+        try "synthetic license\n".write(
+            to: upstream.appendingPathComponent("LICENSE"), atomically: true, encoding: .utf8
+        )
+        let git = ["-c", "user.name=test", "-c", "user.email=test@invalid", "-C", upstream.path]
+        _ = try runPinProcess("/usr/bin/git", ["init", "-q", upstream.path])
+        _ = try runPinProcess("/usr/bin/git", git + ["add", "LICENSE"])
+        _ = try runPinProcess("/usr/bin/git", git + ["commit", "-q", "-m", "first"])
+        _ = try runPinProcess("/usr/bin/git", git + ["tag", "-a", "v9.9.9", "-m", "tag"])
+        let tagged = try runPinProcess("/usr/bin/git", git + ["rev-parse", "v9.9.9^{commit}"])
+            .stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let scriptPath = URL(fileURLWithPath: buildScriptPath).standardizedFileURL.path
+        let wrong = String(repeating: "0", count: 40)
+        let rejected = try runPinProcess("/bin/bash", [
+            scriptPath, upstream.path, "v9.9.9",
+            root.appendingPathComponent("checkout-wrong").path, "arm64", wrong
+        ])
+        try expect(rejected.status != 0, "a tag at another commit fails the build")
+        try expect(
+            rejected.stderr.contains("is not the pinned commit"),
+            "the failure names the commit mismatch: \(rejected.stderr)"
+        )
+
+        // The pinned commit gets past the check (the synthetic checkout then
+        // fails later, at the first build step).
+        let accepted = try runPinProcess("/bin/bash", [
+            scriptPath, upstream.path, "v9.9.9",
+            root.appendingPathComponent("checkout-right").path, "arm64", tagged
+        ])
+        try expect(
+            !accepted.stderr.contains("is not the pinned commit"),
+            "the pinned commit passes the check: \(accepted.stderr)"
+        )
+    }
+
+    private static func runPinProcess(_ executable: String, _ arguments: [String]) throws -> (status: Int32, stdout: String, stderr: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        let out = Pipe(), err = Pipe()
+        process.standardOutput = out
+        process.standardError = err
+        try process.run()
+        let stdout = out.fileHandleForReading.readDataToEndOfFile()
+        let stderr = err.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: stdout, as: UTF8.self), String(decoding: stderr, as: UTF8.self))
     }
 
     private static func expect(_ condition: @autoclosure () -> Bool, _ label: String) throws {
