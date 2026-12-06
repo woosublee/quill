@@ -160,11 +160,16 @@ struct LocalAIReadinessPoller: Sendable {
               (200..<300).contains(httpResponse.statusCode),
               let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = payload["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String else {
+              let message = choices.first?["message"] as? [String: Any] else {
             return false
         }
-        return !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // A model whose chat template reads the start of its answer as
+        // reasoning (Qwen3-ASR's re-uploaded GGUF puts "language None" there,
+        // #922) answers in reasoning_content with an empty content.
+        return ["content", "reasoning_content"].contains { key in
+            guard let text = message[key] as? String else { return false }
+            return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 }
 

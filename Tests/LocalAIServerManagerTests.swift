@@ -16,6 +16,7 @@ struct LocalAIServerManagerTests {
         try await testMissingContextWindowFallsBackTo8K()
         try await testMalformedReadinessResponseTerminatesProcessWithoutPublishingRunning()
         try await testEmptyReadinessContentTerminatesProcessWithoutPublishingRunning()
+        try await testReasoningOnlyReadinessReplyPublishesRunning()
         try await testIncompletePackageRefusesLaunch()
         try await testCorruptPackageRefusesLaunch()
         try await testRuntimeValidationRecoversInterruptedReplacementBeforeLaunch()
@@ -195,6 +196,21 @@ struct LocalAIServerManagerTests {
             !snapshots.value.contains(where: { $0.phase == .running }),
             "empty readiness output must not publish a running lifecycle snapshot"
         )
+    }
+
+    // #922: Qwen3-ASR's re-uploaded GGUF reads its "language <Name>" prefix as
+    // reasoning, so a text probe's answer arrives in reasoning_content with an
+    // empty content. The model did answer, so the server is ready.
+    private static func testReasoningOnlyReadinessReplyPublishesRunning() async throws {
+        let manager = makeManager(
+            launchProcess: { _, _, port, _ in (FakeProcess(), port) },
+            readinessProbe: { request in
+                let body = Data(#"{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"","reasoning_content":"language None"}}]}"#.utf8)
+                return (body, readinessResponse(for: request, statusCode: 200))
+            }
+        )
+        let url = try await manager.withBaseURL(for: testModel) { $0 }
+        try require(url.absoluteString.hasPrefix("http://127.0.0.1:"), "a reasoning-only reply counts as ready")
     }
 
     private static func testIncompletePackageRefusesLaunch() async throws {
