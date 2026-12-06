@@ -136,6 +136,14 @@ struct LocalASRTranscriptionClient: Sendable {
             throw TranscriptionChunkTruncatedFailure()
         }
         var text = choice.message.content ?? ""
+        // The re-uploaded Qwen3-ASR GGUF's template reads "language <Name>"
+        // as reasoning (#922); if its transcript lands there too, take it.
+        if format == .qwen3ASRChatCompletions,
+           text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let reasoning = choice.message.reasoningContent,
+           reasoning.contains("<asr_text>") {
+            text = reasoning
+        }
         if format == .qwen3ASRChatCompletions,
            let tag = text.range(of: "<asr_text>") {
             text = String(text[tag.upperBound...])
@@ -145,7 +153,14 @@ struct LocalASRTranscriptionClient: Sendable {
 
     private struct ChatResponse: Decodable {
         struct Choice: Decodable {
-            struct Message: Decodable { let content: String? }
+            struct Message: Decodable {
+                let content: String?
+                let reasoningContent: String?
+                enum CodingKeys: String, CodingKey {
+                    case content
+                    case reasoningContent = "reasoning_content"
+                }
+            }
             let message: Message
             let finishReason: String?
             enum CodingKeys: String, CodingKey {
