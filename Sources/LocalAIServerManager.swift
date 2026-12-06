@@ -113,7 +113,14 @@ struct LocalAIReadinessPoller: Sendable {
         }
     )
 
-    func poll(port: UInt16, using probe: Probe) async -> Bool {
+    /// `acceptsReasoningOnlyReply` is for speech models: their reply is read
+    /// from content, and a template may put a text probe's answer in
+    /// reasoning_content instead (#922). Chat models must answer in content.
+    func poll(
+        port: UInt16,
+        using probe: Probe,
+        acceptsReasoningOnlyReply: Bool = false
+    ) async -> Bool {
         guard overallTimeout > 0, probeTimeout > 0, maxAttempts > 0 else {
             return false
         }
@@ -134,7 +141,11 @@ struct LocalAIReadinessPoller: Sendable {
             )
             do {
                 let (data, response) = try await probe(request)
-                if Self.isReady(data: data, response: response) {
+                if Self.isReady(
+                    data: data,
+                    response: response,
+                    acceptsReasoningOnlyReply: acceptsReasoningOnlyReply
+                ) {
                     return true
                 }
             } catch is CancellationError {
@@ -155,7 +166,11 @@ struct LocalAIReadinessPoller: Sendable {
         return false
     }
 
-    private static func isReady(data: Data, response: URLResponse) -> Bool {
+    private static func isReady(
+        data: Data,
+        response: URLResponse,
+        acceptsReasoningOnlyReply: Bool
+    ) -> Bool {
         guard let httpResponse = response as? HTTPURLResponse,
               (200..<300).contains(httpResponse.statusCode),
               let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -163,10 +178,10 @@ struct LocalAIReadinessPoller: Sendable {
               let message = choices.first?["message"] as? [String: Any] else {
             return false
         }
-        // A model whose chat template reads the start of its answer as
-        // reasoning (Qwen3-ASR's re-uploaded GGUF puts "language None" there,
-        // #922) answers in reasoning_content with an empty content.
-        return ["content", "reasoning_content"].contains { key in
+        // Qwen3-ASR's re-uploaded GGUF reads the start of its answer
+        // ("language None") as reasoning and leaves content empty (#922).
+        let keys = acceptsReasoningOnlyReply ? ["content", "reasoning_content"] : ["content"]
+        return keys.contains { key in
             guard let text = message[key] as? String else { return false }
             return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -847,6 +862,7 @@ actor LocalAIServerManager {
         let pollHealth = self.pollHealth
         let readinessProbe = self.readinessProbe
         let readinessPoller = self.readinessPoller
+        let isSpeechModel = model.transcriptionRequestFormat != nil
         let healthTask = Task {
             // The health wait allows a slow first launch, so a server that
             // exits during startup ends the wait instead of running it out.
@@ -862,7 +878,11 @@ actor LocalAIServerManager {
             }
             exitWatcher.cancel()
             guard isHealthy, !Task.isCancelled else { return false }
-            return await readinessPoller.poll(port: launchedPort, using: readinessProbe)
+            return await readinessPoller.poll(
+                port: launchedPort,
+                using: readinessProbe,
+                acceptsReasoningOnlyReply: isSpeechModel
+            )
                 && !Task.isCancelled
         }
         let launch = LaunchState(
