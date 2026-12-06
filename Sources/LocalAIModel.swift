@@ -121,13 +121,15 @@ struct LocalAIModelCatalog {
             )
         ],
         // Measured about 6.4 GB resident with the projector loaded (llama.cpp
-        // b11046, 16K context, one slot); rounded up for headroom.
+        // b11046, 16K context, one slot; about 6.3 GB on v1.1.1, #915);
+        // rounded up for headroom.
         approximateResidentRAMBytes: 7_000_000_000,
         minimumPhysicalMemoryBytes: 16 * 1024 * 1024 * 1024,
         capabilities: AIModelCapabilityCatalog.gemma4LocalCapabilities,
         runtime: .visionChat(projectorArtifactFileName: "gemma-4-e4b-it-mmproj-BF16.gguf"),
-        // Gemma 4 can emit its reasoning before the answer; Quill needs only the answer.
-        serverArguments: ["--chat-template-kwargs", #"{"enable_thinking":false}"#],
+        // Gemma 4 can emit its reasoning before the answer; Quill needs only
+        // the answer. llama.cpp v1.1.1 replaces enable_thinking with this.
+        serverArguments: ["--reasoning", "off"],
         transcriptionRequestFormat: .chatCompletionsInputAudio
     )
 
@@ -168,8 +170,8 @@ struct LocalAIModelCatalog {
             )
         ]],
         // Measured about 1.6 GB resident with the projector loaded, for both
-        // file versions (llama.cpp b11046, 4K context, one slot); rounded up
-        // for headroom.
+        // file versions (llama.cpp b11046 and v1.1.1, 4K context, one slot);
+        // rounded up for headroom.
         approximateResidentRAMBytes: 2_000_000_000,
         minimumPhysicalMemoryBytes: 8 * 1024 * 1024 * 1024,
         capabilities: AIModelCapabilityCatalog.qwen3ASRCapabilities,
