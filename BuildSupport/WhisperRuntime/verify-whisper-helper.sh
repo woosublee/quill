@@ -51,10 +51,18 @@ for required_arch in "${required_archs[@]}"; do
   }' || fail "helper requires macOS $minos for $required_arch; the app supports macOS 13.0"
 
   symbols="$(nm -arch "$required_arch" -gU "$helper")"
-  for symbol in ggml_metallib_start ggml_metallib_end; do
-    grep -F "$symbol" <<<"$symbols" >/dev/null \
-      || fail "missing embedded Metal kernel symbol $symbol for $required_arch"
+  # whisper.cpp v1.9.1's ggml exports ggml_metallib_start/end; v1.9.6 embeds
+  # one library per kernel module (ggml_metallib_<module>_start/end), as the
+  # llama.cpp helper check already allows.
+  for pattern in 'ggml_metallib(_[a-z0-9_]+)?_start' 'ggml_metallib(_[a-z0-9_]+)?_end'; do
+    grep -Eq "_${pattern}\$" <<<"$symbols" \
+      || fail "missing embedded Metal kernel symbol ${pattern} for $required_arch"
   done
+  # Each module's library needs both its start and its end.
+  while read -r module; do
+    grep -Eq "_ggml_metallib${module}_end\$" <<<"$symbols" \
+      || fail "embedded Metal kernel library ${module#_} has no end for $required_arch"
+  done < <(sed -nE 's/.*_ggml_metallib(_[a-z0-9_]+)?_start$/\1/p' <<<"$symbols")
 done
 
 printf 'Verified Native Whisper Metal helper: %s (%s)\n' \

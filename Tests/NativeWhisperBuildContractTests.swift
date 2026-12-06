@@ -70,8 +70,8 @@ struct NativeWhisperBuildContractTests {
             "MetalKit.framework",
             "lib(whisper|ggml)",
             "nm -arch",
-            "ggml_metallib_start",
-            "ggml_metallib_end",
+            "ggml_metallib(_[a-z0-9_]+)?_start",
+            "ggml_metallib(_[a-z0-9_]+)?_end",
             "minos"
         ] {
             try expect(
@@ -108,6 +108,8 @@ struct NativeWhisperBuildContractTests {
         try verifierRejectsMissingMetalKit(verifierPath: verifierPath)
         try verifierRejectsDynamicGGMLDependency(verifierPath: verifierPath)
         try verifierRejectsMissingEmbeddedKernelBoundary(verifierPath: verifierPath)
+        try verifierAcceptsPerModuleMetalLibraries(verifierPath: verifierPath)
+        try verifierRejectsUnpairedModuleBoundary(verifierPath: verifierPath)
         try verifierRejectsEmptyHelper(verifierPath: verifierPath)
         try verifierRejectsHelperRequiringNewerMacOS(verifierPath: verifierPath)
 
@@ -230,8 +232,42 @@ struct NativeWhisperBuildContractTests {
         )
         try expect(result.status != 0, "missing kernel end symbol fails")
         try expect(
-            result.stderr.contains("missing embedded Metal kernel symbol ggml_metallib_end for arm64"),
+            result.stderr.contains("missing embedded Metal kernel symbol ggml_metallib(_[a-z0-9_]+)?_end for arm64"),
             "missing kernel diagnostic"
+        )
+    }
+
+    // whisper.cpp v1.9.6's ggml embeds one Metal library per kernel module
+    // (ggml_metallib_<module>_start/end) instead of one ggml_metallib_start/end (#914).
+    private static func verifierAcceptsPerModuleMetalLibraries(
+        verifierPath: String
+    ) throws {
+        let result = try runVerifier(
+            verifierPath: verifierPath,
+            expectedArch: "arm64",
+            archs: "arm64",
+            linkedLibraries: metalLibraries,
+            symbols: "000000 S _ggml_metallib_argsort_start\n000001 S _ggml_metallib_argsort_end\n"
+        )
+        try expect(result.status == 0, "per-module Metal libraries pass: \(result.stderr)")
+    }
+
+    // A module's start needs its own end; a start and an end from two
+    // different modules don't make an embedded library.
+    private static func verifierRejectsUnpairedModuleBoundary(
+        verifierPath: String
+    ) throws {
+        let result = try runVerifier(
+            verifierPath: verifierPath,
+            expectedArch: "arm64",
+            archs: "arm64",
+            linkedLibraries: metalLibraries,
+            symbols: "000000 S _ggml_metallib_argsort_start\n000001 S _ggml_metallib_softmax_end\n"
+        )
+        try expect(result.status != 0, "unpaired module boundaries fail")
+        try expect(
+            result.stderr.contains("embedded Metal kernel library argsort has no end for arm64"),
+            "unpaired module diagnostic: \(result.stderr)"
         )
     }
 
