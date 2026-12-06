@@ -50,11 +50,13 @@ for required_arch in "${required_archs[@]}"; do
     exit !(part[1] + 0 < 13 || (part[1] + 0 == 13 && part[2] + 0 == 0 && part[3] + 0 == 0))
   }' || fail "helper requires macOS $minos for $required_arch; the app supports macOS 13.0"
 
-  symbols="$(nm -arch "$required_arch" -gU "$helper")"
-  for symbol in ggml_metallib_start ggml_metallib_end; do
-    grep -F "$symbol" <<<"$symbols" >/dev/null \
-      || fail "missing embedded Metal kernel symbol $symbol for $required_arch"
-  done
+  # GGML_METAL_EMBED_LIBRARY puts the Metal kernels in __DATA,__ggml_metallib.
+  # whisper.cpp v1.9.1 also exported ggml_metallib_start/end; newer ggml splits
+  # the library into local per-group symbols, so check the section itself.
+  metallib_bytes="$(size -arch "$required_arch" -m "$helper" \
+    | awk '$1 == "Section" && $2 == "__ggml_metallib:" {print $3; exit}')"
+  [ -n "$metallib_bytes" ] && [ "$metallib_bytes" -gt 0 ] \
+    || fail "missing embedded Metal kernel library for $required_arch"
 done
 
 printf 'Verified Native Whisper Metal helper: %s (%s)\n' \
