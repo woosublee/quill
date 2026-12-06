@@ -15,6 +15,11 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
     let displayName: String
     let description: String
     let artifacts: [LocalAIModelArtifact]
+    /// Earlier versions of this model's files, newest first (#913). Each lists
+    /// the same file names as `artifacts` with that version's checksums, so
+    /// files someone already downloaded stay usable and offer an update
+    /// instead of reading as corrupt. An update swaps the files in place.
+    let previousVersions: [[LocalAIModelArtifact]]
     let approximateResidentRAMBytes: Int64
     let minimumPhysicalMemoryBytes: UInt64
     let capabilities: AIModelCapabilities
@@ -29,6 +34,7 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
         displayName: String,
         description: String,
         artifacts: [LocalAIModelArtifact],
+        previousVersions: [[LocalAIModelArtifact]] = [],
         approximateResidentRAMBytes: Int64,
         minimumPhysicalMemoryBytes: UInt64 = 0,
         capabilities: AIModelCapabilities = AIModelCapabilityCatalog.qwenTextCapabilities,
@@ -40,6 +46,7 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
         self.displayName = displayName
         self.description = description
         self.artifacts = artifacts
+        self.previousVersions = previousVersions
         self.approximateResidentRAMBytes = approximateResidentRAMBytes
         self.minimumPhysicalMemoryBytes = minimumPhysicalMemoryBytes
         self.capabilities = capabilities
@@ -172,7 +179,18 @@ enum LocalAIInstallStatus: Equatable, Sendable {
     case notInstalled
     case partial(downloadedBytes: Int64, expectedBytes: Int64?)
     case ready
+    /// The files are an earlier version of the model (#913). They still work;
+    /// installing again downloads the current version and replaces them.
+    case updateAvailable
     case corrupt(String)
+
+    /// Whether the installed files can run the model now.
+    var isUsable: Bool {
+        switch self {
+        case .ready, .updateAvailable: return true
+        case .notInstalled, .partial, .corrupt: return false
+        }
+    }
 }
 
 enum LocalAIModelStoreError: LocalizedError, Equatable {
@@ -282,13 +300,21 @@ struct LocalAIModelStore {
     func installStatus(for model: LocalAIModel) -> LocalAIInstallStatus {
         var downloadedBytes: Int64 = 0
         var hasArtifact = false
+        // Each file is hashed once, however many versions it is checked against.
+        var digests: [String: String?] = [:]
+        let earlierVersions = earlierVersions(of: model)
 
-        for artifact in model.artifacts {
+        for (index, artifact) in model.artifacts.enumerated() {
             let finalURL = artifactURL(for: artifact)
             if directoryEntryExists(at: finalURL) {
                 hasArtifact = true
-                if let error = validationError(for: artifact, at: finalURL) {
-                    return .corrupt("\(artifact.expectedFileName): \(error)")
+                if let error = validationError(for: artifact, at: finalURL, digests: &digests) {
+                    let matchesEarlierVersion = earlierVersions.contains { version in
+                        validationError(for: version[index], at: finalURL, digests: &digests) == nil
+                    }
+                    guard matchesEarlierVersion else {
+                        return .corrupt("\(artifact.expectedFileName): \(error)")
+                    }
                 }
                 downloadedBytes += fileSize(at: finalURL)
                 continue
@@ -305,7 +331,12 @@ struct LocalAIModelStore {
         guard model.artifacts.allSatisfy({ directoryEntryExists(at: artifactURL(for: $0)) }) else {
             return .partial(downloadedBytes: downloadedBytes, expectedBytes: model.approximateBytes)
         }
-        return .ready
+        func isInstalled(_ version: [LocalAIModelArtifact]) -> Bool {
+            version.allSatisfy { validationError(for: $0, at: artifactURL(for: $0), digests: &digests) == nil }
+        }
+        if isInstalled(model.artifacts) { return .ready }
+        if earlierVersions.contains(where: isInstalled) { return .updateAvailable }
+        return .corrupt("\(model.id): the model files come from different versions.")
     }
 
     func ensureModelsDirectoryExists() throws {
@@ -328,34 +359,48 @@ struct LocalAIModelStore {
         let transactions = try backupTransactions(for: model)
         guard !transactions.isEmpty else { return }
 
-        if installStatus(for: model) == .ready {
+        if installStatus(for: model).isUsable {
             try cleanupBackups(for: model, removeItem: removeItem)
             return
         }
 
-        let candidates = transactions.compactMap { token, artifactsByName -> (String, [String: URL], Date)? in
-            guard model.artifacts.allSatisfy({ artifact in
-                if validationError(for: artifact, at: artifactURL(for: artifact)) == nil {
-                    return true
-                }
-                guard let backup = artifactsByName[artifact.expectedFileName] else { return false }
-                return validationError(for: artifact, at: backup) == nil
-            }) else { return nil }
-            let latestDate = artifactsByName.values.compactMap {
-                try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            }.max() ?? .distantPast
-            return (token, artifactsByName, latestDate)
+        // Restore one whole version: the current one if the files and backups
+        // hold it, else an earlier one (an update cut off mid-replacement).
+        // Each file is hashed once across every version and transaction.
+        var digests: [String: String?] = [:]
+        func isValid(_ artifact: LocalAIModelArtifact, at url: URL) -> Bool {
+            validationError(for: artifact, at: url, digests: &digests) == nil
         }
-        guard let selected = candidates.max(by: { lhs, rhs in
-            if lhs.2 == rhs.2 { return lhs.0 < rhs.0 }
-            return lhs.2 < rhs.2
-        }) else {
-            return
+        let versions = [model.artifacts] + earlierVersions(of: model)
+        var restore: (version: [LocalAIModelArtifact], token: String, backups: [String: URL])?
+        for version in versions {
+            let candidates = transactions.compactMap { token, artifactsByName -> (String, [String: URL], Date)? in
+                guard version.allSatisfy({ artifact in
+                    if isValid(artifact, at: artifactURL(for: artifact)) {
+                        return true
+                    }
+                    guard let backup = artifactsByName[artifact.expectedFileName] else { return false }
+                    return isValid(artifact, at: backup)
+                }) else { return nil }
+                let latestDate = artifactsByName.values.compactMap {
+                    try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                }.max() ?? .distantPast
+                return (token, artifactsByName, latestDate)
+            }
+            if let selected = candidates.max(by: { lhs, rhs in
+                if lhs.2 == rhs.2 { return lhs.0 < rhs.0 }
+                return lhs.2 < rhs.2
+            }) {
+                restore = (version, selected.0, selected.1)
+                break
+            }
         }
+        guard let restore else { return }
+        let selected = (restore.token, restore.backups)
 
-        for artifact in model.artifacts {
+        for artifact in restore.version {
             let finalURL = artifactURL(for: artifact)
-            if validationError(for: artifact, at: finalURL) == nil { continue }
+            if isValid(artifact, at: finalURL) { continue }
             try removeIfPresent(finalURL, using: removeItem)
             guard let backupURL = selected.1[artifact.expectedFileName] else {
                 throw LocalAIModelStoreError.recoveryFailed(
@@ -365,7 +410,7 @@ struct LocalAIModelStore {
             try copyItem(backupURL, finalURL)
         }
 
-        guard installStatus(for: model) == .ready else {
+        guard installStatus(for: model).isUsable else {
             throw LocalAIModelStoreError.recoveryFailed(
                 "Recovered package for model \(model.id) did not pass validation."
             )
@@ -400,7 +445,23 @@ struct LocalAIModelStore {
         }
     }
 
+    /// Earlier versions that name the same files in the same order; any
+    /// other entry can't be checked in place and is ignored.
+    private func earlierVersions(of model: LocalAIModel) -> [[LocalAIModelArtifact]] {
+        let names = model.artifacts.map(\.expectedFileName)
+        return model.previousVersions.filter { $0.map(\.expectedFileName) == names }
+    }
+
     func validationError(for artifact: LocalAIModelArtifact, at url: URL) -> String? {
+        var digests: [String: String?] = [:]
+        return validationError(for: artifact, at: url, digests: &digests)
+    }
+
+    private func validationError(
+        for artifact: LocalAIModelArtifact,
+        at url: URL,
+        digests: inout [String: String?]
+    ) -> String? {
         guard directoryEntryExists(at: url) else {
             return "Model artifact is missing."
         }
@@ -423,7 +484,14 @@ struct LocalAIModelStore {
         guard !expectedChecksum.isEmpty else {
             return "Model artifact checksum is missing."
         }
-        guard let actualChecksum = sha256HexDigest(at: url) else {
+        let actualChecksum: String?
+        if let cached = digests[url.path] {
+            actualChecksum = cached
+        } else {
+            actualChecksum = sha256HexDigest(at: url)
+            digests[url.path] = actualChecksum
+        }
+        guard let actualChecksum else {
             return "Could not read model artifact for checksum verification."
         }
         guard actualChecksum == expectedChecksum else {

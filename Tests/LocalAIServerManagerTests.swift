@@ -5,6 +5,10 @@ import QuillProviderCore
 @main
 struct LocalAIServerManagerTests {
     static func main() async throws {
+        try await testReplacingFilesOnlyHoldsThatModel()
+        try await testReplacingFilesWaitsForMaintenance()
+        try await testFinishingReplacementRestartsIdleServer()
+        try await testBlockingReplacementRunsAndRethrows()
         try testDefaultHealthPollAllowsFirstLaunchShaderCompilation()
         try await testProcessExitDuringHealthPollFailsStartupImmediately()
         try await testLazyStartForwardsPrimaryShardAndModelContextWindow()
@@ -308,6 +312,99 @@ struct LocalAIServerManagerTests {
 
     // A newly installed llama-server compiles its Metal shaders on first launch,
     // which took about 16 s with llama.cpp b11046 on an M4 Max, then under 1 s.
+    // #913: an update swaps one model's files. Only that model's requests wait
+    // for the swap; another model keeps working, and nothing fails.
+    private static func testReplacingFilesOnlyHoldsThatModel() async throws {
+        let launches = LockedBox<[String]>([])
+        let manager = makeManager(launchProcess: { model, _, port, _ in
+            launches.withValue { $0.append(model.id) }
+            return (FakeProcess(), port)
+        })
+        await manager.beginReplacingFiles(of: testModel)
+
+        let held = Task { try await manager.withBaseURL(for: testModel) { $0 } }
+        _ = try await manager.withBaseURL(for: otherModel) { $0 }
+        for _ in 0..<50 { await Task.yield() }
+        try require(launches.value == ["other-model"], "the model being replaced doesn't start mid-swap")
+
+        await manager.finishReplacingFiles(of: testModel)
+        _ = try await held.value
+        try require(launches.value == ["other-model", "test-model"], "its request runs after the swap")
+    }
+
+    // A deletion's maintenance may be running; the swap waits for it instead of
+    // failing and throwing away the finished download.
+    private static func testReplacingFilesWaitsForMaintenance() async throws {
+        let operationStarted = DispatchSemaphore(value: 0)
+        let operationGate = AsyncGate()
+        let manager = makeManager(launchProcess: { _, _, port, _ in (FakeProcess(), port) })
+        let heldRequest = resultTask {
+            try await manager.withBaseURL(for: otherModel) { url in
+                operationStarted.signal()
+                await operationGate.wait()
+                return url
+            }
+        }
+        try wait(operationStarted, "request did not start")
+        let maintenance = resultTask { try await manager.withExclusiveMaintenance { URL(string: "https://maintenance.invalid")! } }
+        try await waitUntil("maintenance did not start") {
+            await manager.lifecycleSnapshot().isMaintenanceActive
+        }
+
+        let replaced = LockedBox(false)
+        let replacement = Task {
+            await manager.beginReplacingFiles(of: testModel)
+            replaced.withValue { $0 = true }
+            await manager.finishReplacingFiles(of: testModel)
+        }
+        for _ in 0..<50 { await Task.yield() }
+        try require(!replaced.value, "the swap waits while maintenance runs")
+
+        operationGate.open()
+        _ = try await heldRequest.value.get()
+        _ = try await maintenance.value.get()
+        await replacement.value
+        try require(replaced.value, "the swap runs after maintenance")
+    }
+
+    // A server left running on the replaced model's old files stops when idle,
+    // so the next request starts on the new files.
+    private static func testFinishingReplacementRestartsIdleServer() async throws {
+        let launches = LockedBox(0)
+        let manager = makeManager(launchProcess: { _, _, port, _ in
+            launches.withValue { $0 += 1 }
+            return (FakeProcess(), port)
+        })
+        _ = try await manager.withBaseURL(for: testModel) { $0 }
+        await manager.beginReplacingFiles(of: testModel)
+        await manager.finishReplacingFiles(of: testModel)
+        _ = try await manager.withBaseURL(for: testModel) { $0 }
+        try require(launches.value == 2, "the next request starts on the new files")
+    }
+
+    // The installer runs the swap from its own queue through this bridge; it
+    // must run the swap once and pass its error back.
+    private static func testBlockingReplacementRunsAndRethrows() async throws {
+        struct SwapFailed: Error {}
+        let manager = makeManager(launchProcess: { _, _, port, _ in (FakeProcess(), port) })
+        let outcome: (ran: Int, rethrew: Bool) = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                var ran = 0
+                try? manager.blockingReplaceFiles(of: testModel) { ran += 1 }
+                var rethrew = false
+                do {
+                    try manager.blockingReplaceFiles(of: testModel) { throw SwapFailed() }
+                } catch is SwapFailed {
+                    rethrew = true
+                } catch {}
+                continuation.resume(returning: (ran, rethrew))
+            }
+        }
+        try require(outcome.ran == 1, "the swap ran once")
+        try require(outcome.rethrew, "the swap's error reached the installer")
+        _ = try await manager.withBaseURL(for: testModel) { $0 }
+    }
+
     private static func testDefaultHealthPollAllowsFirstLaunchShaderCompilation() throws {
         let poller = LocalAIHealthPoller.default
         precondition(poller.overallTimeout >= 60, "first launch after an update needs more than 10 s")

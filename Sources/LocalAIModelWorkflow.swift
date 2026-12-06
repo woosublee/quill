@@ -263,6 +263,7 @@ final class LocalAIModelWorkflow: @unchecked Sendable {
         var modelState = installState(for: model)
         modelState.isInstalling = true
         modelState.issue = nil
+        modelState.updateFailed = false
         modelState.progress = LocalAIDownloadProgress(
             downloadedBytes: 0,
             totalBytes: model.approximateBytes
@@ -365,7 +366,10 @@ final class LocalAIModelWorkflow: @unchecked Sendable {
                 outcomeToEmit = .cancelled
             case .failure(let error):
                 let issue = unavailableIssue(for: model)
-                modelState.issue = issue
+                // A failed update leaves the earlier version working (#913);
+                // the row still offers Update, so it isn't marked unavailable.
+                modelState.issue = status == .updateAvailable ? nil : issue
+                modelState.updateFailed = status == .updateAvailable
                 outcomeToEmit = .failed(issue)
                 print("Local AI install failed: \(error.localizedDescription)")
             }

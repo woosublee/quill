@@ -1582,7 +1582,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
               !localAIWorkflow.isDeletionRequested(modelID) else {
             return false
         }
-        return localAIInstallState(for: model).status == .ready
+        return localAIInstallState(for: model).status.isUsable
     }
 
     /// Ready, or not yet checked. Install status is verified in the
@@ -4840,7 +4840,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 localAIWorkflow.markUnavailable(model)
                 continue
             }
-            if localAIInstallState(for: model).status == .ready {
+            if localAIInstallState(for: model).status.isUsable {
                 applyReadyLocalAIModelToWaitingFeatures(model)
             }
         }
@@ -4856,7 +4856,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 localAIWorkflow.markUnavailable(model)
                 continue
             }
-            if localAIInstallState(for: model).status == .ready {
+            if localAIInstallState(for: model).status.isUsable {
                 applyReadyLocalAIModelToWaitingFeatures(model)
             } else {
                 localAIWorkflow.startInstall(model)
@@ -4956,7 +4956,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         switch state.status {
         case .notInstalled, .partial: return true
-        case .ready, .corrupt: return false
+        case .ready, .updateAvailable, .corrupt: return false
         }
     }
 
@@ -4994,7 +4994,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // to apply; a failed or cancelled one must not switch later.
         if let modelID = pendingLocalAITranscriptionModelID {
             let state = LocalAIModelCatalog.model(id: modelID).map { localAIInstallState(for: $0) }
-            if state.map({ !$0.isInstalling && $0.status != .ready }) ?? true {
+            if state.map({ !$0.isInstalling && !$0.status.isUsable }) ?? true {
                 pendingLocalAITranscriptionModelID = nil
             }
         }
@@ -5170,7 +5170,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                   isLocalAIModelAvailable(model) else {
                 return false
             }
-            return localAIInstallState(for: model).status == .ready
+            return localAIInstallState(for: model).status.isUsable
         }
     }
 
@@ -5210,7 +5210,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let readyModels = availability.availableModels.filter {
                 $0.capabilities.supports(feature.modelFeature)
                     && (feature != .context || $0.capabilities.modalities.contains(.image))
-                    && localAIInstallState(for: $0).status == .ready
+                    && localAIInstallState(for: $0).status.isUsable
             }
             let preferredModel = availability.recommendedModel.flatMap { recommended in
                 readyModels.first { $0.id == recommended.id }
@@ -5614,7 +5614,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 setPendingLocalAIModelID(modelID, for: feature)
                 return
             }
-            if localAIInstallState(for: model).status == .ready {
+            if localAIInstallState(for: model).status.isUsable {
                 setPendingLocalAIModelID(nil, for: feature)
                 applyAIProcessingChoice(choice, for: feature)
             } else {
@@ -5649,7 +5649,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @MainActor
     private func applyReadyLocalAIModelToWaitingFeatures(_ model: LocalAIModel) {
         guard isLocalAIModelAvailable(model),
-              localAIInstallState(for: model).status == .ready else {
+              localAIInstallState(for: model).status.isUsable else {
             clearPendingLocalAISelections(forModelID: model.id)
             localAIWorkflow.markUnavailable(model)
             return
@@ -5710,7 +5710,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             // or being replaced) keeps the user's choice; the caller turns the
             // feature off until it is ready instead of switching to another
             // installed model.
-            return localAIInstallState(for: selectedModel).status == .ready ? choice : nil
+            return localAIInstallState(for: selectedModel).status.isUsable ? choice : nil
         }
     }
 
@@ -6073,7 +6073,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     func downloadedFallbackState(_ state: AIProcessingFallbackState) -> AIProcessingFallbackState {
         guard case .localAI(let modelID) = state.choice,
               let model = LocalAIModelCatalog.model(id: modelID),
-              localAIInstallState(for: model).status != .ready else {
+              !localAIInstallState(for: model).status.isUsable else {
             return state
         }
         return AIProcessingFallbackState(choice: .none, isUserSelected: state.isUserSelected)

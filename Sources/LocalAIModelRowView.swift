@@ -111,6 +111,12 @@ struct LocalAIModelRowView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if state.updateFailed, state.status == .updateAvailable, !state.isInstalling {
+                Text("Update failed")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
             if presentation == .cleanupOnly {
                 Text("This installed model is unavailable and cannot be used on this Mac.")
                     .font(.caption2)
@@ -196,7 +202,7 @@ struct LocalAIModelRowView: View {
     @ViewBuilder
     private var actionView: some View {
         if presentation == .cleanupOnly {
-            if state.status == .ready {
+            if state.status.isUsable {
                 installedActionView
             } else {
                 Text("Unavailable")
@@ -207,9 +213,7 @@ struct LocalAIModelRowView: View {
             cancellingView
         } else if state.isInstalling {
             progressView
-        } else if state.progress.isCancelled {
-            downloadButton
-        } else if state.status == .ready {
+        } else if state.status.isUsable {
             installedActionView
         } else {
             downloadButton
@@ -218,9 +222,23 @@ struct LocalAIModelRowView: View {
 
     private var installedActionView: some View {
         HStack(spacing: 8) {
-            Label("Installed", systemImage: "checkmark.circle.fill")
-                .font(.caption2)
-                .foregroundStyle(QuillColor.statusDone)
+            if state.status == .updateAvailable, presentation != .cleanupOnly {
+                // #913: the earlier files keep working until the update
+                // replaces them; a failed or cancelled update leaves them.
+                Label("Update available", systemImage: "arrow.down.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Button("Update Now") {
+                    appState.installLocalAIModel(model)
+                }
+                .font(.caption)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            } else {
+                Label("Installed", systemImage: "checkmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(QuillColor.statusDone)
+            }
             Button {
                 showDeleteConfirmation = true
             } label: {
@@ -242,7 +260,7 @@ struct LocalAIModelRowView: View {
 
     private var isPendingSelection: Bool {
         // A fallback picked before its download runs once downloaded.
-        guard selectsOnDownload else { return state.status != .ready }
+        guard selectsOnDownload else { return !state.status.isUsable }
         if let feature {
             return appState.pendingLocalAIModelID(for: feature) == model.id
         }

@@ -1300,7 +1300,11 @@ struct ModelsSettingsUIContractTests {
         // The cloud fallback note is a caption, not an orange warning.
         precondition(settings.contains("Label(localizedCatalogString(cloudWarning), systemImage: \"info.circle\")"))
         precondition(!settings.contains("providerConfigurationWarning(cloudWarning)"))
-        precondition(localAIModelRow.contains("guard selectsOnDownload else { return state.status != .ready }"), "a fallback says it runs once downloaded")
+        precondition(localAIModelRow.contains("guard selectsOnDownload else { return !state.status.isUsable }"), "a fallback says it runs once downloaded")
+        // #913: a cancelled update leaves an installed model, so the row keeps
+        // its installed actions instead of offering Download.
+        precondition(localAIModelRow.contains("} else if state.status.isUsable {\n            installedActionView\n        } else {\n            downloadButton"), "a usable model keeps its actions after a cancel")
+        precondition(localAIModelRow.contains("Text(\"Update failed\")"), "a failed update says so")
         // Transcription words a model that still needs its download the same
         // way, inside its row, instead of an orange warning below it.
         precondition(settings.contains("appState.markLocalAITranscriptionModelPending(modelID)"))

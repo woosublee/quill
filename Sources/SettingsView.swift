@@ -1861,7 +1861,7 @@ struct ModelsSettingsView: View {
 
     private var cleanupOnlyLocalAIModels: [LocalAIModel] {
         LocalAIModelCatalog.all.filter { model in
-            appState.localAIInstallState(for: model).status == .ready
+            appState.localAIInstallState(for: model).status.isUsable
                 && !appState.isLocalAIModelAvailable(model)
         }
     }
@@ -2322,7 +2322,7 @@ struct ModelsSettingsView: View {
     private func localModelDownloadStatus(_ model: LocalAIModel) -> String? {
         guard appState.isLocalAIModelAvailable(model) else { return nil }
         let state = appState.localAIInstallState(for: model)
-        guard state.status != .ready else { return nil }
+        guard !state.status.isUsable else { return nil }
         return localizedCatalogString(state.isInstalling ? "Downloading..." : "Download required")
     }
 
@@ -2348,7 +2348,7 @@ struct ModelsSettingsView: View {
             }
             switch appState.localAIInstallState(for: model).status {
             case .notInstalled, .partial: return true
-            case .ready, .corrupt: return false
+            case .ready, .updateAvailable, .corrupt: return false
             }
         case .apiStandard, .apiRealtime, .legacyMlxWhisper, .appleLive:
             return false

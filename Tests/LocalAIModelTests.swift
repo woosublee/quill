@@ -13,6 +13,7 @@ struct LocalAIModelTests {
         try testCatalogListsQwenThenGemma()
         try testQwen3ASRModelMetadata()
         try testCatalogDownloadsFromPinnedRevisions()
+        try testPreviousVersionsKeepFileNames()
         try testRetiredModelDoesNotHaveProductStorageMetadata()
         try testDownloadProgressDisplayText()
         try testLocalizedModelMetadataAndDownloadProgress()
@@ -48,6 +49,20 @@ struct LocalAIModelTests {
         for model in LocalAIModelCatalog.all {
             for artifact in model.artifacts {
                 assert(isPinnedHuggingFaceURL(artifact.downloadURL), "\(artifact.downloadURL) must name a revision")
+            }
+        }
+    }
+
+    // #913: an update swaps files in place, so an earlier version names the same files,
+    // each with a different checksum, and every download is pinned like the current one.
+    private static func testPreviousVersionsKeepFileNames() throws {
+        for model in LocalAIModelCatalog.all {
+            for version in model.previousVersions {
+                assert(version.map(\.expectedFileName) == model.artifacts.map(\.expectedFileName), "\(model.id)")
+                for (old, current) in zip(version, model.artifacts) {
+                    assert(old.checksumSHA256.lowercased() != current.checksumSHA256.lowercased(), "\(model.id)")
+                    assert(isPinnedHuggingFaceURL(old.downloadURL), "\(old.downloadURL) must name a revision")
+                }
             }
         }
     }

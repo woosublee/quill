@@ -13,6 +13,8 @@ struct LocalAIModelWorkflowTests {
         try await testInstallerSuccessWithoutReadyStatusEmitsUnavailableOutcome()
         try await testInstallerSuccessRechecksProcessingAvailability()
         try await testFailedInstallEmitsFailedOutcomeWithIssue()
+        try await testUpdateStartsDownloadAndFailureKeepsModelUsable()
+        try await testFailureAfterNewFilesInstalledStillShowsIssue()
         try await testCancelInstallClearsInstallingStateWithoutEmittingOutcome()
         try await testCancelThenRestartResumesAfterCancellationCompletes()
         try testDeleteModelDuringInstallCancelsFirst()
@@ -226,6 +228,57 @@ struct LocalAIModelWorkflowTests {
             },
             "installOutcome(.failed) fired with mirrored issue"
         )
+    }
+
+    // The new files went in but cleanup failed: that isn't a failed update, so
+    // the issue still shows instead of a hidden "Update failed".
+    @MainActor
+    private static func testFailureAfterNewFilesInstalledStillShowsIssue() async throws {
+        let model = LocalAIModelCatalog.quality
+        let harness = ControlledLocalAIInstallHarness(finalStatus: .updateAvailable)
+        let workflow = LocalAIModelWorkflow(
+            dependencies: harness.dependencies(),
+            serverManager: LocalAIServerManager(store: LocalAIModelStore())
+        )
+        workflow.refreshAllInstallStates()
+        await workflow.waitForInitialStatusRefresh()
+        workflow.startInstall(model)
+        try expectEqual(harness.startCount, 1, "update starts a download")
+        harness.finalStatus = .ready
+        harness.complete(model: model, with: .failure(.moveFailed("could not remove backups")))
+        try await waitUntil { !workflow.installState(for: model).isInstalling }
+
+        let state = workflow.installState(for: model)
+        try expect(state.issue != nil, "the failure still shows")
+        try expect(!state.updateFailed, "no Update failed note for a ready model")
+    }
+
+    // #913: an earlier version is usable, yet Update still downloads; a failed
+    // update keeps the earlier files working, so it doesn't mark the model unavailable.
+    @MainActor
+    private static func testUpdateStartsDownloadAndFailureKeepsModelUsable() async throws {
+        let model = LocalAIModelCatalog.quality
+        let harness = ControlledLocalAIInstallHarness(finalStatus: .updateAvailable)
+        let workflow = LocalAIModelWorkflow(
+            dependencies: harness.dependencies(),
+            serverManager: LocalAIServerManager(store: LocalAIModelStore())
+        )
+        workflow.refreshAllInstallStates()
+        await workflow.waitForInitialStatusRefresh()
+        try expectEqual(workflow.installState(for: model).status, .updateAvailable, "refreshed status")
+
+        workflow.startInstall(model)
+        try expectEqual(harness.startCount, 1, "update starts a download")
+        harness.complete(model: model, with: .failure(.downloadFailed("offline")))
+        try await waitUntil { !workflow.installState(for: model).isInstalling }
+
+        let state = workflow.installState(for: model)
+        try expectEqual(state.status, .updateAvailable, "earlier version kept")
+        try expect(state.issue == nil, "a failed update doesn't mark the model unavailable")
+        try expect(state.updateFailed, "the row says the update failed")
+
+        workflow.startInstall(model)
+        try expect(!workflow.installState(for: model).updateFailed, "a retry clears the failure")
     }
 
     @MainActor
@@ -749,7 +802,7 @@ private final class ControlledLocalAIInstallHarness: @unchecked Sendable {
     private let lock = NSLock()
     private var completions: [String: (Result<Void, LocalAIInstallerError>) -> Void] = [:]
     private var startCalls = 0
-    private let finalStatus: LocalAIInstallStatus
+    var finalStatus: LocalAIInstallStatus
 
     init(finalStatus: LocalAIInstallStatus) {
         self.finalStatus = finalStatus

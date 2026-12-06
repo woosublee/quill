@@ -97,6 +97,14 @@ struct LocalAIInstallerFileOperations {
 }
 
 struct LocalAIInstaller {
+    /// Runs the swap of an installed package's files (#913). The app holds
+    /// that model's requests in the Local AI server while the files move, and
+    /// an idle server restarts on the new ones.
+    typealias ExclusiveCommit = (
+        _ model: LocalAIModel,
+        _ commit: @escaping () throws -> Void
+    ) throws -> Void
+
     typealias DownloadFunction = (
         _ source: URL,
         _ destination: URL,
@@ -109,6 +117,7 @@ struct LocalAIInstaller {
     private let validateArtifact: (LocalAIModelArtifact, URL) -> String?
     private let queue: DispatchQueue
     private let fileOperations: LocalAIInstallerFileOperations
+    private let exclusiveCommit: ExclusiveCommit
     private static let inFlightLock = NSLock()
     private static var inFlightInstallKeys: Set<String> = []
 
@@ -117,9 +126,11 @@ struct LocalAIInstaller {
         queue: DispatchQueue = DispatchQueue(label: "quill.local-ai-installer", qos: .utility, attributes: .concurrent),
         fileOperations: LocalAIInstallerFileOperations = .default,
         validation: LocalAIInstallerValidation? = nil,
+        exclusiveCommit: @escaping ExclusiveCommit = { try $1() },
         download: @escaping DownloadFunction = LocalAIInstaller.urlSessionDownload
     ) {
         self.store = store
+        self.exclusiveCommit = exclusiveCommit
         self.queue = queue
         self.fileOperations = fileOperations
         self.validateArtifact = validation?.validateArtifact ?? { artifact, url in
@@ -202,7 +213,14 @@ struct LocalAIInstaller {
             }
 
             try checkCancellation(task)
-            try replacePackage(model, task: task)
+            if model.artifacts.contains(where: { directoryEntryExists(at: store.artifactURL(for: $0)) }) {
+                try exclusiveCommit(model) {
+                    try checkCancellation(task)
+                    try replacePackage(model, task: task)
+                }
+            } else {
+                try replacePackage(model, task: task)
+            }
             progress(LocalAIDownloadProgress(downloadedBytes: model.approximateBytes, totalBytes: model.approximateBytes))
             return .success(())
         } catch let error as LocalAIInstallerError {

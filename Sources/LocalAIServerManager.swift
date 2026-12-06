@@ -268,6 +268,10 @@ actor LocalAIServerManager {
 
     private var state: LifecycleState = .idle
     private var isMaintenanceActive = false
+    /// Models whose files an update is swapping (#913), and the requests
+    /// waiting for one to finish.
+    private var replacingModelIDs: Set<String> = []
+    private var replacementWaiters: [CheckedContinuation<Void, Never>] = []
     private var lastRequestAt: Date?
     private var activeRequestCounts: [UUID: Int] = [:]
     private var activeDrainWaiters: [UUID: [UUID: ActiveRequestWaiter]] = [:]
@@ -509,6 +513,60 @@ actor LocalAIServerManager {
         return try operation()
     }
 
+    /// Holds one model while its files are swapped for an update (#913).
+    /// Requests for that model wait until `finishReplacingFiles(of:)`; other
+    /// models keep working, and a running server keeps its old files open. It
+    /// waits for a deletion's maintenance and for a startup of the same model,
+    /// which may be opening the files, instead of failing.
+    func beginReplacingFiles(of model: LocalAIModel) async {
+        while isMaintenanceActive || replacingModelIDs.contains(model.id) {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        replacingModelIDs.insert(model.id)
+        while case let .starting(startup) = state, startup.launch.modelID == model.id {
+            try? await waitForPendingStartup(startup)
+        }
+    }
+
+    /// Lets the model's requests through again. An idle server still on the
+    /// old files stops, so the next request starts on the new ones; a busy one
+    /// finishes on the old files and stops when it goes idle.
+    func finishReplacingFiles(of model: LocalAIModel) async {
+        replacingModelIDs.remove(model.id)
+        let waiters = replacementWaiters
+        replacementWaiters = []
+        waiters.forEach { $0.resume() }
+        if case let .running(launch) = state,
+           launch.modelID == model.id,
+           activeRequestCounts[launch.token, default: 0] == 0 {
+            lastRequestAt = nil
+            await stopRunning(launch)
+        }
+    }
+
+    /// `beginReplacingFiles` and `finishReplacingFiles` around a swap, for the
+    /// installer's queue. Never call it from the main actor or a Swift task.
+    nonisolated func blockingReplaceFiles(
+        of model: LocalAIModel,
+        _ operation: @escaping () throws -> Void
+    ) throws {
+        let box = UncheckedOperationBox(operation)
+        let finished = DispatchSemaphore(value: 0)
+        let outcome = UncheckedErrorBox()
+        Task.detached {
+            await self.beginReplacingFiles(of: model)
+            do {
+                try box.operation()
+            } catch {
+                outcome.error = error
+            }
+            await self.finishReplacingFiles(of: model)
+            finished.signal()
+        }
+        finished.wait()
+        if let error = outcome.error { throw error }
+    }
+
     /// Internal deterministic observation seam for lifecycle race tests.
     func pendingStartupSwitchCount() -> Int {
         pendingStartupSwitches
@@ -567,6 +625,11 @@ actor LocalAIServerManager {
 
         while true {
             try ensureMaintenanceIsInactive()
+            if replacingModelIDs.contains(model.id) {
+                await withCheckedContinuation { replacementWaiters.append($0) }
+                try Task.checkCancellation()
+                continue
+            }
             switch state {
             case .idle:
                 let startup = try beginStartup(for: model, waiterID: waiter.id)
@@ -763,7 +826,7 @@ actor LocalAIServerManager {
             throw LocalAIServerManagerError.modelCorrupt(
                 "Model \(model.id) failed validation: \(detail)"
             )
-        case .ready:
+        case .ready, .updateAvailable:
             break
         }
 
@@ -1253,4 +1316,15 @@ private final class ProcessExitSignal: @unchecked Sendable {
             }
         }
     }
+}
+
+/// Carries the installer's swap into the replacement task; the caller
+/// blocks until it has run, so nothing else touches it meanwhile.
+private final class UncheckedOperationBox: @unchecked Sendable {
+    let operation: () throws -> Void
+    init(_ operation: @escaping () throws -> Void) { self.operation = operation }
+}
+
+private final class UncheckedErrorBox: @unchecked Sendable {
+    var error: Error?
 }

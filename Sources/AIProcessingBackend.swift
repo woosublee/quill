@@ -478,6 +478,9 @@ struct LocalAIModelInstallViewState: Equatable, Sendable {
     var progress: LocalAIDownloadProgress
     var isInstalling: Bool
     var issue: QuillUserIssueRecord?
+    /// The last update of an installed model failed (#913); the earlier
+    /// version still works, so this is a note, not an issue.
+    var updateFailed = false
 
     static func initial(model: LocalAIModel, status: LocalAIInstallStatus) -> Self {
         LocalAIModelInstallViewState(
