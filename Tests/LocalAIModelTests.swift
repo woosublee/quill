@@ -4,7 +4,9 @@ import QuillProviderCore
 @main
 struct LocalAIModelTests {
     static func main() throws {
-        try testQualityModelMetadata()
+        try testQwen25ModelMetadata()
+        try testQwen35ModelMetadata()
+        try testQwen25IsReplacedByQwen35()
         try testQwenIsTextOnly()
         try testGemmaModelMetadata()
         try testGemmaSupportsTranscriptionAndQwenDoesNot()
@@ -21,8 +23,46 @@ struct LocalAIModelTests {
         print("LocalAIModelTests passed")
     }
 
-    private static func testQualityModelMetadata() throws {
+    // #917: the cleanup and summary model, text only, with thinking off.
+    private static func testQwen35ModelMetadata() throws {
         let model = LocalAIModelCatalog.quality
+        assert(model.id == "qwen3.5-4b")
+        assert(model.displayName == "Qwen3.5 4B")
+        assert(model.artifacts.count == 1)
+        assert(model.previousVersions.isEmpty)
+        assert(model.replacedByModelID == nil)
+        let weights = model.artifacts[0]
+        assert(weights.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/Qwen3.5-4B-Q4_K_M.gguf")
+        assert(weights.expectedFileName == "Qwen3.5-4B-Q4_K_M.gguf")
+        assert(weights.approximateBytes == 3_032_091_584)
+        assert(weights.checksumSHA256 == "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14")
+        assert(model.runtime == .textChat)
+        // Without it the model reasons at length before answering and can
+        // run out of tokens with an empty reply.
+        assert(model.serverArguments == ["--reasoning", "off"])
+        assert(model.capabilities == LocalAIModelCatalog.qwen25_7B.capabilities)
+        assert(model.transcriptionRequestFormat == nil)
+        // About 3.7 GB resident; offered on the same Macs as Qwen2.5 7B.
+        assert(model.approximateResidentRAMBytes == 4_200_000_000)
+        assert(model.minimumPhysicalMemoryBytes == 16 * 1024 * 1024 * 1024)
+    }
+
+    // #917: Qwen2.5 7B stays in the catalog so installed copies keep working
+    // and offer the update to Qwen3.5 4B.
+    private static func testQwen25IsReplacedByQwen35() throws {
+        assert(LocalAIModelCatalog.qwen25_7B.replacedByModelID == LocalAIModelCatalog.quality.id)
+        assert(LocalAIModelCatalog.replacement(for: LocalAIModelCatalog.qwen25_7B) == LocalAIModelCatalog.quality)
+        assert(LocalAIModelCatalog.replacement(for: LocalAIModelCatalog.quality) == nil)
+        for model in LocalAIModelCatalog.all {
+            guard let replacementID = model.replacedByModelID else { continue }
+            let replacement = LocalAIModelCatalog.model(id: replacementID)
+            assert(replacement != nil && replacement?.replacedByModelID == nil, "\(model.id) is replaced by a current model")
+            assert(replacement?.capabilities.features.isSuperset(of: model.capabilities.features) == true, "\(model.id)'s replacement does everything it did")
+        }
+    }
+
+    private static func testQwen25ModelMetadata() throws {
+        let model = LocalAIModelCatalog.qwen25_7B
         assert(model.id == "qwen2.5-7b-instruct")
         assert(model.displayName == "Qwen2.5 7B Instruct")
         assert(model.artifacts.count == 2)
@@ -76,12 +116,13 @@ struct LocalAIModelTests {
     }
 
     private static func testQwenIsTextOnly() throws {
-        let model = LocalAIModelCatalog.quality
-        assert(model.runtime == .textChat)
-        assert(model.capabilities.supports(.postProcessing))
-        assert(model.capabilities.supports(.meetingSummary))
-        assert(!model.capabilities.supportsContextCapture)
-        assert(model.serverArguments.isEmpty)
+        for model in [LocalAIModelCatalog.quality, LocalAIModelCatalog.qwen25_7B] {
+            assert(model.runtime == .textChat)
+            assert(model.capabilities.supports(.postProcessing))
+            assert(model.capabilities.supports(.meetingSummary))
+            assert(!model.capabilities.supportsContextCapture)
+        }
+        assert(LocalAIModelCatalog.qwen25_7B.serverArguments.isEmpty)
     }
 
     // #916: the larger Qwen3-ASR, pinned to the 2026-11-21 files. It answers
@@ -223,11 +264,12 @@ struct LocalAIModelTests {
     }
 
     private static func testCatalogListsQwenThenGemma() throws {
-        assert(LocalAIModelCatalog.all.map(\.id) == ["qwen2.5-7b-instruct", "gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+        assert(LocalAIModelCatalog.all.map(\.id) == ["qwen3.5-4b", "qwen2.5-7b-instruct", "gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"])
         assert(LocalAIModelCatalog.model(id: "qwen3-asr-1.7b") == LocalAIModelCatalog.qwen3ASR17B)
+        assert(LocalAIModelCatalog.model(id: "qwen3.5-4b") == LocalAIModelCatalog.quality)
         assert(LocalAIModelCatalog.model(id: "qwen3-asr-0.6b") == LocalAIModelCatalog.qwen3ASR06B)
         assert(LocalAIModelCatalog.model(id: "gemma-4-e4b-it") == LocalAIModelCatalog.gemma4E4B)
-        assert(LocalAIModelCatalog.model(id: "qwen2.5-7b-instruct") == LocalAIModelCatalog.quality)
+        assert(LocalAIModelCatalog.model(id: "qwen2.5-7b-instruct") == LocalAIModelCatalog.qwen25_7B)
         assert(LocalAIModelCatalog.model(id: "does-not-exist") == nil)
     }
 
@@ -262,6 +304,12 @@ struct LocalAIModelTests {
 
         assert(
             LocalAIModelCatalog.quality.localizedDescription(
+                language: "ko",
+                bundle: bundle
+            ) == "적은 메모리로 좋은 글 정리 품질을 내요."
+        )
+        assert(
+            LocalAIModelCatalog.qwen25_7B.localizedDescription(
                 language: "ko",
                 bundle: bundle
             ) == "글 정리 품질이 가장 좋지만 메모리를 더 많이 써요."

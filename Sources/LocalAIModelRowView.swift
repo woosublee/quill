@@ -117,6 +117,19 @@ struct LocalAIModelRowView: View {
                     .foregroundStyle(.secondary)
             }
 
+            // #917: the update of a replaced model installs another model.
+            if state.status == .updateAvailable, presentation != .cleanupOnly,
+               let replacement = LocalAIModelCatalog.replacement(for: model) {
+                Text(String(
+                    format: localizedCatalogString("Updating replaces it with %@ (%@)."),
+                    replacement.displayName,
+                    ByteCountFormatter.string(fromByteCount: replacement.approximateBytes, countStyle: .file)
+                ))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
             if presentation == .cleanupOnly {
                 Text("This installed model is unavailable and cannot be used on this Mac.")
                     .font(.caption2)

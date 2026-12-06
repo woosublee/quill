@@ -28,6 +28,11 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
     let serverArguments: [String]
     /// Set when the model can transcribe audio; nil for text and vision models.
     let transcriptionRequestFormat: LocalASRRequestFormat?
+    /// The model that took this one's place (#917). A replaced model stays
+    /// in the catalog so installed copies keep running; it is offered only to
+    /// people who have it, as Update available, and updating installs the
+    /// replacement, moves the settings to it, and deletes these files.
+    let replacedByModelID: String?
 
     init(
         id: String,
@@ -40,7 +45,8 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
         capabilities: AIModelCapabilities = AIModelCapabilityCatalog.qwenTextCapabilities,
         runtime: LocalAIRuntime = .textChat,
         serverArguments: [String] = [],
-        transcriptionRequestFormat: LocalASRRequestFormat? = nil
+        transcriptionRequestFormat: LocalASRRequestFormat? = nil,
+        replacedByModelID: String? = nil
     ) {
         self.id = id
         self.displayName = displayName
@@ -53,6 +59,7 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
         self.runtime = runtime
         self.serverArguments = serverArguments
         self.transcriptionRequestFormat = transcriptionRequestFormat
+        self.replacedByModelID = replacedByModelID
     }
 
     var supportsTranscription: Bool {
@@ -75,7 +82,7 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
 }
 
 struct LocalAIModelCatalog {
-    static let quality = LocalAIModel(
+    static let qwen25_7B = LocalAIModel(
         id: "qwen2.5-7b-instruct",
         displayName: "Qwen2.5 7B Instruct",
         description: "The best text quality, but uses more memory.",
@@ -96,7 +103,34 @@ struct LocalAIModelCatalog {
         approximateResidentRAMBytes: 6_400_000_000,
         minimumPhysicalMemoryBytes: 16 * 1024 * 1024 * 1024,
         capabilities: AIModelCapabilityCatalog.qwenTextCapabilities,
-        runtime: .textChat
+        runtime: .textChat,
+        replacedByModelID: "qwen3.5-4b"
+    )
+
+    // Replaced Qwen2.5 7B for cleanup and summaries (#917): every synthetic
+    // cleanup passed and summaries were fuller, in about 3.7 GB resident
+    // (llama.cpp v1.1.1, 16K context, one slot; rounded up for headroom).
+    // Text only for now; its projector could add screen context later.
+    /// The recommended model for cleanup and summaries.
+    static let quality = LocalAIModel(
+        id: "qwen3.5-4b",
+        displayName: "Qwen3.5 4B",
+        description: "Good text quality in less memory.",
+        artifacts: [
+            LocalAIModelArtifact(
+                downloadURL: URL(string: "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/Qwen3.5-4B-Q4_K_M.gguf")!,
+                expectedFileName: "Qwen3.5-4B-Q4_K_M.gguf",
+                approximateBytes: 3_032_091_584,
+                checksumSHA256: "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"
+            )
+        ],
+        approximateResidentRAMBytes: 4_200_000_000,
+        minimumPhysicalMemoryBytes: 16 * 1024 * 1024 * 1024,
+        capabilities: AIModelCapabilityCatalog.qwenTextCapabilities,
+        runtime: .textChat,
+        // Otherwise it reasons at length first and can run out of tokens
+        // with an empty reply.
+        serverArguments: ["--reasoning", "off"]
     )
 
     static let gemma4E4B = LocalAIModel(
@@ -211,7 +245,12 @@ struct LocalAIModelCatalog {
         transcriptionRequestFormat: .qwen3ASRChatCompletions
     )
 
-    static let all: [LocalAIModel] = [quality, gemma4E4B, qwen3ASR06B, qwen3ASR17B]
+    static let all: [LocalAIModel] = [quality, qwen25_7B, gemma4E4B, qwen3ASR06B, qwen3ASR17B]
+
+    /// The model that replaced `model`, if any (#917).
+    static func replacement(for model: LocalAIModel) -> LocalAIModel? {
+        model.replacedByModelID.flatMap { self.model(id: $0) }
+    }
 
     static var transcriptionModels: [LocalAIModel] {
         all.filter(\.supportsTranscription)
@@ -385,7 +424,8 @@ struct LocalAIModelStore {
         func isInstalled(_ version: [LocalAIModelArtifact]) -> Bool {
             version.allSatisfy { validationError(for: $0, at: artifactURL(for: $0), digests: &digests) == nil }
         }
-        if isInstalled(model.artifacts) { return .ready }
+        // A replaced model still runs, and offers the update (#917).
+        if isInstalled(model.artifacts) { return model.replacedByModelID == nil ? .ready : .updateAvailable }
         if earlierVersions.contains(where: isInstalled) { return .updateAvailable }
         return .corrupt("\(model.id): the model files come from different versions.")
     }
