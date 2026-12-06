@@ -429,50 +429,93 @@ struct NativeWhisperBuildContractTests {
         try "synthetic license\n".write(
             to: upstream.appendingPathComponent("LICENSE"), atomically: true, encoding: .utf8
         )
-        let git = ["-c", "user.name=test", "-c", "user.email=test@invalid", "-C", upstream.path]
-        _ = try runPinProcess("/usr/bin/git", ["init", "-q", upstream.path])
-        _ = try runPinProcess("/usr/bin/git", git + ["add", "LICENSE"])
-        _ = try runPinProcess("/usr/bin/git", git + ["commit", "-q", "-m", "first"])
-        _ = try runPinProcess("/usr/bin/git", git + ["tag", "-a", "v9.9.9", "-m", "tag"])
-        let tagged = try runPinProcess("/usr/bin/git", git + ["rev-parse", "v9.9.9^{commit}"])
-            .stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Independent of the user's git setup: no signing, no hooks.
+        let git = [
+            "-c", "user.name=test", "-c", "user.email=test@invalid",
+            "-c", "commit.gpgsign=false", "-c", "tag.gpgSign=false",
+            "-c", "core.hooksPath=/dev/null", "-C", upstream.path
+        ]
+        func runGit(_ arguments: [String]) throws -> String {
+            let result = try runPinProcess("/usr/bin/git", git + arguments, in: root)
+            try expect(result.status == 0, "fixture git \(arguments.first ?? "") succeeds: \(result.stderr)")
+            return result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        _ = try runGit(["init", "-q"])
+        _ = try runGit(["add", "LICENSE"])
+        _ = try runGit(["commit", "-q", "-m", "first"])
+        _ = try runGit(["tag", "-a", "v9.9.9", "-m", "tag"])
+        let tagged = try runGit(["rev-parse", "v9.9.9^{commit}"])
+        try expect(tagged.count == 40 && tagged.allSatisfy(\.isHexDigit), "fixture tag names a commit")
 
         let scriptPath = URL(fileURLWithPath: buildScriptPath).standardizedFileURL.path
         let wrong = String(repeating: "0", count: 40)
         let rejected = try runPinProcess("/bin/bash", [
             scriptPath, upstream.path, "v9.9.9",
             root.appendingPathComponent("checkout-wrong").path, "arm64", wrong
-        ])
+        ], in: root)
         try expect(rejected.status != 0, "a tag at another commit fails the build")
         try expect(
             rejected.stderr.contains("is not the pinned commit"),
             "the failure names the commit mismatch: \(rejected.stderr)"
         )
 
-        // The pinned commit gets past the check (the synthetic checkout then
-        // fails later, at the first build step).
+        // The pinned commit gets past the check: the synthetic checkout then
+        // fails at the first build step, cmake.
+        let checkout = root.appendingPathComponent("checkout-right")
         let accepted = try runPinProcess("/bin/bash", [
-            scriptPath, upstream.path, "v9.9.9",
-            root.appendingPathComponent("checkout-right").path, "arm64", tagged
-        ])
+            scriptPath, upstream.path, "v9.9.9", checkout.path, "arm64", tagged
+        ], in: root)
         try expect(
-            !accepted.stderr.contains("is not the pinned commit"),
-            "the pinned commit passes the check: \(accepted.stderr)"
+            !accepted.stderr.contains("is not the pinned commit") && accepted.stderr.contains("CMakeLists.txt"),
+            "the pinned commit passes the check and reaches the build: \(accepted.stderr)"
+        )
+
+        // Upstream moves the tag; an existing checkout can't fetch it and
+        // says how to recover.
+        try "moved\n".write(to: upstream.appendingPathComponent("LICENSE"), atomically: true, encoding: .utf8)
+        _ = try runGit(["commit", "-q", "-am", "second"])
+        _ = try runGit(["tag", "-f", "-a", "v9.9.9", "-m", "moved"])
+        let moved = try runPinProcess("/bin/bash", [
+            scriptPath, upstream.path, "v9.9.9", checkout.path, "arm64", tagged
+        ], in: root)
+        try expect(moved.status != 0, "a moved tag fails an existing checkout")
+        try expect(
+            moved.stderr.contains("Delete \(checkout.path)"),
+            "the failure says to delete the checkout: \(moved.stderr)"
         )
     }
 
-    private static func runPinProcess(_ executable: String, _ arguments: [String]) throws -> (status: Int32, stdout: String, stderr: String) {
+    /// Runs a process without the caller's GIT_* variables, so a hook's
+    /// GIT_DIR can't point the fixture at this repository. Output goes to
+    /// files, so neither stream can fill a pipe and block.
+    private static func runPinProcess(
+        _ executable: String,
+        _ arguments: [String],
+        in directory: URL
+    ) throws -> (status: Int32, stdout: String, stderr: String) {
+        let outURL = directory.appendingPathComponent("out-\(UUID().uuidString)")
+        let errURL = directory.appendingPathComponent("err-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: outURL.path, contents: nil)
+        FileManager.default.createFile(atPath: errURL.path, contents: nil)
+        let out = try FileHandle(forWritingTo: outURL)
+        let err = try FileHandle(forWritingTo: errURL)
+        defer {
+            try? out.close()
+            try? err.close()
+            try? FileManager.default.removeItem(at: outURL)
+            try? FileManager.default.removeItem(at: errURL)
+        }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        let out = Pipe(), err = Pipe()
+        process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
         process.standardOutput = out
         process.standardError = err
         try process.run()
-        let stdout = out.fileHandleForReading.readDataToEndOfFile()
-        let stderr = err.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return (process.terminationStatus, String(decoding: stdout, as: UTF8.self), String(decoding: stderr, as: UTF8.self))
+        let stdout = (try? String(contentsOf: outURL, encoding: .utf8)) ?? ""
+        let stderr = (try? String(contentsOf: errURL, encoding: .utf8)) ?? ""
+        return (process.terminationStatus, stdout, stderr)
     }
 
     private static func expect(

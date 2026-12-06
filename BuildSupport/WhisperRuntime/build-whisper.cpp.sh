@@ -13,7 +13,11 @@ mkdir -p "$(dirname "$checkout_dir")"
 if [ ! -d "$checkout_dir/.git" ]; then
   git clone --depth 1 --branch "$version" "$repo_url" "$checkout_dir"
 else
-  git -C "$checkout_dir" fetch --depth 1 origin "refs/tags/$version:refs/tags/$version"
+  # A tag that moved upstream won't replace the one already here (#919).
+  if ! git -C "$checkout_dir" fetch --depth 1 origin "refs/tags/$version:refs/tags/$version"; then
+    echo "Could not fetch $version into $checkout_dir. If the tag moved upstream, check the new commit, update the Makefile's pin. Delete $checkout_dir to fetch it again." >&2
+    exit 1
+  fi
   git -C "$checkout_dir" checkout --force "$version"
 fi
 
