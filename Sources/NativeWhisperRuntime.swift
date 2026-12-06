@@ -332,7 +332,7 @@ struct NativeWhisperRuntime {
         let transcription: [Segment]?
 
         // Older bundled helpers wrote these at the root. Keep their saved
-        // output readable while preferring the v1.9.1 `result` shape.
+        // output readable while preferring the `result` shape (v1.9.1 through v1.9.6).
         let text: String?
         let language: String?
     }
