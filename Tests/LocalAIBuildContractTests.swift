@@ -27,6 +27,10 @@ struct LocalAIBuildContractTests {
         try expect(buildScript.contains("-DLLAMA_USE_PREBUILT_UI=OFF"), "build downloads no web UI assets")
         try expect(buildScript.contains("-DLLAMA_BUILD_UI=OFF"), "build doesn't build the web UI")
         try expect(buildScript.contains("fetched web UI assets"), "build fails if the UI assets were fetched anyway")
+        // v1.1.1 moved the UI from tools/ui to ui/apps/chat (#915); the cleanup
+        // and the check must look where the build writes it.
+        try expect(buildScript.contains(#""$checkout_dir/ui/apps/chat/dist""#), "leftover UI in the checkout is removed")
+        try expect(buildScript.contains(#"[ -e "$build_dir/ui/apps/chat/dist.tar.gz" ]"#), "a fetched UI archive fails the build")
         try expect(buildScript.contains("-DBUILD_SHARED_LIBS=OFF"), "build links llama.cpp statically")
         try expect(buildScript.contains("-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0"), "helper runs on the app's minimum macOS")
         try expect(buildScript.contains("lipo -create"), "universal helper combines per-architecture builds so each keeps its CPU kernels")

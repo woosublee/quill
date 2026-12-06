@@ -107,7 +107,7 @@ final class RealLocalAIServerProcess: LocalAIServerProcess {
             // of up to 8 GiB on top of the model.
             "--parallel", "1",
             "--cache-ram", "0",
-            "--no-webui"
+            "--no-ui"
         ]
         switch model.runtime {
         case .textChat:

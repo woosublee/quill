@@ -142,7 +142,8 @@ struct LocalAIModelTests {
         assert(model.minimumPhysicalMemoryBytes == 16 * 1024 * 1024 * 1024)
         assert(model.approximateResidentRAMBytes > model.approximateBytes)
         // Thinking output must never reach transcripts or summaries.
-        assert(model.serverArguments == ["--chat-template-kwargs", #"{"enable_thinking":false}"#])
+        // llama.cpp v1.1.1 deprecates enable_thinking in --chat-template-kwargs (#915).
+        assert(model.serverArguments == ["--reasoning", "off"])
     }
 
     private static func testGemmaSupportsTranscriptionAndQwenDoesNot() throws {

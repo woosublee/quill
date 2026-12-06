@@ -75,6 +75,9 @@ struct LocalAIServerProcessTests {
         assert(arguments[arguments.firstIndex(of: "--cache-ram")! + 1] == "0")
         assert(!arguments.contains("--mmproj"))
         assert(!arguments.contains("--chat-template-kwargs"))
+        // llama.cpp v1.1.1 deprecates --no-webui for --no-ui (#915).
+        assert(arguments.contains("--no-ui"))
+        assert(!arguments.contains("--no-webui"))
         try waitForProcessExit(process)
     }
 

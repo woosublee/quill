@@ -32,12 +32,14 @@ build_arch() {
   # macOS instead of inheriting the build machine's SDK version.
   #
   # Quill never serves llama-server's web UI (it starts the server with
-  # --no-webui), so the build neither builds nor downloads the UI's assets
+  # --no-ui), so the build neither builds nor downloads the UI's assets
   # (#867): a failed download used to break every build. UI assets left in
   # the source tree or by an earlier build are removed first, since
-  # llama.cpp embeds whatever it finds there.
-  rm -rf "$checkout_dir/tools/ui/dist" "$build_dir/tools/ui/dist" \
-    "$build_dir/tools/ui/dist.tar.gz" "$build_dir/tools/ui/dist.tar.gz.sha256" "$build_dir/tools/ui/ui-gzip"
+  # llama.cpp embeds whatever it finds there. v1.1.1 keeps the UI in
+  # ui/apps/chat (tools/ui before it).
+  rm -rf "$checkout_dir/ui/apps/chat/dist" "$build_dir/ui/apps/chat/dist" \
+    "$build_dir/ui/apps/chat/dist.tar.gz" "$build_dir/ui/apps/chat/dist.tar.gz.sha256" \
+    "$build_dir/ui/apps/chat/ui-gzip"
   cmake -S "$checkout_dir" -B "$build_dir" \
     -DCMAKE_OSX_ARCHITECTURES="$build_arch" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
@@ -55,7 +57,7 @@ build_arch() {
   cmake --build "$build_dir" --target llama-server --config Release -j "$(sysctl -n hw.ncpu)"
   # A download would leave its assets here. Fail rather than ship them, for
   # example if a llama.cpp update renames the options above.
-  if [ -e "$build_dir/tools/ui/dist" ] || [ -e "$build_dir/tools/ui/dist.tar.gz" ]; then
+  if [ -e "$build_dir/ui/apps/chat/dist" ] || [ -e "$build_dir/ui/apps/chat/dist.tar.gz" ]; then
     echo "llama-server build fetched web UI assets; it should build without them (#867)" >&2
     exit 1
   fi
