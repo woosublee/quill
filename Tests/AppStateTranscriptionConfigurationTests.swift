@@ -672,7 +672,7 @@ struct AppStateTranscriptionConfigurationTests {
                 return nil
             }
             precondition(
-                ids == ["gemma-4-e4b-it", "qwen3-asr-0.6b"],
+                ids == ["gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"],
                 "transcription models listed, Qwen2.5 not: \(ids)"
             )
         }

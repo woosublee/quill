@@ -69,7 +69,8 @@ struct AIProcessingBackendTests {
         assert(atThreshold.availableModels == [
             LocalAIModelCatalog.quality,
             LocalAIModelCatalog.gemma4E4B,
-            LocalAIModelCatalog.qwen3ASR06B
+            LocalAIModelCatalog.qwen3ASR06B,
+            LocalAIModelCatalog.qwen3ASR17B
         ])
         // Gemma is an additional choice; Qwen stays recommended.
         assert(atThreshold.recommendedModel == LocalAIModelCatalog.quality)

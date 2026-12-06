@@ -179,7 +179,39 @@ struct LocalAIModelCatalog {
         transcriptionRequestFormat: .qwen3ASRChatCompletions
     )
 
-    static let all: [LocalAIModel] = [quality, gemma4E4B, qwen3ASR06B]
+    // The larger Qwen3-ASR (#916), pinned to the 2026-11-21 files. Same
+    // architecture, template, and request format as 0.6B.
+    static let qwen3ASR17B = LocalAIModel(
+        id: "qwen3-asr-1.7b",
+        displayName: "Qwen3-ASR 1.7B",
+        description: "More accurate Qwen transcription; larger and slower than 0.6B.",
+        artifacts: [
+            LocalAIModelArtifact(
+                downloadURL: URL(string: "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/3b2c29585c2180452ccb14d3b6b58127f352400d/Qwen3-ASR-1.7B-Q8_0.gguf")!,
+                expectedFileName: "Qwen3-ASR-1.7B-Q8_0.gguf",
+                approximateBytes: 2_165_035_232,
+                checksumSHA256: "cd5f5ce9d7c9c03ff47d54d7f2726e63a39e61e3001640c5d08b6e4d3aed1e6d"
+            ),
+            // Stored under a model-specific name so another model's generic
+            // projector file cannot collide in the shared folder.
+            LocalAIModelArtifact(
+                downloadURL: URL(string: "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/3b2c29585c2180452ccb14d3b6b58127f352400d/mmproj-Qwen3-ASR-1.7B-Q8_0.gguf")!,
+                expectedFileName: "qwen3-asr-1.7b-mmproj-Q8_0.gguf",
+                approximateBytes: 355_709_376,
+                checksumSHA256: "24eaf9a96fa94fe36ed0c1de68d44cccdb3f2229ee614e5b1b5bab951bc37883"
+            )
+        ],
+        // Measured about 3.0 GB resident with the projector loaded (llama.cpp
+        // v1.1.1, 4K context, one slot); rounded up for headroom. 8 GB Macs
+        // keep 0.6B only.
+        approximateResidentRAMBytes: 3_500_000_000,
+        minimumPhysicalMemoryBytes: 16 * 1024 * 1024 * 1024,
+        capabilities: AIModelCapabilityCatalog.qwen3ASRCapabilities,
+        runtime: .visionChat(projectorArtifactFileName: "qwen3-asr-1.7b-mmproj-Q8_0.gguf"),
+        transcriptionRequestFormat: .qwen3ASRChatCompletions
+    )
+
+    static let all: [LocalAIModel] = [quality, gemma4E4B, qwen3ASR06B, qwen3ASR17B]
 
     static var transcriptionModels: [LocalAIModel] {
         all.filter(\.supportsTranscription)
