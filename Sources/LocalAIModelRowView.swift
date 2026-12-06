@@ -91,8 +91,19 @@ struct LocalAIModelRowView: View {
         self.selectsOnDownload = selectsOnDownload
     }
 
+    /// The model whose download this row shows: the replacement while an
+    /// update of this replaced model downloads it (#917), else this model.
+    private var installingModel: LocalAIModel {
+        appState.localAIReplacementInProgress(for: model) ?? model
+    }
+
     private var state: LocalAIModelInstallViewState {
-        appState.localAIInstallState(for: model)
+        let installing = installingModel
+        if installing.id != model.id {
+            let replacementState = appState.localAIInstallState(for: installing)
+            if replacementState.isInstalling { return replacementState }
+        }
+        return appState.localAIInstallState(for: model)
     }
 
     var body: some View {
@@ -242,12 +253,7 @@ struct LocalAIModelRowView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Button("Update Now") {
-                    // #917: with the feature, the row follows the
-                    // replacement's download, its cancel, and its failure.
-                    appState.installLocalAIModel(
-                        model,
-                        autoSelectFor: LocalAIModelCatalog.replacement(for: model) == nil ? nil : feature
-                    )
+                    appState.installLocalAIModel(model)
                 }
                 .font(.caption)
                 .buttonStyle(.bordered)
@@ -327,7 +333,7 @@ struct LocalAIModelRowView: View {
                         .opacity((isHoveringProgress || isCancelFocused) ? 0.25 : 1)
                 }
                 Button {
-                    appState.cancelLocalAIInstall(model)
+                    appState.cancelLocalAIInstall(installingModel)
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 8, weight: .bold))

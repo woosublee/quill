@@ -5649,6 +5649,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // #917: a replaced model updates by installing its replacement; once
         // that is ready, the settings move to it and the old files go.
         if let replacement = LocalAIModelCatalog.replacement(for: canonicalModel) {
+            // Only an update whose replacement can start is remembered.
+            guard let canonicalReplacement = localAIWorkflow.canonicalModel(for: replacement),
+                  localAIWorkflow.isModelAvailable(canonicalReplacement),
+                  !localAIWorkflow.isDeletionRequested(replacement.id) else {
+                return
+            }
             localAIReplacementsInProgress[replacement.id] = canonicalModel.id
             installLocalAIModel(replacement, autoSelectFor: feature)
             return
@@ -5663,6 +5669,16 @@ final class AppState: ObservableObject, @unchecked Sendable {
             }
         }
         localAIWorkflow.startInstall(canonicalModel)
+    }
+
+    /// The replacement an update of `model` is downloading right now, if any.
+    @MainActor
+    func localAIReplacementInProgress(for model: LocalAIModel) -> LocalAIModel? {
+        guard let replacement = LocalAIModelCatalog.replacement(for: model),
+              localAIReplacementsInProgress[replacement.id] == model.id else {
+            return nil
+        }
+        return replacement
     }
 
     /// Finishes an update of a replaced model once its replacement is ready
@@ -5755,6 +5771,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
             localAIWorkflow.markUnavailable(model)
             return
         }
+        // An update of a replaced model moves its settings, consents, and
+        // waiting picks before any pick below changes a primary (#917).
+        completeLocalAIReplacement(to: model)
         if pendingLocalAITranscriptionModelID == model.id {
             // Like Native Whisper auto-selection, apply the model but leave
             // the transcription on/off setting as the user last set it.
@@ -5773,7 +5792,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             }
             applyAIProcessingChoice(choice, for: feature)
         }
-        completeLocalAIReplacement(to: model)
     }
 
     @MainActor
@@ -5787,6 +5805,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     func cancelLocalAIInstall(_ model: LocalAIModel) {
         guard localAIWorkflow.cancelInstall(model) else { return }
         clearPendingLocalAISelections(forModelID: model.id)
+        // A cancelled update of a replaced model is forgotten (#917).
+        localAIReplacementsInProgress.removeValue(forKey: model.id)
     }
 
     @MainActor
