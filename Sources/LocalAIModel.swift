@@ -137,6 +137,22 @@ struct LocalAIModelCatalog {
         description: "Light, fast transcription that leaves silence empty.",
         artifacts: [
             LocalAIModelArtifact(
+                downloadURL: URL(string: "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/b98bf4381df3b400b929dcaff0dc83b6dafe221b/Qwen3-ASR-0.6B-Q8_0.gguf")!,
+                expectedFileName: "Qwen3-ASR-0.6B-Q8_0.gguf",
+                approximateBytes: 804_749_536,
+                checksumSHA256: "05c9e10cecb37f6fc0cac0e786195dba82f12c15021f0b8a09473dbf3b6f090d"
+            ),
+            // Stored under a model-specific name so another model's generic
+            // projector file cannot collide in the shared folder.
+            LocalAIModelArtifact(
+                downloadURL: URL(string: "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/b98bf4381df3b400b929dcaff0dc83b6dafe221b/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf")!,
+                expectedFileName: "qwen3-asr-0.6b-mmproj-Q8_0.gguf",
+                approximateBytes: 214_392_544,
+                checksumSHA256: "3b5e371a03e7d14bc1b5a66f38ff3c5eec3a99b3f96deb72b3814da9adafb16d"
+            )
+        ],
+        previousVersions: [[
+            LocalAIModelArtifact(
                 downloadURL: URL(string: "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/Qwen3-ASR-0.6B-Q8_0.gguf")!,
                 expectedFileName: "Qwen3-ASR-0.6B-Q8_0.gguf",
                 approximateBytes: 804_749_248,
@@ -150,7 +166,7 @@ struct LocalAIModelCatalog {
                 approximateBytes: 214_392_480,
                 checksumSHA256: "41a342b5e4c514e968cb756de6cd1b7be39eff43c44c57a2ef5fc6522e36603d"
             )
-        ],
+        ]],
         // Measured about 1.6 GB resident with the projector loaded (llama.cpp
         // b11046, 4K context, one slot); rounded up for headroom.
         approximateResidentRAMBytes: 2_000_000_000,

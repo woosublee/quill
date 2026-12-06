@@ -90,17 +90,30 @@ struct LocalAIModelTests {
         assert(model.displayName == "Qwen3-ASR 0.6B")
         assert(model.artifacts.count == 2)
 
+        // The 2026-11-21 re-upload. Its template answers the readiness probe in
+        // reasoning_content, which speech models accept (#922).
         let weights = model.artifacts[0]
-        assert(weights.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/Qwen3-ASR-0.6B-Q8_0.gguf")
+        assert(weights.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/b98bf4381df3b400b929dcaff0dc83b6dafe221b/Qwen3-ASR-0.6B-Q8_0.gguf")
         assert(weights.expectedFileName == "Qwen3-ASR-0.6B-Q8_0.gguf")
-        assert(weights.approximateBytes == 804_749_248)
-        assert(weights.checksumSHA256 == "bca259818b50ca7c4c05e9bdb35a5dc04fa039653a6d6f3f0f331f96f6aa1971")
+        assert(weights.approximateBytes == 804_749_536)
+        assert(weights.checksumSHA256 == "05c9e10cecb37f6fc0cac0e786195dba82f12c15021f0b8a09473dbf3b6f090d")
 
         let projector = model.artifacts[1]
-        assert(projector.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf")
+        assert(projector.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/b98bf4381df3b400b929dcaff0dc83b6dafe221b/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf")
         assert(projector.expectedFileName == "qwen3-asr-0.6b-mmproj-Q8_0.gguf")
-        assert(projector.approximateBytes == 214_392_480)
-        assert(projector.checksumSHA256 == "41a342b5e4c514e968cb756de6cd1b7be39eff43c44c57a2ef5fc6522e36603d")
+        assert(projector.approximateBytes == 214_392_544)
+        assert(projector.checksumSHA256 == "3b5e371a03e7d14bc1b5a66f38ff3c5eec3a99b3f96deb72b3814da9adafb16d")
+
+        // Files from the first release read as Update available, not corrupt (#913).
+        assert(model.previousVersions.count == 1)
+        let earlier = model.previousVersions[0]
+        assert(earlier.map(\.expectedFileName) == model.artifacts.map(\.expectedFileName))
+        assert(earlier[0].downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/Qwen3-ASR-0.6B-Q8_0.gguf")
+        assert(earlier[0].approximateBytes == 804_749_248)
+        assert(earlier[0].checksumSHA256 == "bca259818b50ca7c4c05e9bdb35a5dc04fa039653a6d6f3f0f331f96f6aa1971")
+        assert(earlier[1].downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf")
+        assert(earlier[1].approximateBytes == 214_392_480)
+        assert(earlier[1].checksumSHA256 == "41a342b5e4c514e968cb756de6cd1b7be39eff43c44c57a2ef5fc6522e36603d")
 
         assert(model.runtime == .visionChat(projectorArtifactFileName: "qwen3-asr-0.6b-mmproj-Q8_0.gguf"))
         // Transcription only: never offered for cleanup, summaries, or Context.
