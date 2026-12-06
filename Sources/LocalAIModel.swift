@@ -151,6 +151,8 @@ struct LocalAIModelCatalog {
                 checksumSHA256: "3b5e371a03e7d14bc1b5a66f38ff3c5eec3a99b3f96deb72b3814da9adafb16d"
             )
         ],
+        // The first release (928ab95), kept so its installs read as Update
+        // available (#913).
         previousVersions: [[
             LocalAIModelArtifact(
                 downloadURL: URL(string: "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/Qwen3-ASR-0.6B-Q8_0.gguf")!,
@@ -158,8 +160,6 @@ struct LocalAIModelCatalog {
                 approximateBytes: 804_749_248,
                 checksumSHA256: "bca259818b50ca7c4c05e9bdb35a5dc04fa039653a6d6f3f0f331f96f6aa1971"
             ),
-            // Stored under a model-specific name so another model's generic
-            // projector file cannot collide in the shared folder.
             LocalAIModelArtifact(
                 downloadURL: URL(string: "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf")!,
                 expectedFileName: "qwen3-asr-0.6b-mmproj-Q8_0.gguf",
@@ -167,8 +167,9 @@ struct LocalAIModelCatalog {
                 checksumSHA256: "41a342b5e4c514e968cb756de6cd1b7be39eff43c44c57a2ef5fc6522e36603d"
             )
         ]],
-        // Measured about 1.6 GB resident with the projector loaded (llama.cpp
-        // b11046, 4K context, one slot); rounded up for headroom.
+        // Measured about 1.6 GB resident with the projector loaded, for both
+        // file versions (llama.cpp b11046, 4K context, one slot); rounded up
+        // for headroom.
         approximateResidentRAMBytes: 2_000_000_000,
         minimumPhysicalMemoryBytes: 8 * 1024 * 1024 * 1024,
         capabilities: AIModelCapabilityCatalog.qwen3ASRCapabilities,

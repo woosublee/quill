@@ -9,6 +9,7 @@ struct LocalASRTranscriptionClientTests {
             try qwen3ASRRequestSendsAudioOnly()
             try qwen3ASRRequestForcesChosenLanguage()
             try qwen3ASRResponseDropsLanguageTag()
+            try qwen3ASRResponseReadsTranscriptFromReasoning()
             try gemmaResponseKeepsTagLikeText()
             try instructionNamesExplicitLanguage()
             try parsesTranscriptText()
@@ -119,6 +120,27 @@ struct LocalASRTranscriptionClientTests {
             format: .qwen3ASRChatCompletions
         )
         try expectEqual(untagged, "plain text", "untagged text kept")
+    }
+
+    // The re-uploaded Qwen3-ASR GGUF's template reads "language <Name>" as
+    // reasoning (#922). A reply whose transcript also lands there must not be
+    // taken for silence; "language None" alone still is.
+    private static func qwen3ASRResponseReadsTranscriptFromReasoning() throws {
+        func parse(content: String, reasoning: String) throws -> String {
+            let object: [String: Any] = ["choices": [[
+                "index": 0,
+                "finish_reason": "stop",
+                "message": ["role": "assistant", "content": content, "reasoning_content": reasoning]
+            ]]]
+            return try LocalASRTranscriptionClient.parseResponse(
+                data: try JSONSerialization.data(withJSONObject: object),
+                response: http(200),
+                format: .qwen3ASRChatCompletions
+            )
+        }
+        try expectEqual(try parse(content: "안녕하세요.", reasoning: "language Korean"), "안녕하세요.", "content wins")
+        try expectEqual(try parse(content: "", reasoning: "language Korean<asr_text>안녕하세요."), "안녕하세요.", "transcript in reasoning")
+        try expectEqual(try parse(content: "", reasoning: "language None"), "", "no speech is empty")
     }
 
     private static func gemmaResponseKeepsTagLikeText() throws {
