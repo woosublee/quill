@@ -20,7 +20,7 @@ struct LocalAIBuildContractTests {
         try expect(buildScript.contains("-DGGML_METAL=ON"), "build explicitly enables Metal")
         try expect(buildScript.contains("-DGGML_METAL_EMBED_LIBRARY=ON"), "build explicitly embeds Metal kernels")
         try expect(buildScript.contains("-DGGML_NATIVE=OFF"), "build disables host-native CPU tuning for distribution")
-        try expect(makefile.contains("LLAMA_CPP_VERSION ?= b11046"), "llama.cpp is pinned to the Gemma 4 capable release")
+        try expect(makefile.contains("LLAMA_CPP_VERSION ?= v1.1.1"), "llama.cpp is pinned to the v1.1.1 stable release (#915)")
         try expect(buildScript.contains("-DLLAMA_OPENSSL=OFF"), "build does not link OpenSSL from the build machine")
         // #867: llama.cpp downloads its web UI's assets at build time, and a
         // failed download broke every build. Quill never serves that UI.
