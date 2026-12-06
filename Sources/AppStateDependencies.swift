@@ -65,8 +65,8 @@ struct AppStateLocalAIDependencies {
 
     static var live: AppStateLocalAIDependencies {
         let store = LocalAIModelStore()
-        // One server for the app; an update swaps its files inside the
-        // server's exclusive maintenance (#913).
+        // One server for the app; an update swaps a model's files while the
+        // server holds that model's requests (#913).
         let serverManager = LocalAIServerManager(store: store)
         return AppStateLocalAIDependencies(
             makeServerManager: { serverManager },
@@ -75,8 +75,8 @@ struct AppStateLocalAIDependencies {
             startInstall: { model, progress, completion in
                 LocalAIInstaller(
                     store: store,
-                    exclusiveCommit: { commit in
-                        try serverManager.blockingExclusiveMaintenance(commit)
+                    exclusiveCommit: { model, commit in
+                        try serverManager.blockingReplaceFiles(of: model, commit)
                     }
                 ).install(
                     model: model,

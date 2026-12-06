@@ -215,8 +215,6 @@ struct LocalAIModelRowView: View {
             progressView
         } else if state.status.isUsable {
             installedActionView
-        } else if state.progress.isCancelled {
-            downloadButton
         } else {
             downloadButton
         }

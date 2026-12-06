@@ -533,7 +533,7 @@ struct LocalAIInstallerTests {
         func installer(_ data: [Data]) -> LocalAIInstaller {
             LocalAIInstaller(
                 store: store,
-                exclusiveCommit: { commit in
+                exclusiveCommit: { _, commit in
                     let finalsBefore = try FileManager.default.contentsOfDirectory(atPath: store.modelsDirectory.path)
                         .filter { !$0.hasSuffix(".download") }
                     try commit()

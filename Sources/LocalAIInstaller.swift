@@ -97,10 +97,13 @@ struct LocalAIInstallerFileOperations {
 }
 
 struct LocalAIInstaller {
-    /// Runs the swap of an installed package's files (#913). The app runs it
-    /// inside the server's exclusive maintenance so no model reads the files
-    /// while they move, and a running server restarts on the new ones.
-    typealias ExclusiveCommit = (_ commit: @escaping () throws -> Void) throws -> Void
+    /// Runs the swap of an installed package's files (#913). The app holds
+    /// that model's requests in the Local AI server while the files move, and
+    /// an idle server restarts on the new ones.
+    typealias ExclusiveCommit = (
+        _ model: LocalAIModel,
+        _ commit: @escaping () throws -> Void
+    ) throws -> Void
 
     typealias DownloadFunction = (
         _ source: URL,
@@ -123,7 +126,7 @@ struct LocalAIInstaller {
         queue: DispatchQueue = DispatchQueue(label: "quill.local-ai-installer", qos: .utility, attributes: .concurrent),
         fileOperations: LocalAIInstallerFileOperations = .default,
         validation: LocalAIInstallerValidation? = nil,
-        exclusiveCommit: @escaping ExclusiveCommit = { try $0() },
+        exclusiveCommit: @escaping ExclusiveCommit = { try $1() },
         download: @escaping DownloadFunction = LocalAIInstaller.urlSessionDownload
     ) {
         self.store = store
@@ -211,7 +214,10 @@ struct LocalAIInstaller {
 
             try checkCancellation(task)
             if model.artifacts.contains(where: { directoryEntryExists(at: store.artifactURL(for: $0)) }) {
-                try exclusiveCommit { try replacePackage(model, task: task) }
+                try exclusiveCommit(model) {
+                    try checkCancellation(task)
+                    try replacePackage(model, task: task)
+                }
             } else {
                 try replacePackage(model, task: task)
             }
