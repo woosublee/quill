@@ -40,6 +40,9 @@ struct AppStateAIProcessingBackendTests {
         await testFailedReplacementKeepsReplacedModel()
         await testReplacedModelIsOfferedOnlyWhenInstalled()
         await testChoiceOfMissingReplacedModelMovesToReplacement()
+        await testReplacementKeepsCloudFallbackAgreedToForReplacedModel()
+        await testMovedFallbackEqualToPrimaryIsReconciled()
+        await testUpdateRequestedBeforeRefreshWithReplacementOnDiskCompletes()
         await testOnlyTheShownPrimaryIsTheModelAbove()
         await testModelNeedsDownloadBeforeAndAfterACancel()
         await testFallbackPickerKeepsUnavailableCurrentChoiceAndSnapshotStoresCloudOnly()
@@ -935,6 +938,96 @@ struct AppStateAIProcessingBackendTests {
                 appState.meetingSummaryFallbackChoice == .localAI(modelID: new.id),
                 "got \(appState.meetingSummaryFallbackChoice)"
             )
+        }
+    }
+
+    // A cloud fallback agreed to while the replaced model was the primary
+    // carries over to its replacement, instead of quietly becoming None.
+    private static func testReplacementKeepsCloudFallbackAgreedToForReplacedModel() async {
+        resetAIProcessingDefaults()
+        let old = LocalAIModelCatalog.qwen25_7B
+        let new = LocalAIModelCatalog.quality
+        let status = LocalAIStatusHarness(statuses: [old.id: .updateAvailable], defaultStatus: .notInstalled)
+        let installs = LocalAIInstallHarness()
+        var dependencies = modelTestDependencies()
+        dependencies.localAI.installStatus = { status.status(for: $0) }
+        dependencies.localAI.startInstall = installs.start
+        dependencies.localAI.deleteModel = { model in status.set(.notInstalled, for: model) }
+        let appState = await makeRefreshedAppState(dependencies: dependencies)
+        let cloud = AIProcessingFallbackChoice.cloud(modelID: "cloud/fallback")
+        await MainActor.run {
+            appState.postProcessingBackendChoice = .localAI(modelID: old.id)
+            appState.selectAIProcessingFallbackChoice(
+                cloud,
+                for: .postProcessing,
+                shownPrimary: .localAI(modelID: old.id)
+            )
+            precondition(appState.postProcessingFallbackState.cloudConsent?.localModelID == old.id)
+            appState.installLocalAIModel(old)
+        }
+        status.set(.ready, for: new)
+        installs.complete(model: new, with: .success(()))
+        await waitUntil { appState.postProcessingBackendChoice == .localAI(modelID: new.id) }
+        await MainActor.run {
+            precondition(
+                appState.postProcessingFallbackChoice == cloud,
+                "got \(appState.postProcessingFallbackChoice)"
+            )
+            precondition(appState.postProcessingFallbackState.cloudConsent?.localModelID == new.id)
+        }
+    }
+
+    // A fallback moved onto the model its primary already uses never runs;
+    // it settles the way any such fallback does.
+    private static func testMovedFallbackEqualToPrimaryIsReconciled() async {
+        resetAIProcessingDefaults()
+        let old = LocalAIModelCatalog.qwen25_7B
+        let new = LocalAIModelCatalog.quality
+        storeChoice(.localAI(modelID: new.id), forKey: "meeting_summary_backend_choice")
+        storeFallbackChoice(.localAI(modelID: old.id), forKey: "meeting_summary_fallback_choice")
+        UserDefaults.standard.set(true, forKey: "meeting_summary_settings_initialized")
+        let status = LocalAIStatusHarness(statuses: [new.id: .ready], defaultStatus: .notInstalled)
+        var dependencies = modelTestDependencies()
+        dependencies.localAI.installStatus = { status.status(for: $0) }
+        let appState = await makeRefreshedAppState(dependencies: dependencies)
+        await MainActor.run {
+            precondition(appState.meetingSummaryBackendChoice == .localAI(modelID: new.id))
+            precondition(
+                appState.meetingSummaryFallbackChoice != .localAI(modelID: new.id),
+                "the fallback isn't its own primary"
+            )
+        }
+    }
+
+    // Update Now before the first status check, with the replacement
+    // already downloaded, still moves the settings and retires the old model.
+    private static func testUpdateRequestedBeforeRefreshWithReplacementOnDiskCompletes() async {
+        resetAIProcessingDefaults()
+        let old = LocalAIModelCatalog.qwen25_7B
+        let new = LocalAIModelCatalog.quality
+        storeChoice(.localAI(modelID: old.id), forKey: "post_processing_backend_choice")
+        let status = LocalAIStatusHarness(
+            statuses: [old.id: .updateAvailable, new.id: .ready],
+            defaultStatus: .notInstalled
+        )
+        let deletions = LocalAIDeletionHarness()
+        var dependencies = modelTestDependencies()
+        dependencies.localAI.installStatus = { status.status(for: $0) }
+        dependencies.localAI.startInstall = LocalAIInstallHarness().start
+        dependencies.localAI.deleteModel = { model in
+            deletions.record(modelID: model.id, managerWasStopped: true)
+            status.set(.notInstalled, for: model)
+        }
+        let appState = await MainActor.run {
+            let appState = AppState(dependencies: dependencies)
+            appState.installLocalAIModel(old, autoSelectFor: .postProcessing)
+            return appState
+        }
+        await appState.waitForLocalAIInstallStateRefresh()
+        await waitUntil { deletions.callCount == 1 }
+        await MainActor.run {
+            precondition(deletions.deletedModelIDs == [old.id])
+            precondition(appState.postProcessingBackendChoice == .localAI(modelID: new.id))
         }
     }
 

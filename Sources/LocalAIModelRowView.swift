@@ -242,7 +242,12 @@ struct LocalAIModelRowView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Button("Update Now") {
-                    appState.installLocalAIModel(model)
+                    // #917: with the feature, the row follows the
+                    // replacement's download, its cancel, and its failure.
+                    appState.installLocalAIModel(
+                        model,
+                        autoSelectFor: LocalAIModelCatalog.replacement(for: model) == nil ? nil : feature
+                    )
                 }
                 .font(.caption)
                 .buttonStyle(.bordered)

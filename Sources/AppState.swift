@@ -4816,7 +4816,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             switch outcome {
             case .readyAndAvailable:
                 applyReadyLocalAIModelToWaitingFeatures(model)
-                completeLocalAIReplacement(to: model)
             case .succeededButUnavailable, .cancelled, .failed:
                 clearPendingLocalAISelections(forModelID: model.id)
                 // The replaced model stays, still offering the update.
@@ -5687,6 +5686,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
         from replaced: LocalAIModel,
         to replacement: LocalAIModel
     ) {
+        // Fallbacks first, so a cloud fallback agreed to for the replaced
+        // model carries over before the primary changes and reconciles it.
+        postProcessingFallbackState = movedFallbackState(
+            postProcessingFallbackState, from: replaced, to: replacement
+        )
+        meetingSummaryFallbackState = movedFallbackState(
+            meetingSummaryFallbackState, from: replaced, to: replacement
+        )
         let replacedChoice = AIProcessingBackendChoice.localAI(modelID: replaced.id)
         let replacementChoice = AIProcessingBackendChoice.localAI(modelID: replacement.id)
         for feature in AIProcessingFeature.allCases {
@@ -5698,18 +5705,31 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 setPendingLocalAIModelID(replacement.id, for: feature)
             }
         }
-        let replacedFallback = AIProcessingFallbackChoice.localAI(modelID: replaced.id)
-        let replacementFallback = AIProcessingFallbackChoice.localAI(modelID: replacement.id)
-        if postProcessingFallbackState.choice == replacedFallback {
-            postProcessingFallbackState.choice = replacementFallback
-        }
-        if meetingSummaryFallbackState.choice == replacedFallback {
-            meetingSummaryFallbackState.choice = replacementFallback
-        }
+        // A fallback now equal to its primary, or the like, settles here.
+        reconcileFallbackState(for: .postProcessing)
+        reconcileFallbackState(for: .meetingSummary)
         if replacement.supportsTranscription,
            currentNoteBrowserTranscriptionChoice == .localAI(modelID: replaced.id) {
             setNoteBrowserTranscriptionChoice(.localAI(modelID: replacement.id))
         }
+    }
+
+    private func movedFallbackState(
+        _ state: AIProcessingFallbackState,
+        from replaced: LocalAIModel,
+        to replacement: LocalAIModel
+    ) -> AIProcessingFallbackState {
+        var moved = state
+        if moved.choice == .localAI(modelID: replaced.id) {
+            moved.choice = .localAI(modelID: replacement.id)
+        }
+        if let consent = moved.cloudConsent, consent.localModelID == replaced.id {
+            moved.cloudConsent = AIProcessingCloudConsent(
+                localModelID: replacement.id,
+                apiBaseURL: consent.apiBaseURL
+            )
+        }
+        return moved
     }
 
     /// A saved choice of a replaced model that isn't on this Mac points at
@@ -5753,6 +5773,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             }
             applyAIProcessingChoice(choice, for: feature)
         }
+        completeLocalAIReplacement(to: model)
     }
 
     @MainActor
