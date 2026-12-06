@@ -12,6 +12,7 @@ struct LocalAIModelTests {
         try testCatalogArtifactsAreCompleteAndValid()
         try testCatalogListsQwenThenGemma()
         try testQwen3ASRModelMetadata()
+        try testQwen3ASR17BModelMetadata()
         try testCatalogDownloadsFromPinnedRevisions()
         try testPreviousVersionsKeepFileNames()
         try testRetiredModelDoesNotHaveProductStorageMetadata()
@@ -81,6 +82,35 @@ struct LocalAIModelTests {
         assert(model.capabilities.supports(.meetingSummary))
         assert(!model.capabilities.supportsContextCapture)
         assert(model.serverArguments.isEmpty)
+    }
+
+    // #916: the larger Qwen3-ASR, pinned to the 2026-11-21 files. It answers
+    // the readiness probe in reasoning_content like 0.6B (#922).
+    private static func testQwen3ASR17BModelMetadata() throws {
+        let model = LocalAIModelCatalog.qwen3ASR17B
+        assert(model.id == "qwen3-asr-1.7b")
+        assert(model.displayName == "Qwen3-ASR 1.7B")
+        assert(model.artifacts.count == 2)
+        assert(model.previousVersions.isEmpty)
+
+        let weights = model.artifacts[0]
+        assert(weights.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/3b2c29585c2180452ccb14d3b6b58127f352400d/Qwen3-ASR-1.7B-Q8_0.gguf")
+        assert(weights.expectedFileName == "Qwen3-ASR-1.7B-Q8_0.gguf")
+        assert(weights.approximateBytes == 2_165_035_232)
+        assert(weights.checksumSHA256 == "cd5f5ce9d7c9c03ff47d54d7f2726e63a39e61e3001640c5d08b6e4d3aed1e6d")
+
+        let projector = model.artifacts[1]
+        assert(projector.downloadURL.absoluteString == "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/3b2c29585c2180452ccb14d3b6b58127f352400d/mmproj-Qwen3-ASR-1.7B-Q8_0.gguf")
+        assert(projector.expectedFileName == "qwen3-asr-1.7b-mmproj-Q8_0.gguf")
+        assert(projector.approximateBytes == 355_709_376)
+        assert(projector.checksumSHA256 == "24eaf9a96fa94fe36ed0c1de68d44cccdb3f2229ee614e5b1b5bab951bc37883")
+
+        assert(model.runtime == .visionChat(projectorArtifactFileName: "qwen3-asr-1.7b-mmproj-Q8_0.gguf"))
+        assert(model.transcriptionRequestFormat == .qwen3ASRChatCompletions)
+        assert(model.capabilities == LocalAIModelCatalog.qwen3ASR06B.capabilities)
+        // About 3.0 GB resident; offered from 16 GB, like Gemma 4.
+        assert(model.approximateResidentRAMBytes == 3_500_000_000)
+        assert(model.minimumPhysicalMemoryBytes == 16 * 1024 * 1024 * 1024)
     }
 
     // One download serves post-processing, meeting summaries, and screen context.
@@ -171,7 +201,7 @@ struct LocalAIModelTests {
         assert(qwen.transcriptionRequestFormat == nil)
         assert(!qwen.supportsTranscription)
 
-        assert(LocalAIModelCatalog.transcriptionModels.map(\.id) == ["gemma-4-e4b-it", "qwen3-asr-0.6b"])
+        assert(LocalAIModelCatalog.transcriptionModels.map(\.id) == ["gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"])
     }
 
     private static func testCapabilityLookupUsesStoredModelDescriptors() throws {
@@ -193,7 +223,8 @@ struct LocalAIModelTests {
     }
 
     private static func testCatalogListsQwenThenGemma() throws {
-        assert(LocalAIModelCatalog.all.map(\.id) == ["qwen2.5-7b-instruct", "gemma-4-e4b-it", "qwen3-asr-0.6b"])
+        assert(LocalAIModelCatalog.all.map(\.id) == ["qwen2.5-7b-instruct", "gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+        assert(LocalAIModelCatalog.model(id: "qwen3-asr-1.7b") == LocalAIModelCatalog.qwen3ASR17B)
         assert(LocalAIModelCatalog.model(id: "qwen3-asr-0.6b") == LocalAIModelCatalog.qwen3ASR06B)
         assert(LocalAIModelCatalog.model(id: "gemma-4-e4b-it") == LocalAIModelCatalog.gemma4E4B)
         assert(LocalAIModelCatalog.model(id: "qwen2.5-7b-instruct") == LocalAIModelCatalog.quality)
@@ -235,6 +266,11 @@ struct LocalAIModelTests {
                 bundle: bundle
             ) == "글 정리 품질이 가장 좋지만 메모리를 더 많이 써요."
         )
+        // Every catalog description has a Korean translation (#916 added one).
+        for model in LocalAIModelCatalog.all {
+            let korean = model.localizedDescription(language: "ko", bundle: bundle)
+            assert(korean != model.description, "untranslated description: \(model.id)")
+        }
         assert(
             LocalAIDownloadProgress(
                 downloadedBytes: 0,

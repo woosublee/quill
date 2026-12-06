@@ -22051,6 +22051,22 @@
         }
       }
     },
+    "More accurate Qwen transcription; larger and slower than 0.6B.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More accurate Qwen transcription; larger and slower than 0.6B."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qwen으로 더 정확하게 전사하지만, 0.6B보다 크고 느려요."
+          }
+        }
+      }
+    },
     "Install the native Local Whisper model to use this option": {
       "localizations": {
         "en": {
