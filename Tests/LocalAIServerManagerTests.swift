@@ -16,6 +16,9 @@ struct LocalAIServerManagerTests {
         try await testMissingContextWindowFallsBackTo8K()
         try await testMalformedReadinessResponseTerminatesProcessWithoutPublishingRunning()
         try await testEmptyReadinessContentTerminatesProcessWithoutPublishingRunning()
+        try await testReasoningOnlyReadinessReplyPublishesRunning()
+        try await testReasoningOnlyReadinessReplyFailsForChatModel()
+        try await testBlankReasoningReadinessReplyFails()
         try await testIncompletePackageRefusesLaunch()
         try await testCorruptPackageRefusesLaunch()
         try await testRuntimeValidationRecoversInterruptedReplacementBeforeLaunch()
@@ -195,6 +198,54 @@ struct LocalAIServerManagerTests {
             !snapshots.value.contains(where: { $0.phase == .running }),
             "empty readiness output must not publish a running lifecycle snapshot"
         )
+    }
+
+    // #922: Qwen3-ASR's re-uploaded GGUF reads its "language <Name>" prefix as
+    // reasoning, so a text probe's answer arrives in reasoning_content with an
+    // empty content. For a speech model that is an answer, so it's ready.
+    private static func testReasoningOnlyReadinessReplyPublishesRunning() async throws {
+        let process = FakeProcess()
+        let snapshots = LockedBox<[LocalAIServerManager.LifecycleSnapshot]>([])
+        let manager = makeManager(
+            launchProcess: { _, _, port, _ in (process, port) },
+            readinessProbe: readinessReply(content: "", reasoning: "language None"),
+            observeLifecycle: { snapshot in snapshots.withValue { $0.append(snapshot) } }
+        )
+        _ = try await manager.withBaseURL(for: speechModel) { $0 }
+        try require(snapshots.value.contains(where: { $0.phase == .running }), "a speech model is published as running")
+        try require(process.terminateCallCount == 0, "the server keeps running")
+    }
+
+    // Cleanup and summaries read only content, so a chat model answering only
+    // in reasoning still fails at startup instead of failing every request.
+    private static func testReasoningOnlyReadinessReplyFailsForChatModel() async throws {
+        let process = FakeProcess()
+        let manager = makeManager(
+            launchProcess: { _, _, port, _ in (process, port) },
+            readinessProbe: readinessReply(content: "", reasoning: "thinking")
+        )
+        let result = await resultTask { try await manager.withBaseURL(for: testModel) { $0 } }.value
+        try requireStartFailed(result, "a chat model needs content")
+        try require(process.terminateCallCount == 1, "the child is terminated")
+    }
+
+    private static func testBlankReasoningReadinessReplyFails() async throws {
+        let process = FakeProcess()
+        let manager = makeManager(
+            launchProcess: { _, _, port, _ in (process, port) },
+            readinessProbe: readinessReply(content: "", reasoning: "  \n")
+        )
+        let result = await resultTask { try await manager.withBaseURL(for: speechModel) { $0 } }.value
+        try requireStartFailed(result, "blank reasoning is no answer")
+        try require(process.terminateCallCount == 1, "the child is terminated")
+    }
+
+    private static func readinessReply(content: String, reasoning: String) -> LocalAIServerManager.ReadinessProbe {
+        { request in
+            let message: [String: Any] = ["role": "assistant", "content": content, "reasoning_content": reasoning]
+            let body = try JSONSerialization.data(withJSONObject: ["choices": [["finish_reason": "stop", "message": message]]])
+            return (body, readinessResponse(for: request, statusCode: 200))
+        }
     }
 
     private static func testIncompletePackageRefusesLaunch() async throws {
@@ -1705,6 +1756,21 @@ struct LocalAIServerManagerTests {
 
     private static let testModel = model(id: "test-model", artifactNames: ["test-model.gguf"])
     private static let otherModel = model(id: "other-model", artifactNames: ["other-model.gguf"])
+    private static let speechModel = LocalAIModel(
+        id: "speech-model",
+        displayName: "speech-model",
+        description: "Test speech model",
+        artifacts: [
+            LocalAIModelArtifact(
+                downloadURL: URL(string: "https://example.com/speech-model.gguf")!,
+                expectedFileName: "speech-model.gguf",
+                approximateBytes: 16,
+                checksumSHA256: String(repeating: "0", count: 64)
+            )
+        ],
+        approximateResidentRAMBytes: 32,
+        transcriptionRequestFormat: .qwen3ASRChatCompletions
+    )
     private static let multiArtifactModel = model(
         id: "multi-model",
         artifactNames: ["multi-model-00001-of-00002.gguf", "multi-model-00002-of-00002.gguf"]
