@@ -48,6 +48,9 @@ SPARKLE_STAMP = $(BUILD_DIR)/.sparkle-framework
 SPARKLE_VERSION ?= 2.9.2
 SPARKLE_FRAMEWORK_FIND = find .build/artifacts -path '*/Sparkle.framework' -type d -print -quit
 WHISPER_CPP_VERSION ?= v1.9.6
+# The commit the tag points to (#919). The build fails if the fetched tag
+# names another commit; change both together.
+WHISPER_CPP_COMMIT ?= 96ec4d9823e9d0211944172da35f9f29134af990
 WHISPER_CPP_REPO ?= https://github.com/ggml-org/whisper.cpp.git
 WHISPER_CPP_DIR = .build/checkouts/whisper.cpp
 WHISPER_HELPER = $(WHISPER_CPP_DIR)/build/bin/whisper-cli
@@ -55,6 +58,8 @@ WHISPER_STAMP = $(BUILD_DIR)/.whisper-helper
 WHISPER_BUILD_SETTINGS = $(BUILD_DIR)/.whisper-build-settings
 WHISPER_VERIFY_SCRIPT = BuildSupport/WhisperRuntime/verify-whisper-helper.sh
 LLAMA_CPP_VERSION ?= v1.1.1
+# The commit the tag points to (#919); change both together.
+LLAMA_CPP_COMMIT ?= 1579b02545274244eb159d204218d8dfab37baf0
 LLAMA_CPP_REPO ?= https://github.com/ggml-org/llama.cpp.git
 LLAMA_CPP_DIR = .build/checkouts/llama.cpp
 LLAMA_HELPER = $(LLAMA_CPP_DIR)/build/bin/llama-server
@@ -210,11 +215,11 @@ $(SPARKLE_STAMP): Package.swift BuildSupport/SparkleResolver/main.swift
 $(WHISPER_BUILD_SETTINGS): FORCE
 	@mkdir -p "$(BUILD_DIR)"
 	@case "$(WHISPER_CPP_DIR)" in /*) checkout="$(WHISPER_CPP_DIR)" ;; *) checkout="$(CURDIR)/$(WHISPER_CPP_DIR)" ;; esac; \
-		printf '%s\n%s\n%s\n%s\n' "$(WHISPER_CPP_REPO)" "$(WHISPER_CPP_VERSION)" "$(ARCH)" "$$checkout" > "$@.tmp"
+		printf '%s\n%s\n%s\n%s\n%s\n' "$(WHISPER_CPP_REPO)" "$(WHISPER_CPP_VERSION)" "$(WHISPER_CPP_COMMIT)" "$(ARCH)" "$$checkout" > "$@.tmp"
 	@if [ ! -f "$@" ] || ! cmp -s "$@.tmp" "$@"; then mv "$@.tmp" "$@"; else rm "$@.tmp"; fi
 
 $(WHISPER_STAMP): BuildSupport/WhisperRuntime/build-whisper.cpp.sh $(WHISPER_VERIFY_SCRIPT) $(WHISPER_BUILD_SETTINGS)
-	@BuildSupport/WhisperRuntime/build-whisper.cpp.sh "$(WHISPER_CPP_REPO)" "$(WHISPER_CPP_VERSION)" "$(WHISPER_CPP_DIR)" "$(ARCH)"
+	@BuildSupport/WhisperRuntime/build-whisper.cpp.sh "$(WHISPER_CPP_REPO)" "$(WHISPER_CPP_VERSION)" "$(WHISPER_CPP_DIR)" "$(ARCH)" "$(WHISPER_CPP_COMMIT)"
 	@mkdir -p "$(BUILD_DIR)"
 	@case "$(WHISPER_HELPER)" in /*) helper="$(WHISPER_HELPER)" ;; *) helper="$(CURDIR)/$(WHISPER_HELPER)" ;; esac; \
 		printf '%s\n' "$$helper" > "$@"
@@ -226,11 +231,11 @@ native-whisper-helper-test: $(WHISPER_STAMP)
 $(LLAMA_BUILD_SETTINGS): FORCE
 	@mkdir -p "$(BUILD_DIR)"
 	@case "$(LLAMA_CPP_DIR)" in /*) checkout="$(LLAMA_CPP_DIR)" ;; *) checkout="$(CURDIR)/$(LLAMA_CPP_DIR)" ;; esac; \
-		printf '%s\n%s\n%s\n%s\n' "$(LLAMA_CPP_REPO)" "$(LLAMA_CPP_VERSION)" "$(ARCH)" "$$checkout" > "$@.tmp"
+		printf '%s\n%s\n%s\n%s\n%s\n' "$(LLAMA_CPP_REPO)" "$(LLAMA_CPP_VERSION)" "$(LLAMA_CPP_COMMIT)" "$(ARCH)" "$$checkout" > "$@.tmp"
 	@if [ ! -f "$@" ] || ! cmp -s "$@.tmp" "$@"; then mv "$@.tmp" "$@"; else rm "$@.tmp"; fi
 
 $(LLAMA_STAMP): BuildSupport/LlamaRuntime/build-llama.cpp.sh $(LLAMA_VERIFY_SCRIPT) $(LLAMA_BUILD_SETTINGS)
-	@BuildSupport/LlamaRuntime/build-llama.cpp.sh "$(LLAMA_CPP_REPO)" "$(LLAMA_CPP_VERSION)" "$(LLAMA_CPP_DIR)" "$(ARCH)"
+	@BuildSupport/LlamaRuntime/build-llama.cpp.sh "$(LLAMA_CPP_REPO)" "$(LLAMA_CPP_VERSION)" "$(LLAMA_CPP_DIR)" "$(ARCH)" "$(LLAMA_CPP_COMMIT)"
 	@mkdir -p "$(BUILD_DIR)"
 	@case "$(LLAMA_HELPER)" in /*) helper="$(LLAMA_HELPER)" ;; *) helper="$(CURDIR)/$(LLAMA_HELPER)" ;; esac; \
 		printf '%s\n' "$$helper" > "$@"

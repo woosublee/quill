@@ -156,7 +156,119 @@ struct LocalAIBuildContractTests {
             "Context keeps the compatible vision screenshot request shape"
         )
 
+        try expect(
+            makefile.contains("LLAMA_CPP_COMMIT ?= 1579b02545274244eb159d204218d8dfab37baf0"),
+            "llama.cpp v1.1.1 is pinned to its commit (#919)"
+        )
+        try expect(
+            makefile.contains(#""$(LLAMA_CPP_VERSION)" "$(LLAMA_CPP_DIR)" "$(ARCH)" "$(LLAMA_CPP_COMMIT)""#),
+            "the build gets the pinned commit"
+        )
+        try buildRejectsTagAtUnpinnedCommit(buildScriptPath: buildScriptPath)
+
         print("LocalAIBuildContractTests passed")
+    }
+
+    // #919: a moved upstream tag must fail the build instead of compiling
+    // other source into the signed helper. Runs the real build script against
+    // a local repository whose tag points somewhere other than the pin.
+    private static func buildRejectsTagAtUnpinnedCommit(buildScriptPath: String) throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("quill-engine-pin-\(UUID().uuidString)")
+        defer { try? fileManager.removeItem(at: root) }
+        let upstream = root.appendingPathComponent("upstream")
+        try fileManager.createDirectory(at: upstream, withIntermediateDirectories: true)
+        try "synthetic license\n".write(
+            to: upstream.appendingPathComponent("LICENSE"), atomically: true, encoding: .utf8
+        )
+        // Independent of the user's git setup: no signing, no hooks.
+        let git = [
+            "-c", "user.name=test", "-c", "user.email=test@invalid",
+            "-c", "commit.gpgsign=false", "-c", "tag.gpgSign=false",
+            "-c", "core.hooksPath=/dev/null", "-C", upstream.path
+        ]
+        func runGit(_ arguments: [String]) throws -> String {
+            let result = try runPinProcess("/usr/bin/git", git + arguments, in: root)
+            try expect(result.status == 0, "fixture git \(arguments.first ?? "") succeeds: \(result.stderr)")
+            return result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        _ = try runGit(["init", "-q"])
+        _ = try runGit(["add", "LICENSE"])
+        _ = try runGit(["commit", "-q", "-m", "first"])
+        _ = try runGit(["tag", "-a", "v9.9.9", "-m", "tag"])
+        let tagged = try runGit(["rev-parse", "v9.9.9^{commit}"])
+        try expect(tagged.count == 40 && tagged.allSatisfy(\.isHexDigit), "fixture tag names a commit")
+
+        let scriptPath = URL(fileURLWithPath: buildScriptPath).standardizedFileURL.path
+        let wrong = String(repeating: "0", count: 40)
+        let rejected = try runPinProcess("/bin/bash", [
+            scriptPath, upstream.path, "v9.9.9",
+            root.appendingPathComponent("checkout-wrong").path, "arm64", wrong
+        ], in: root)
+        try expect(rejected.status != 0, "a tag at another commit fails the build")
+        try expect(
+            rejected.stderr.contains("is not the pinned commit"),
+            "the failure names the commit mismatch: \(rejected.stderr)"
+        )
+
+        // The pinned commit gets past the check: the synthetic checkout then
+        // fails at the first build step, cmake.
+        let checkout = root.appendingPathComponent("checkout-right")
+        let accepted = try runPinProcess("/bin/bash", [
+            scriptPath, upstream.path, "v9.9.9", checkout.path, "arm64", tagged
+        ], in: root)
+        try expect(
+            !accepted.stderr.contains("is not the pinned commit") && accepted.stderr.contains("CMakeLists.txt"),
+            "the pinned commit passes the check and reaches the build: \(accepted.stderr)"
+        )
+
+        // Upstream moves the tag; an existing checkout can't fetch it and
+        // says how to recover.
+        try "moved\n".write(to: upstream.appendingPathComponent("LICENSE"), atomically: true, encoding: .utf8)
+        _ = try runGit(["commit", "-q", "-am", "second"])
+        _ = try runGit(["tag", "-f", "-a", "v9.9.9", "-m", "moved"])
+        let moved = try runPinProcess("/bin/bash", [
+            scriptPath, upstream.path, "v9.9.9", checkout.path, "arm64", tagged
+        ], in: root)
+        try expect(moved.status != 0, "a moved tag fails an existing checkout")
+        try expect(
+            moved.stderr.contains("Delete \(checkout.path)"),
+            "the failure says to delete the checkout: \(moved.stderr)"
+        )
+    }
+
+    /// Runs a process without the caller's GIT_* variables, so a hook's
+    /// GIT_DIR can't point the fixture at this repository. Output goes to
+    /// files, so neither stream can fill a pipe and block.
+    private static func runPinProcess(
+        _ executable: String,
+        _ arguments: [String],
+        in directory: URL
+    ) throws -> (status: Int32, stdout: String, stderr: String) {
+        let outURL = directory.appendingPathComponent("out-\(UUID().uuidString)")
+        let errURL = directory.appendingPathComponent("err-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: outURL.path, contents: nil)
+        FileManager.default.createFile(atPath: errURL.path, contents: nil)
+        let out = try FileHandle(forWritingTo: outURL)
+        let err = try FileHandle(forWritingTo: errURL)
+        defer {
+            try? out.close()
+            try? err.close()
+            try? FileManager.default.removeItem(at: outURL)
+            try? FileManager.default.removeItem(at: errURL)
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
+        process.standardOutput = out
+        process.standardError = err
+        try process.run()
+        process.waitUntilExit()
+        let stdout = (try? String(contentsOf: outURL, encoding: .utf8)) ?? ""
+        let stderr = (try? String(contentsOf: errURL, encoding: .utf8)) ?? ""
+        return (process.terminationStatus, stdout, stderr)
     }
 
     private static func expect(_ condition: @autoclosure () -> Bool, _ label: String) throws {
