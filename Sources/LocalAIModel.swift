@@ -302,7 +302,7 @@ struct LocalAIModelStore {
         var hasArtifact = false
         // Each file is hashed once, however many versions it is checked against.
         var digests: [String: String?] = [:]
-        let earlierVersions = model.previousVersions.filter { $0.count == model.artifacts.count }
+        let earlierVersions = earlierVersions(of: model)
 
         for (index, artifact) in model.artifacts.enumerated() {
             let finalURL = artifactURL(for: artifact)
@@ -366,17 +366,21 @@ struct LocalAIModelStore {
 
         // Restore one whole version: the current one if the files and backups
         // hold it, else an earlier one (an update cut off mid-replacement).
-        let versions = [model.artifacts]
-            + model.previousVersions.filter { $0.count == model.artifacts.count }
+        // Each file is hashed once across every version and transaction.
+        var digests: [String: String?] = [:]
+        func isValid(_ artifact: LocalAIModelArtifact, at url: URL) -> Bool {
+            validationError(for: artifact, at: url, digests: &digests) == nil
+        }
+        let versions = [model.artifacts] + earlierVersions(of: model)
         var restore: (version: [LocalAIModelArtifact], token: String, backups: [String: URL])?
         for version in versions {
             let candidates = transactions.compactMap { token, artifactsByName -> (String, [String: URL], Date)? in
                 guard version.allSatisfy({ artifact in
-                    if validationError(for: artifact, at: artifactURL(for: artifact)) == nil {
+                    if isValid(artifact, at: artifactURL(for: artifact)) {
                         return true
                     }
                     guard let backup = artifactsByName[artifact.expectedFileName] else { return false }
-                    return validationError(for: artifact, at: backup) == nil
+                    return isValid(artifact, at: backup)
                 }) else { return nil }
                 let latestDate = artifactsByName.values.compactMap {
                     try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
@@ -396,7 +400,7 @@ struct LocalAIModelStore {
 
         for artifact in restore.version {
             let finalURL = artifactURL(for: artifact)
-            if validationError(for: artifact, at: finalURL) == nil { continue }
+            if isValid(artifact, at: finalURL) { continue }
             try removeIfPresent(finalURL, using: removeItem)
             guard let backupURL = selected.1[artifact.expectedFileName] else {
                 throw LocalAIModelStoreError.recoveryFailed(
@@ -439,6 +443,13 @@ struct LocalAIModelStore {
         for artifact in model.artifacts {
             try removeIfPresent(partialArtifactURL(for: artifact))
         }
+    }
+
+    /// Earlier versions that name the same files in the same order; any
+    /// other entry can't be checked in place and is ignored.
+    private func earlierVersions(of model: LocalAIModel) -> [[LocalAIModelArtifact]] {
+        let names = model.artifacts.map(\.expectedFileName)
+        return model.previousVersions.filter { $0.map(\.expectedFileName) == names }
     }
 
     func validationError(for artifact: LocalAIModelArtifact, at url: URL) -> String? {

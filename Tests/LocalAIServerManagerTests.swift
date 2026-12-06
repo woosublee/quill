@@ -5,6 +5,7 @@ import QuillProviderCore
 @main
 struct LocalAIServerManagerTests {
     static func main() async throws {
+        try await testBlockingExclusiveMaintenanceRunsAndRethrows()
         try testDefaultHealthPollAllowsFirstLaunchShaderCompilation()
         try await testProcessExitDuringHealthPollFailsStartupImmediately()
         try await testLazyStartForwardsPrimaryShardAndModelContextWindow()
@@ -308,6 +309,30 @@ struct LocalAIServerManagerTests {
 
     // A newly installed llama-server compiles its Metal shaders on first launch,
     // which took about 16 s with llama.cpp b11046 on an M4 Max, then under 1 s.
+    // #913: the installer swaps an installed model's files from its own queue
+    // through this bridge; it must run the swap once and pass its error back.
+    private static func testBlockingExclusiveMaintenanceRunsAndRethrows() async throws {
+        struct SwapFailed: Error {}
+        let manager = LocalAIServerManager(store: LocalAIModelStore(rootDirectory: FileManager.default.temporaryDirectory))
+        let outcome: (ran: Int, rethrew: Bool) = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                var ran = 0
+                try? manager.blockingExclusiveMaintenance { ran += 1 }
+                var rethrew = false
+                do {
+                    try manager.blockingExclusiveMaintenance { throw SwapFailed() }
+                } catch is SwapFailed {
+                    rethrew = true
+                } catch {}
+                continuation.resume(returning: (ran, rethrew))
+            }
+        }
+        try require(outcome.ran == 1, "the swap ran once")
+        try require(outcome.rethrew, "the swap's error reached the installer")
+        let stillActive = await manager.lifecycleSnapshot().isMaintenanceActive
+        try require(!stillActive, "maintenance ended")
+    }
+
     private static func testDefaultHealthPollAllowsFirstLaunchShaderCompilation() throws {
         let poller = LocalAIHealthPoller.default
         precondition(poller.overallTimeout >= 60, "first launch after an update needs more than 10 s")

@@ -111,6 +111,12 @@ struct LocalAIModelRowView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if state.updateFailed, state.status == .updateAvailable, !state.isInstalling {
+                Text("Update failed")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
             if presentation == .cleanupOnly {
                 Text("This installed model is unavailable and cannot be used on this Mac.")
                     .font(.caption2)
@@ -207,10 +213,10 @@ struct LocalAIModelRowView: View {
             cancellingView
         } else if state.isInstalling {
             progressView
-        } else if state.progress.isCancelled {
-            downloadButton
         } else if state.status.isUsable {
             installedActionView
+        } else if state.progress.isCancelled {
+            downloadButton
         } else {
             downloadButton
         }

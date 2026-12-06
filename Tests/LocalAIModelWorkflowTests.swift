@@ -251,6 +251,10 @@ struct LocalAIModelWorkflowTests {
         let state = workflow.installState(for: model)
         try expectEqual(state.status, .updateAvailable, "earlier version kept")
         try expect(state.issue == nil, "a failed update doesn't mark the model unavailable")
+        try expect(state.updateFailed, "the row says the update failed")
+
+        workflow.startInstall(model)
+        try expect(!workflow.installState(for: model).updateFailed, "a retry clears the failure")
     }
 
     @MainActor

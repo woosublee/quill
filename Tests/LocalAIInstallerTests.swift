@@ -20,6 +20,7 @@ struct LocalAIInstallerTests {
         try testDanglingOfficialEntriesCanBeReinstalled()
         try testUpdateReplacesPreviousVersion()
         try testFailedUpdateKeepsPreviousVersion()
+        try testReplacingInstalledFilesRunsInsideExclusiveCommit()
         print("LocalAIInstallerTests passed")
     }
 
@@ -516,6 +517,48 @@ struct LocalAIInstallerTests {
             let installed = try Data(contentsOf: store.artifactURL(for: artifact))
             assert(installed == data)
         }
+    }
+
+    // Review of #913: an update swaps files a running model may be reading, so
+    // the swap runs inside the server's exclusive maintenance; a fresh install
+    // has nothing to swap and doesn't stop the server.
+    private static func testReplacingInstalledFilesRunsInsideExclusiveCommit() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = [Data(repeating: 1, count: 12), Data(repeating: 2, count: 15)]
+        let new = [Data(repeating: 3, count: 13), Data(repeating: 4, count: 16)]
+        let store = LocalAIModelStore(rootDirectory: root)
+        let lock = NSLock()
+        var commits: [Bool] = []
+        func installer(_ data: [Data]) -> LocalAIInstaller {
+            LocalAIInstaller(
+                store: store,
+                exclusiveCommit: { commit in
+                    let finalsBefore = try FileManager.default.contentsOfDirectory(atPath: store.modelsDirectory.path)
+                        .filter { !$0.hasSuffix(".download") }
+                    try commit()
+                    lock.withLock { commits.append(!finalsBefore.isEmpty) }
+                }
+            ) { source, destination, _, _ in
+                try data[artifactIndex(source)].write(to: destination)
+            }
+        }
+
+        let fresh = testModel(id: "fresh", contents: new)
+        let freshCompletion = CompletionWaiter<Void, LocalAIInstallerError>()
+        _ = installer(new).install(model: fresh, progress: { _ in }) { freshCompletion.complete($0) }
+        assertSucceeded(try freshCompletion.wait())
+        assert(lock.withLock { commits.isEmpty }, "a fresh install doesn't need exclusive access")
+
+        let model = testModel(id: "swap", contents: new, previousVersions: [old])
+        for (artifact, data) in zip(model.artifacts, old) {
+            try data.write(to: store.artifactURL(for: artifact))
+        }
+        let completion = CompletionWaiter<Void, LocalAIInstallerError>()
+        _ = installer(new).install(model: model, progress: { _ in }) { completion.complete($0) }
+        assertSucceeded(try completion.wait())
+        assert(lock.withLock { commits } == [true], "the swap ran inside exclusive access")
+        assert(store.installStatus(for: model) == .ready)
     }
 
     private static func testModel(id: String, contents: [Data]) -> LocalAIModel {

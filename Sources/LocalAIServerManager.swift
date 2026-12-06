@@ -509,6 +509,24 @@ actor LocalAIServerManager {
         return try operation()
     }
 
+    /// `withExclusiveMaintenance` for a caller on a plain thread, such as the
+    /// installer's queue. Never call it from the main actor or a Swift task.
+    nonisolated func blockingExclusiveMaintenance(_ operation: @escaping () throws -> Void) throws {
+        let box = UncheckedOperationBox(operation)
+        let finished = DispatchSemaphore(value: 0)
+        let outcome = UncheckedErrorBox()
+        Task.detached {
+            do {
+                try await self.withExclusiveMaintenance { try box.operation() }
+            } catch {
+                outcome.error = error
+            }
+            finished.signal()
+        }
+        finished.wait()
+        if let error = outcome.error { throw error }
+    }
+
     /// Internal deterministic observation seam for lifecycle race tests.
     func pendingStartupSwitchCount() -> Int {
         pendingStartupSwitches
@@ -1253,4 +1271,15 @@ private final class ProcessExitSignal: @unchecked Sendable {
             }
         }
     }
+}
+
+/// Carries the installer's commit into the maintenance task; the caller
+/// blocks until it has run, so nothing else touches it meanwhile.
+private final class UncheckedOperationBox: @unchecked Sendable {
+    let operation: () throws -> Void
+    init(_ operation: @escaping () throws -> Void) { self.operation = operation }
+}
+
+private final class UncheckedErrorBox: @unchecked Sendable {
+    var error: Error?
 }

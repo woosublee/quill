@@ -20,6 +20,7 @@ struct LocalAIModelStoreTests {
         try testPreviousVersionReportsUpdateAvailable()
         try testArtifactsFromDifferentVersionsReportCorrupt()
         try testInterruptedUpdateRestoresPreviousVersion()
+        try testEarlierVersionWithOtherFileNamesIsIgnored()
         print("LocalAIModelStoreTests passed")
     }
 
@@ -342,6 +343,40 @@ struct LocalAIModelStoreTests {
             let installed = try Data(contentsOf: store.artifactURL(for: artifact))
             assert(installed == contents)
             assert(!directoryEntryExists(at: store.backupArtifactURL(for: artifact, token: token)))
+        }
+    }
+
+    // An earlier version must name the same files; one that doesn't is ignored
+    // rather than checked against the wrong file.
+    private static func testEarlierVersionWithOtherFileNamesIsIgnored() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalAIModelStore(rootDirectory: root)
+        let old = [Data(repeating: 1, count: 16), Data(repeating: 2, count: 20)]
+        let new = [Data(repeating: 3, count: 18), Data(repeating: 4, count: 22)]
+        let current = testModel(id: "renamed", data: new, previousVersions: [old])
+        let renamed = current.previousVersions[0].enumerated().map { index, artifact in
+            LocalAIModelArtifact(
+                downloadURL: artifact.downloadURL,
+                expectedFileName: index == 1 ? "other-name.gguf" : artifact.expectedFileName,
+                approximateBytes: artifact.approximateBytes,
+                checksumSHA256: artifact.checksumSHA256
+            )
+        }
+        let model = LocalAIModel(
+            id: current.id,
+            displayName: current.displayName,
+            description: current.description,
+            artifacts: current.artifacts,
+            previousVersions: [renamed],
+            approximateResidentRAMBytes: current.approximateResidentRAMBytes
+        )
+        try writeFinalArtifacts(old, for: model, to: store)
+        try old[1].write(to: store.modelsDirectory.appendingPathComponent("other-name.gguf"))
+
+        guard case .corrupt = store.installStatus(for: model) else {
+            assertionFailure("Expected corrupt, got \(store.installStatus(for: model))")
+            return
         }
     }
 
