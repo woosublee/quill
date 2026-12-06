@@ -58,6 +58,11 @@ for required_arch in "${required_archs[@]}"; do
     grep -Eq "_${pattern}\$" <<<"$symbols" \
       || fail "missing embedded Metal kernel symbol ${pattern} for $required_arch"
   done
+  # Each module's library needs both its start and its end.
+  while read -r module; do
+    grep -Eq "_ggml_metallib${module}_end\$" <<<"$symbols" \
+      || fail "embedded Metal kernel library ${module#_} has no end for $required_arch"
+  done < <(sed -nE 's/.*_ggml_metallib(_[a-z0-9_]+)?_start$/\1/p' <<<"$symbols")
 done
 
 printf 'Verified Native Whisper Metal helper: %s (%s)\n' \

@@ -109,6 +109,7 @@ struct NativeWhisperBuildContractTests {
         try verifierRejectsDynamicGGMLDependency(verifierPath: verifierPath)
         try verifierRejectsMissingEmbeddedKernelBoundary(verifierPath: verifierPath)
         try verifierAcceptsPerModuleMetalLibraries(verifierPath: verifierPath)
+        try verifierRejectsUnpairedModuleBoundary(verifierPath: verifierPath)
         try verifierRejectsEmptyHelper(verifierPath: verifierPath)
         try verifierRejectsHelperRequiringNewerMacOS(verifierPath: verifierPath)
 
@@ -249,6 +250,25 @@ struct NativeWhisperBuildContractTests {
             symbols: "000000 S _ggml_metallib_argsort_start\n000001 S _ggml_metallib_argsort_end\n"
         )
         try expect(result.status == 0, "per-module Metal libraries pass: \(result.stderr)")
+    }
+
+    // A module's start needs its own end; a start and an end from two
+    // different modules don't make an embedded library.
+    private static func verifierRejectsUnpairedModuleBoundary(
+        verifierPath: String
+    ) throws {
+        let result = try runVerifier(
+            verifierPath: verifierPath,
+            expectedArch: "arm64",
+            archs: "arm64",
+            linkedLibraries: metalLibraries,
+            symbols: "000000 S _ggml_metallib_argsort_start\n000001 S _ggml_metallib_softmax_end\n"
+        )
+        try expect(result.status != 0, "unpaired module boundaries fail")
+        try expect(
+            result.stderr.contains("embedded Metal kernel library argsort has no end for arm64"),
+            "unpaired module diagnostic: \(result.stderr)"
+        )
     }
 
     private static func verifierRejectsEmptyHelper(
