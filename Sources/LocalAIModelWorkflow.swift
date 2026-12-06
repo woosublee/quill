@@ -365,7 +365,9 @@ final class LocalAIModelWorkflow: @unchecked Sendable {
                 outcomeToEmit = .cancelled
             case .failure(let error):
                 let issue = unavailableIssue(for: model)
-                modelState.issue = issue
+                // A failed update leaves the earlier version working (#913);
+                // the row still offers Update, so it isn't marked unavailable.
+                modelState.issue = status.isUsable ? nil : issue
                 outcomeToEmit = .failed(issue)
                 print("Local AI install failed: \(error.localizedDescription)")
             }

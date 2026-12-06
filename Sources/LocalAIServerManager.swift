@@ -763,7 +763,7 @@ actor LocalAIServerManager {
             throw LocalAIServerManagerError.modelCorrupt(
                 "Model \(model.id) failed validation: \(detail)"
             )
-        case .ready:
+        case .ready, .updateAvailable:
             break
         }
 

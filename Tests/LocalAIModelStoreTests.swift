@@ -17,6 +17,9 @@ struct LocalAIModelStoreTests {
         try testDanglingOfficialEntriesAreReportedAndRemoved()
         try testDeleteMissingPackageSucceeds()
         try testModelDescriptorsHaveIndependentStorage()
+        try testPreviousVersionReportsUpdateAvailable()
+        try testArtifactsFromDifferentVersionsReportCorrupt()
+        try testInterruptedUpdateRestoresPreviousVersion()
         print("LocalAIModelStoreTests passed")
     }
 
@@ -282,6 +285,66 @@ struct LocalAIModelStoreTests {
         }
     }
 
+    // #913: files from an earlier version of the same model stay usable and offer an update.
+    private static func testPreviousVersionReportsUpdateAvailable() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalAIModelStore(rootDirectory: root)
+        let old = [Data(repeating: 1, count: 16), Data(repeating: 2, count: 20)]
+        let new = [Data(repeating: 3, count: 18), Data(repeating: 4, count: 22)]
+        let model = testModel(id: "versioned", data: new, previousVersions: [old])
+        try writeFinalArtifacts(old, for: model, to: store)
+
+        let status = store.installStatus(for: model)
+        assert(status == .updateAvailable, "got \(status)")
+        assert(status.isUsable)
+        assert(LocalAIInstallStatus.ready.isUsable)
+        assert(!LocalAIInstallStatus.corrupt("x").isUsable)
+        assert(!LocalAIInstallStatus.notInstalled.isUsable)
+    }
+
+    // A package must come from one version: an old model file with a new projector isn't usable.
+    private static func testArtifactsFromDifferentVersionsReportCorrupt() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalAIModelStore(rootDirectory: root)
+        let old = [Data(repeating: 1, count: 16), Data(repeating: 2, count: 20)]
+        let new = [Data(repeating: 3, count: 18), Data(repeating: 4, count: 22)]
+        let model = testModel(id: "mixed", data: new, previousVersions: [old])
+        try writeFinalArtifacts([old[0], new[1]], for: model, to: store)
+
+        guard case .corrupt = store.installStatus(for: model) else {
+            assertionFailure("Expected corrupt, got \(store.installStatus(for: model))")
+            return
+        }
+    }
+
+    // An update cut off mid-replacement leaves the new first file and the old files in backups;
+    // recovery puts the whole previous version back instead of leaving a broken package.
+    private static func testInterruptedUpdateRestoresPreviousVersion() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalAIModelStore(rootDirectory: root)
+        let old = [Data(repeating: 1, count: 16), Data(repeating: 2, count: 20)]
+        let new = [Data(repeating: 3, count: 18), Data(repeating: 4, count: 22)]
+        let model = testModel(id: "interrupted-update", data: new, previousVersions: [old])
+        let token = UUID().uuidString
+        try store.ensureModelsDirectoryExists()
+        for (artifact, contents) in zip(model.artifacts, old) {
+            try contents.write(to: store.backupArtifactURL(for: artifact, token: token))
+        }
+        try new[0].write(to: store.artifactURL(for: model.artifacts[0]))
+
+        try store.recoverInterruptedReplacement(for: model)
+
+        assert(store.installStatus(for: model) == .updateAvailable)
+        for (artifact, contents) in zip(model.artifacts, old) {
+            let installed = try Data(contentsOf: store.artifactURL(for: artifact))
+            assert(installed == contents)
+            assert(!directoryEntryExists(at: store.backupArtifactURL(for: artifact, token: token)))
+        }
+    }
+
     private static func assertCorrupt(_ status: LocalAIInstallStatus, containing filename: String, and reason: String) {
         guard case .corrupt(let message) = status else {
             assertionFailure("Expected corrupt status, got \(status)")
@@ -291,19 +354,27 @@ struct LocalAIModelStoreTests {
         assert(message.contains(reason))
     }
 
-    private static func testModel(id: String = "test-model", data: [Data] = [Data(repeating: 1, count: 16), Data(repeating: 2, count: 20)]) -> LocalAIModel {
-        LocalAIModel(
-            id: id,
-            displayName: "Test Model",
-            description: "Small test model package",
-            artifacts: data.enumerated().map { index, artifactData in
+    private static func testModel(
+        id: String = "test-model",
+        data: [Data] = [Data(repeating: 1, count: 16), Data(repeating: 2, count: 20)],
+        previousVersions: [[Data]] = []
+    ) -> LocalAIModel {
+        func artifacts(_ data: [Data]) -> [LocalAIModelArtifact] {
+            data.enumerated().map { index, artifactData in
                 LocalAIModelArtifact(
                     downloadURL: URL(string: "https://example.com/\(id)-\(index).gguf")!,
                     expectedFileName: "\(id)-\(index).gguf",
                     approximateBytes: Int64(artifactData.count),
                     checksumSHA256: sha256HexDigest(for: artifactData)
                 )
-            },
+            }
+        }
+        return LocalAIModel(
+            id: id,
+            displayName: "Test Model",
+            description: "Small test model package",
+            artifacts: artifacts(data),
+            previousVersions: previousVersions.map(artifacts),
             approximateResidentRAMBytes: 72
         )
     }

@@ -13,6 +13,7 @@ struct LocalAIModelWorkflowTests {
         try await testInstallerSuccessWithoutReadyStatusEmitsUnavailableOutcome()
         try await testInstallerSuccessRechecksProcessingAvailability()
         try await testFailedInstallEmitsFailedOutcomeWithIssue()
+        try await testUpdateStartsDownloadAndFailureKeepsModelUsable()
         try await testCancelInstallClearsInstallingStateWithoutEmittingOutcome()
         try await testCancelThenRestartResumesAfterCancellationCompletes()
         try testDeleteModelDuringInstallCancelsFirst()
@@ -226,6 +227,30 @@ struct LocalAIModelWorkflowTests {
             },
             "installOutcome(.failed) fired with mirrored issue"
         )
+    }
+
+    // #913: an earlier version is usable, yet Update still downloads; a failed
+    // update keeps the earlier files working, so it doesn't mark the model unavailable.
+    @MainActor
+    private static func testUpdateStartsDownloadAndFailureKeepsModelUsable() async throws {
+        let model = LocalAIModelCatalog.quality
+        let harness = ControlledLocalAIInstallHarness(finalStatus: .updateAvailable)
+        let workflow = LocalAIModelWorkflow(
+            dependencies: harness.dependencies(),
+            serverManager: LocalAIServerManager(store: LocalAIModelStore())
+        )
+        workflow.refreshAllInstallStates()
+        await workflow.waitForInitialStatusRefresh()
+        try expectEqual(workflow.installState(for: model).status, .updateAvailable, "refreshed status")
+
+        workflow.startInstall(model)
+        try expectEqual(harness.startCount, 1, "update starts a download")
+        harness.complete(model: model, with: .failure(.downloadFailed("offline")))
+        try await waitUntil { !workflow.installState(for: model).isInstalling }
+
+        let state = workflow.installState(for: model)
+        try expectEqual(state.status, .updateAvailable, "earlier version kept")
+        try expect(state.issue == nil, "a failed update doesn't mark the model unavailable")
     }
 
     @MainActor

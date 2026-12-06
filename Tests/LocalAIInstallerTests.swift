@@ -18,6 +18,8 @@ struct LocalAIInstallerTests {
         try testInstallRecoversInterruptedReplacementBeforeDownload()
         try testBackupCleanupFailureReturnsFailureAndRetryConverges()
         try testDanglingOfficialEntriesCanBeReinstalled()
+        try testUpdateReplacesPreviousVersion()
+        try testFailedUpdateKeepsPreviousVersion()
         print("LocalAIInstallerTests passed")
     }
 
@@ -457,19 +459,86 @@ struct LocalAIInstallerTests {
         Int(source.deletingPathExtension().lastPathComponent.split(separator: "-").last!)!
     }
 
+    // #913: installing over an earlier version downloads the new files, swaps them in, and
+    // leaves no copy of the old files behind.
+    private static func testUpdateReplacesPreviousVersion() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = [Data(repeating: 1, count: 12), Data(repeating: 2, count: 15)]
+        let new = [Data(repeating: 3, count: 13), Data(repeating: 4, count: 16)]
+        let model = testModel(id: "update", contents: new, previousVersions: [old])
+        let store = LocalAIModelStore(rootDirectory: root)
+        try store.ensureModelsDirectoryExists()
+        for (artifact, data) in zip(model.artifacts, old) {
+            try data.write(to: store.artifactURL(for: artifact))
+        }
+        assert(store.installStatus(for: model) == .updateAvailable)
+        let completion = CompletionWaiter<Void, LocalAIInstallerError>()
+        let installer = LocalAIInstaller(store: store) { source, destination, _, _ in
+            try new[artifactIndex(source)].write(to: destination)
+        }
+
+        _ = installer.install(model: model, progress: { _ in }) { completion.complete($0) }
+
+        assertSucceeded(try completion.wait())
+        assert(store.installStatus(for: model) == .ready)
+        for (artifact, data) in zip(model.artifacts, new) {
+            let installed = try Data(contentsOf: store.artifactURL(for: artifact))
+            assert(installed == data)
+        }
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: store.modelsDirectory.path)
+        assert(Set(leftovers) == Set(model.artifacts.map(\.expectedFileName)), "\(leftovers)")
+    }
+
+    // A failed update keeps the earlier version usable.
+    private static func testFailedUpdateKeepsPreviousVersion() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = [Data(repeating: 1, count: 12), Data(repeating: 2, count: 15)]
+        let new = [Data(repeating: 3, count: 13), Data(repeating: 4, count: 16)]
+        let model = testModel(id: "failed-update", contents: new, previousVersions: [old])
+        let store = LocalAIModelStore(rootDirectory: root)
+        try store.ensureModelsDirectoryExists()
+        for (artifact, data) in zip(model.artifacts, old) {
+            try data.write(to: store.artifactURL(for: artifact))
+        }
+        let completion = CompletionWaiter<Void, LocalAIInstallerError>()
+        let installer = LocalAIInstaller(store: store) { source, destination, _, _ in
+            if artifactIndex(source) == 1 { throw LocalAIInstallerError.downloadFailed("offline") }
+            try new[0].write(to: destination)
+        }
+
+        _ = installer.install(model: model, progress: { _ in }) { completion.complete($0) }
+
+        assertFailed(try completion.wait(), .downloadFailed("offline"))
+        assert(store.installStatus(for: model) == .updateAvailable)
+        for (artifact, data) in zip(model.artifacts, old) {
+            let installed = try Data(contentsOf: store.artifactURL(for: artifact))
+            assert(installed == data)
+        }
+    }
+
     private static func testModel(id: String, contents: [Data]) -> LocalAIModel {
-        LocalAIModel(
-            id: id,
-            displayName: id,
-            description: "Test package",
-            artifacts: contents.enumerated().map { index, data in
+        testModel(id: id, contents: contents, previousVersions: [])
+    }
+
+    private static func testModel(id: String, contents: [Data], previousVersions: [[Data]]) -> LocalAIModel {
+        func artifacts(_ contents: [Data]) -> [LocalAIModelArtifact] {
+            contents.enumerated().map { index, data in
                 LocalAIModelArtifact(
                     downloadURL: URL(string: "https://example.com/\(id)-\(index).gguf")!,
                     expectedFileName: "\(id)-\(index).gguf",
                     approximateBytes: Int64(data.count),
                     checksumSHA256: sha256HexDigest(for: data)
                 )
-            },
+            }
+        }
+        return LocalAIModel(
+            id: id,
+            displayName: id,
+            description: "Test package",
+            artifacts: artifacts(contents),
+            previousVersions: previousVersions.map(artifacts),
             approximateResidentRAMBytes: 100
         )
     }

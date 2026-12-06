@@ -1300,7 +1300,7 @@ struct ModelsSettingsUIContractTests {
         // The cloud fallback note is a caption, not an orange warning.
         precondition(settings.contains("Label(localizedCatalogString(cloudWarning), systemImage: \"info.circle\")"))
         precondition(!settings.contains("providerConfigurationWarning(cloudWarning)"))
-        precondition(localAIModelRow.contains("guard selectsOnDownload else { return state.status != .ready }"), "a fallback says it runs once downloaded")
+        precondition(localAIModelRow.contains("guard selectsOnDownload else { return !state.status.isUsable }"), "a fallback says it runs once downloaded")
         // Transcription words a model that still needs its download the same
         // way, inside its row, instead of an orange warning below it.
         precondition(settings.contains("appState.markLocalAITranscriptionModelPending(modelID)"))
