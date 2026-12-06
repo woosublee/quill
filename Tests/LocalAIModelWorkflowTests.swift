@@ -235,7 +235,7 @@ struct LocalAIModelWorkflowTests {
     @MainActor
     private static func testFailureAfterNewFilesInstalledStillShowsIssue() async throws {
         let model = LocalAIModelCatalog.quality
-        let harness = ControlledLocalAIInstallHarness(finalStatus: .ready)
+        let harness = ControlledLocalAIInstallHarness(finalStatus: .updateAvailable)
         let workflow = LocalAIModelWorkflow(
             dependencies: harness.dependencies(),
             serverManager: LocalAIServerManager(store: LocalAIModelStore())
@@ -243,6 +243,8 @@ struct LocalAIModelWorkflowTests {
         workflow.refreshAllInstallStates()
         await workflow.waitForInitialStatusRefresh()
         workflow.startInstall(model)
+        try expectEqual(harness.startCount, 1, "update starts a download")
+        harness.finalStatus = .ready
         harness.complete(model: model, with: .failure(.moveFailed("could not remove backups")))
         try await waitUntil { !workflow.installState(for: model).isInstalling }
 
@@ -800,7 +802,7 @@ private final class ControlledLocalAIInstallHarness: @unchecked Sendable {
     private let lock = NSLock()
     private var completions: [String: (Result<Void, LocalAIInstallerError>) -> Void] = [:]
     private var startCalls = 0
-    private let finalStatus: LocalAIInstallStatus
+    var finalStatus: LocalAIInstallStatus
 
     init(finalStatus: LocalAIInstallStatus) {
         self.finalStatus = finalStatus
