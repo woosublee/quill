@@ -23443,6 +23443,22 @@
         }
       }
     },
+    "Google didn't say which account this is. Try signing in again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google didn't say which account this is. Try signing in again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google이 어떤 계정인지 알려 주지 않았어요. 다시 로그인해 주세요."
+          }
+        }
+      }
+    },
     "%@ is already connected. Quill refreshed its sign-in.": {
       "localizations": {
         "en": {

@@ -13,6 +13,7 @@ struct GoogleCalendarAccountsTests {
         testSignInToExistingAccountRefreshes()
         testLegacyIsAdoptedByAnyAccount()
         testLegacyMergesIntoExistingAccount()
+        testLegacyReconnectToAnotherAccountAddsIt()
         testReconnectToDifferentAccountAdds()
         try testCommitOrder()
         testKeychainAccountNames()
@@ -20,6 +21,7 @@ struct GoogleCalendarAccountsTests {
         testCompleteness()
         testPendingReconnectFollowsRekey()
         testCancelledSignInIsNotAnError()
+        testFailedSignInMessage()
         print("GoogleCalendarAccountsTests passed")
     }
 
@@ -106,6 +108,32 @@ struct GoogleCalendarAccountsTests {
         precondition(result.records == [Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: ["a", "b"])], "\(result.records)")
     }
 
+    /// Reconnect on a connection from before #929 that signs in to some
+    /// other account adds that account; the old row stays for its own.
+    /// The account is the same one when its address matches, a selected
+    /// calendar is in the new list, or nothing was selected (#929 review).
+    static func testLegacyReconnectToAnotherAccountAddsIt() {
+        let legacy = Record(id: "legacy", email: "me@example.com", selectedCalendarIDs: ["me@example.com", "team"])
+        let other = GoogleCalendarAccountList.applySignIn([legacy], accountKey: "side@example.com", email: "side@example.com", replacing: "legacy", signedInCalendarIDs: ["side@example.com"])
+        precondition(other.outcome == .added, "\(other)")
+        precondition(other.records.map(\.id) == ["legacy", "side@example.com"])
+
+        let byAddress = GoogleCalendarAccountList.applySignIn([legacy], accountKey: "me@example.com", email: "me@example.com", replacing: "legacy", signedInCalendarIDs: ["me@example.com"])
+        precondition(byAddress.outcome == .adoptedByLegacy)
+        var unnamed = legacy
+        unnamed.email = nil
+        let byCalendar = GoogleCalendarAccountList.applySignIn([unnamed], accountKey: "me@example.com", email: "me@example.com", replacing: "legacy", signedInCalendarIDs: ["me@example.com", "team"])
+        precondition(byCalendar.outcome == .adoptedByLegacy)
+        let empty = Record(id: "legacy", email: nil, selectedCalendarIDs: [])
+        let byEmpty = GoogleCalendarAccountList.applySignIn([empty], accountKey: "side@example.com", email: "side@example.com", replacing: "legacy", signedInCalendarIDs: ["side@example.com"])
+        precondition(byEmpty.outcome == .adoptedByLegacy)
+        // Another account already listed isn't merged with the old row.
+        let listed = Record(id: "side@example.com", email: "side@example.com", selectedCalendarIDs: ["s"])
+        let toListed = GoogleCalendarAccountList.applySignIn([legacy, listed], accountKey: "side@example.com", email: "side@example.com", replacing: "legacy", signedInCalendarIDs: ["side@example.com"])
+        precondition(toListed.outcome == .refreshedExisting)
+        precondition(toListed.records == [legacy, listed], "\(toListed.records)")
+    }
+
     static func testReconnectToDifferentAccountAdds() {
         let result = GoogleCalendarAccountList.applySignIn([me], accountKey: "side@example.com", email: "side@example.com", replacing: "me@example.com")
         precondition(result.outcome == .added)
@@ -153,9 +181,12 @@ struct GoogleCalendarAccountsTests {
     /// A connection from before #929 merging into an account signed in
     /// since keeps that account's own, newer token; only the old item goes.
     static func testMergeKeepsTheAccountsOwnToken() throws {
-        precondition(GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .refreshedExisting))
-        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: true, outcome: .refreshedExisting), "a sign-in's token is the newest")
-        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .adoptedByLegacy))
+        precondition(GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .refreshedExisting, existingNeedsReconnect: false))
+        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: true, outcome: .refreshedExisting, existingNeedsReconnect: false), "a sign-in's token is the newest")
+        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .adoptedByLegacy, existingNeedsReconnect: false))
+        // The account's own token no longer works; the old one that just
+        // read its calendars does (#929 review).
+        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .refreshedExisting, existingNeedsReconnect: true))
 
         let records = [Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: ["a", "b"])]
         let defaults = freshDefaults("commit-keep")
@@ -197,9 +228,28 @@ struct GoogleCalendarAccountsTests {
     /// read, which then fails as a cancelled request.
     static func testCancelledSignInIsNotAnError() {
         precondition(GoogleSignInCancellation.isCancellation(CancellationError(), taskIsCancelled: false))
-        precondition(GoogleSignInCancellation.isCancellation(URLError(.cancelled), taskIsCancelled: false))
+        precondition(GoogleSignInCancellation.isCancellation(URLError(.cancelled), taskIsCancelled: true))
+        // A request cancelled by something else is a failure to show, or
+        // the sign-in row would wait forever (#929 review).
+        precondition(!GoogleSignInCancellation.isCancellation(URLError(.cancelled), taskIsCancelled: false))
         precondition(GoogleSignInCancellation.isCancellation(URLError(.timedOut), taskIsCancelled: true))
         precondition(!GoogleSignInCancellation.isCancellation(URLError(.timedOut), taskIsCancelled: false))
+    }
+
+    struct OtherFailure: LocalizedError { var errorDescription: String? { "Synthetic failure" } }
+
+    /// A failed sign-in shows under the row its Reconnect belongs to now,
+    /// which a re-key may have moved, and an account Google names no
+    /// calendar for says so (#929 review).
+    static func testFailedSignInMessage() {
+        let moved = GoogleSignInMessage.failure(OtherFailure(), pending: PendingGoogleSignIn(replacingAccountKey: "me@example.com"), startedFor: "legacy")
+        precondition(moved == GoogleSignInMessage(accountKey: "me@example.com", text: "Synthetic failure"), "\(moved)")
+        let adding = GoogleSignInMessage.failure(OtherFailure(), pending: PendingGoogleSignIn(replacingAccountKey: nil), startedFor: nil)
+        precondition(adding.accountKey == nil)
+        let gone = GoogleSignInMessage.failure(OtherFailure(), pending: nil, startedFor: "legacy")
+        precondition(gone.accountKey == "legacy", "with nothing pending it stays where it started")
+        let unnamed = GoogleSignInMessage.failure(GoogleCalendarSignInError.noPrimaryCalendar, pending: nil, startedFor: nil)
+        precondition(unnamed.text == "Google didn't say which account this is. Try signing in again.", unnamed.text)
     }
 
     static func testKeychainAccountNames() {

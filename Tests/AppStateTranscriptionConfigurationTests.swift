@@ -267,6 +267,7 @@ struct AppStateTranscriptionConfigurationTests {
         await testOfflineReminderFetchKeepsExistingReminders()
         await testIncompleteFetchDropsTheCache()
         await testOfflineReminderRefreshUsesSavedGoogleEvents()
+        await testUnreadGoogleCalendarsKeepTheirReminders()
         await testDroppedConnectionOnALiveNetworkIsCheckedAgain()
         await testListReadWithoutEmailKeepsTheAccount()
         await testSavedGoogleEventsUseTheConnectionsAccount()
@@ -4166,17 +4167,16 @@ struct AppStateTranscriptionConfigurationTests {
         assert(stub.requests == 2, "Google is asked again")
     }
 
-    /// Offline, the reminder refresh fails instead of returning no Google
-    /// events, so the reminders already scheduled are kept.
+    /// Offline, the reminder refresh keeps the selected Google calendars'
+    /// reminders already scheduled rather than replacing them with Apple
+    /// events alone (#929: kept by calendar, not by failing the refresh).
     private static func testOfflineReminderFetchKeepsExistingReminders() async {
         let restore = connectGoogleForTest { _ in throw URLError(.notConnectedToInternet) }
         defer { restore() }
         let appState = makeAppState()
         await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
-        do {
-            _ = try await appState.fetchCalendarRecordingReminderEvents(timeMin: Date(), timeMax: Date().addingTimeInterval(3600))
-            assertionFailure("an offline refresh must not replace reminders with Apple events alone")
-        } catch {}
+        let offline = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: Date(), timeMax: Date().addingTimeInterval(3600))
+        assert(offline?.keptCalendarIDs == ["primary"], "an offline refresh must not replace reminders with Apple events alone")
     }
 
     /// A fresh fetch that didn't complete drops the saved events, so an
@@ -4194,6 +4194,36 @@ struct AppStateTranscriptionConfigurationTests {
         stub.fails = false
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end, reusingGoogleEvents: true)
         assert(stub.requests == 3, "the older snapshot isn't reused")
+    }
+
+    /// Calendars that couldn't be read keep their reminders: one calendar
+    /// of an account, or every account with Apple Calendar off, which must
+    /// still let go of calendars no longer connected (#929 review).
+    private static func testUnreadGoogleCalendarsKeepTheirReminders() async {
+        final class Network: @unchecked Sendable { var failing: Set<String> = [] }
+        let network = Network()
+        let restore = connectGoogleForTest { request in
+            let path = request.url!.absoluteString
+            if network.failing.contains(where: { path.contains("/calendars/\($0)/") }) {
+                return (Data(), HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+            }
+            let body = Data(#"{"items":[{"id":"e1","summary":"Synthetic sync","start":{"dateTime":"2030-01-01T10:00:00Z"},"end":{"dateTime":"2030-01-01T11:00:00Z"}}]}"#.utf8)
+            return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        defer { restore() }
+        let appState = makeAppState()
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary", "team"], accountKey: appState.googleCalendarAccounts[0].id) }
+        let start = Date(timeIntervalSince1970: 1_893_484_800)
+        let end = start.addingTimeInterval(6 * 3600)
+        network.failing = ["team"]
+        let partial = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
+        assert(partial?.events.count == 1)
+        assert(partial?.keptCalendarIDs == ["team"], "the calendar that failed keeps its reminders, got \(String(describing: partial?.keptCalendarIDs))")
+        network.failing = ["primary", "team"]
+        let none = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
+        assert(none != nil, "nothing read still answers, so other calendars' reminders can go")
+        assert(none?.events.isEmpty == true)
+        assert(none?.keptCalendarIDs == ["primary", "team"])
     }
 
     /// Offline, the last complete Google events stand in at any age, so an
@@ -4224,13 +4254,12 @@ struct AppStateTranscriptionConfigurationTests {
         let requestsWhileOffline = network.requests
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end, reusingGoogleEvents: true)
         assert(network.requests == requestsWhileOffline, "offline doesn't drop the saved events")
-        // Beyond what was saved, the refresh fails and keeps the reminders
+        // Beyond what was saved, the account's calendars keep the reminders
         // already scheduled rather than dropping later Google meetings.
         let later = start.addingTimeInterval(3 * 24 * 3600)
-        do {
-            _ = try await appState.fetchCalendarRecordingReminderEvents(timeMin: later, timeMax: later.addingTimeInterval(6 * 3600))
-            assertionFailure("saved events that don't cover the window must not stand in")
-        } catch {}
+        let beyond = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: later, timeMax: later.addingTimeInterval(6 * 3600))
+        assert(beyond?.events.isEmpty == true, "saved events that don't cover the window must not stand in")
+        assert(beyond?.keptCalendarIDs == ["primary"], "its reminders are kept")
     }
 
     /// A dropped connection while the network path still looks up brings no

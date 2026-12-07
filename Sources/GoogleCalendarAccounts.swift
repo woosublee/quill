@@ -106,17 +106,24 @@ enum GoogleCalendarSignInOutcome: Equatable {
 
 enum GoogleCalendarAccountList {
     /// The list after `accountKey` signed in. `replacing` is the account
-    /// whose Reconnect started it, if any. Only a legacy account becomes
-    /// whatever account signs in; any other different account is added.
+    /// whose Reconnect started it, if any. A legacy account becomes the
+    /// account that signs in when it is the same one (see
+    /// `legacyIsSameAccount`); any other different account is added.
+    /// `signedInCalendarIDs` is the new sign-in's calendar list, nil when
+    /// the token is the legacy connection's own.
     static func applySignIn(
         _ records: [GoogleCalendarAccountRecord],
         accountKey: String,
         email: String?,
-        replacing: String?
+        replacing: String?,
+        signedInCalendarIDs: Set<String>? = nil
     ) -> (records: [GoogleCalendarAccountRecord], outcome: GoogleCalendarSignInOutcome) {
         var records = records
         let legacyIndex = replacing == GoogleCalendarAccountKey.legacy
-            ? records.firstIndex { $0.id == GoogleCalendarAccountKey.legacy }
+            ? records.firstIndex {
+                $0.id == GoogleCalendarAccountKey.legacy
+                    && legacyIsSameAccount($0, accountKey: accountKey, signedInCalendarIDs: signedInCalendarIDs)
+            }
             : nil
         if let existing = records.firstIndex(where: { $0.id == accountKey }) {
             if let email { records[existing].email = email }
@@ -135,11 +142,27 @@ enum GoogleCalendarAccountList {
         return (records, .added)
     }
 
+    /// Nothing tells which account a connection from before #929 was, so a
+    /// sign-in from its Reconnect is taken as the same account when its
+    /// address matches, a selected calendar is in the new list, or nothing
+    /// was selected to lose.
+    static func legacyIsSameAccount(
+        _ legacy: GoogleCalendarAccountRecord,
+        accountKey: String,
+        signedInCalendarIDs: Set<String>?
+    ) -> Bool {
+        guard let signedInCalendarIDs else { return true }
+        if GoogleCalendarAccountKey.make(primaryCalendarID: legacy.email) == accountKey { return true }
+        return legacy.selectedCalendarIDs.isEmpty
+            || !legacy.selectedCalendarIDs.isDisjoint(with: signedInCalendarIDs)
+    }
+
     /// A connection from before #929 found to be an account already listed
     /// brings an older token than the one that account signed in with; the
-    /// account keeps its own.
-    static func keepsExistingToken(isSignIn: Bool, outcome: GoogleCalendarSignInOutcome) -> Bool {
-        !isSignIn && outcome == .refreshedExisting
+    /// account keeps its own, unless its own needs reconnecting while the
+    /// old one just read its calendars.
+    static func keepsExistingToken(isSignIn: Bool, outcome: GoogleCalendarSignInOutcome, existingNeedsReconnect: Bool) -> Bool {
+        !isSignIn && outcome == .refreshedExisting && !existingNeedsReconnect
     }
 
     static func removing(_ key: String, from records: [GoogleCalendarAccountRecord]) -> [GoogleCalendarAccountRecord] {
@@ -226,12 +249,36 @@ struct GoogleSignInMessage: Equatable {
     let text: String
 }
 
+extension GoogleSignInMessage {
+    /// A failed sign-in, under the row its Reconnect belongs to now: a
+    /// connection from before #929 may have been filed under its address
+    /// while the browser was open.
+    static func failure(_ error: Error, pending: PendingGoogleSignIn?, startedFor accountKey: String?) -> GoogleSignInMessage {
+        GoogleSignInMessage(
+            accountKey: pending.map(\.replacingAccountKey) ?? accountKey,
+            text: error.localizedDescription
+        )
+    }
+}
+
+enum GoogleCalendarSignInError: LocalizedError {
+    /// The calendar list had no primary calendar and the token no address,
+    /// so nothing names the account.
+    case noPrimaryCalendar
+
+    var errorDescription: String? {
+        switch self {
+        case .noPrimaryCalendar:
+            return localizedCatalogString("Google didn't say which account this is. Try signing in again.")
+        }
+    }
+}
+
 /// Whether a sign-in stopped because the person cancelled it. Cancel
-/// during a network read surfaces as a cancelled request, not an error to
-/// show.
+/// during a network read surfaces as a cancelled request, which the
+/// cancelled task tells apart from one cancelled by anything else.
 enum GoogleSignInCancellation {
     static func isCancellation(_ error: Error, taskIsCancelled: Bool) -> Bool {
-        if taskIsCancelled || error is CancellationError { return true }
-        return (error as? URLError)?.code == .cancelled
+        taskIsCancelled || error is CancellationError
     }
 }

@@ -79,6 +79,9 @@ final class CalendarRecordingReminderScheduler {
     private var inAppTimers: [String: Timer] = [:]
     /// What each in-app timer shows, so a kept one can be armed again.
     private var inAppTimerSchedules: [String: CalendarRecordingReminderSchedule] = [:]
+    /// Every reminder planned and still held, so a kept one can be compared
+    /// with the meetings planned now (#929).
+    private var knownSchedules: [String: CalendarRecordingReminderSchedule] = [:]
     private var generation = 0
     private var isStarted = false
     private var notifiedReminderIdentifiers: Set<String> = []
@@ -250,27 +253,46 @@ final class CalendarRecordingReminderScheduler {
         let plannedSchedules = plan.scheduled + plan.immediate
         let planIDs = Set(plannedSchedules.map(\.identifier))
         let planGroupIDs = Set(plannedSchedules.map(\.reminderGroupIdentifier))
-        externallyHandledReminderIdentifiers = externallyHandledReminderIdentifiers.intersection(planIDs)
-        externallyHandledReminderGroupIdentifiers = externallyHandledReminderGroupIdentifiers.intersection(planGroupIDs)
+        // A reminder from a calendar that couldn't be read is kept, unless
+        // the same meeting is planned now from another calendar (#929).
+        let isKept = { [knownSchedules] (identifier: String) -> Bool in
+            guard !planIDs.contains(identifier),
+                  Self.isReminder(identifier, inAnyOf: keptCalendarIDs) else { return false }
+            guard let known = knownSchedules[identifier] else { return true }
+            return !plannedSchedules.contains { planned in
+                planned.event.calendarID != known.event.calendarID
+                    && CalendarEventMerger.merge([[planned.event], [known.event]]).count == 1
+            }
+        }
+        let isKeptGroup = { (group: String?) -> Bool in
+            guard let group else { return false }
+            return keptCalendarIDs.contains { group.hasPrefix("\($0):") }
+        }
+        externallyHandledReminderIdentifiers = externallyHandledReminderIdentifiers.filter { planIDs.contains($0) || isKept($0) }
+        externallyHandledReminderGroupIdentifiers = externallyHandledReminderGroupIdentifiers.filter { planGroupIDs.contains($0) || isKeptGroup($0) }
         let externallyHandledIDs = Set(plannedSchedules
             .filter(isExternallyHandled)
             .map(\.identifier))
-        let keptTimerIDs = Set(inAppTimers.keys.filter { Self.isReminder($0, inAnyOf: keptCalendarIDs) })
-            .subtracting(planIDs)
+        let keptTimerIDs = Set(inAppTimerSchedules.keys.filter(isKept))
         cancelStaleInAppTimers(keeping: planIDs.subtracting(externallyHandledIDs).union(keptTimerIDs))
-        // A kept timer belongs to an older generation and would not fire;
-        // arm it again under this one (#929).
+        // A kept timer belongs to an older generation and would not fire,
+        // or came due while this refresh ran; arm it again under this one.
+        let now = Date()
         for identifier in keptTimerIDs {
-            if let schedule = inAppTimerSchedules[identifier] {
+            if let schedule = inAppTimerSchedules[identifier], schedule.event.end > now {
                 scheduleInAppTimer(for: schedule, generation: refreshGeneration)
             }
         }
-        notifiedReminderIdentifiers = notifiedReminderIdentifiers.intersection(planIDs)
+        notifiedReminderIdentifiers = notifiedReminderIdentifiers.filter { planIDs.contains($0) || isKept($0) }
         let immediateNotifiedIDs = deliveredIDs.union(notifiedReminderIdentifiers)
         let scheduledIDs = Set(plan.scheduled.map(\.identifier))
         let immediateIDs = Set(plan.immediate.map(\.identifier))
         var pendingToRemove = pendingIDs.subtracting(scheduledIDs).subtracting(immediateIDs)
-            .filter { !Self.isReminder($0, inAnyOf: keptCalendarIDs) }
+            .filter { !isKept($0) }
+        knownSchedules = knownSchedules.filter { isKept($0.key) }
+        for schedule in plannedSchedules {
+            knownSchedules[schedule.identifier] = schedule
+        }
         pendingToRemove.formUnion(pendingIDs.intersection(externallyHandledIDs))
         try Task.checkCancellation()
         guard generation == refreshGeneration else { return 0 }
@@ -351,7 +373,7 @@ final class CalendarRecordingReminderScheduler {
     }
 
     private func cancelStaleInAppTimers(keeping identifiers: Set<String>) {
-        for identifier in Array(inAppTimers.keys) where !identifiers.contains(identifier) {
+        for identifier in Set(inAppTimers.keys).union(inAppTimerSchedules.keys) where !identifiers.contains(identifier) {
             inAppTimers[identifier]?.invalidate()
             inAppTimers.removeValue(forKey: identifier)
             inAppTimerSchedules.removeValue(forKey: identifier)
@@ -364,13 +386,16 @@ final class CalendarRecordingReminderScheduler {
         }
         inAppTimers.removeAll()
         inAppTimerSchedules.removeAll()
+        knownSchedules.removeAll()
     }
 
     private func fireInAppReminder(_ schedule: CalendarRecordingReminderSchedule, generation timerGeneration: Int) async {
         inAppTimers[schedule.identifier]?.invalidate()
         inAppTimers.removeValue(forKey: schedule.identifier)
-        inAppTimerSchedules.removeValue(forKey: schedule.identifier)
+        // Out of date: the schedule stays so the refresh now running can
+        // arm it again if its calendar is kept (#929).
         guard generation == timerGeneration, isStarted else { return }
+        inAppTimerSchedules.removeValue(forKey: schedule.identifier)
         let deliveredIDs = await notificationManager.deliveredNotificationRequestIdentifiers()
         guard !deliveredIDs.contains(schedule.identifier) else { return }
         guard await presentInApp(schedule) else { return }

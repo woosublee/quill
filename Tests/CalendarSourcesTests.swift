@@ -153,11 +153,12 @@ struct CalendarSourcesTests {
         precondition(adopted.contains("GoogleCalendarTokenKeychain.commit("))
         precondition(adopted.contains("pendingGoogleSignIn = pending.movingAccount(from: movedFrom, to: newKey)"), "a pending Reconnect follows the re-key")
         // Cancel wins over a sign-in finishing at the same moment.
-        precondition(connect.contains("guard self.pendingGoogleSignIn != nil else { throw CancellationError() }"))
+        precondition(connect.contains("guard let pending = self.pendingGoogleSignIn else { throw CancellationError() }"))
+        precondition(connect.contains("replacing: pending.replacingAccountKey,"), "a Reconnect goes to its row as it is now")
         precondition(connect.contains("GoogleSignInCancellation.isCancellation(error, taskIsCancelled: Task.isCancelled)"))
         let cancel = block(appState, from: "func cancelGoogleCalendarConnection()", to: "\n    }\n")
         precondition(cancel.contains("pendingGoogleSignIn = nil"), "cancel drops the pending row")
-        precondition(appState.contains("return CalendarReminderEvents(events: combined.events, keptCalendarIDs: combined.failedGoogleCalendarIDs)"), "a failed account keeps its reminders")
+        precondition(appState.contains("keptCalendarIDs: combined.failedGoogleCalendarIDs.union(partlyFailedCalendarIDs)"), "a failed account keeps its reminders")
         precondition(appState.contains("GoogleCalendarMatchCompleteness.isComplete(google)"), "matching waits only for accounts that can come back")
     }
 

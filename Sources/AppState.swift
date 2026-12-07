@@ -2595,19 +2595,20 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 try Task.checkCancellation()
                 let primaryID = calendars.first(where: \.primary)?.id
                 guard let newKey = GoogleCalendarAccountKey.make(primaryCalendarID: primaryID ?? token.accountEmail) else {
-                    throw GoogleCalendarHealthError.needsReconnect
+                    throw GoogleCalendarSignInError.noPrimaryCalendar
                 }
                 try await MainActor.run {
                     // Cancel runs on the main actor and clears the pending
                     // sign-in, so checking here can't miss one (#929).
-                    guard self.pendingGoogleSignIn != nil else { throw CancellationError() }
+                    guard let pending = self.pendingGoogleSignIn else { throw CancellationError() }
                     try Task.checkCancellation()
                     try self.adoptGoogleSignIn(
                         token: token,
                         calendars: calendars,
                         accountKey: newKey,
                         email: token.accountEmail ?? primaryID,
-                        replacing: accountKey,
+                        // Where the Reconnect belongs now, after any re-key.
+                        replacing: pending.replacingAccountKey,
                         isSignIn: true
                     )
                 }
@@ -2616,7 +2617,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 // started since, so a cancelled one leaves everything alone.
                 guard !GoogleSignInCancellation.isCancellation(error, taskIsCancelled: Task.isCancelled) else { return }
                 await MainActor.run {
-                    self.googleSignInMessage = GoogleSignInMessage(accountKey: accountKey, text: error.localizedDescription)
+                    self.googleSignInMessage = .failure(error, pending: self.pendingGoogleSignIn, startedFor: accountKey)
                     self.pendingGoogleSignIn = nil
                     self.googleCalendarConnectionTask = nil
                 }
@@ -2640,15 +2641,22 @@ final class AppState: ObservableObject, @unchecked Sendable {
             googleCalendarAccounts.map(\.record),
             accountKey: newKey,
             email: email,
-            replacing: replacing
+            replacing: replacing,
+            signedInCalendarIDs: isSignIn ? Set(calendars.map(\.id)) : nil
         )
-        // Only a legacy account's token moves; any other account keeps its
-        // own Keychain item.
-        let movedFrom = replacing == GoogleCalendarAccountKey.legacy && outcome != .added
+        // Only a legacy account's token moves, and only when the legacy row
+        // went into this account; any other account keeps its own item.
+        let legacyWasTaken = !records.contains { $0.id == GoogleCalendarAccountKey.legacy }
+            && googleCalendarAccounts.contains { $0.id == GoogleCalendarAccountKey.legacy }
+        let movedFrom = replacing == GoogleCalendarAccountKey.legacy && legacyWasTaken
             ? GoogleCalendarAccountKey.legacy
             : nil
         try GoogleCalendarTokenKeychain.commit(
-            token: GoogleCalendarAccountList.keepsExistingToken(isSignIn: isSignIn, outcome: outcome) ? nil : token,
+            token: GoogleCalendarAccountList.keepsExistingToken(
+                isSignIn: isSignIn,
+                outcome: outcome,
+                existingNeedsReconnect: googleAccount(newKey)?.health.status == .needsReconnect
+            ) ? nil : token,
             records: records,
             previousKey: movedFrom,
             newKey: newKey,
@@ -2678,7 +2686,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         if isSignIn {
             pendingGoogleSignIn = nil
             googleCalendarConnectionTask = nil
-            if outcome == .refreshedExisting, replacing != newKey, replacing != GoogleCalendarAccountKey.legacy {
+            if outcome == .refreshedExisting, replacing != newKey, movedFrom == nil {
                 googleSignInMessage = GoogleSignInMessage(
                     accountKey: newKey,
                     text: localizedCatalogFormat("%@ is already connected. Quill refreshed its sign-in.", googleAccount(newKey)?.email ?? newKey)
@@ -6533,6 +6541,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             (googleCalendarAccounts.filter { !$0.selectedCalendarIDs.isEmpty }, readableAppleCalendarIDs)
         }
         var google: [GoogleAccountEventsResult] = []
+        var partlyFailedCalendarIDs = Set<String>()
         for account in accounts {
             let accountKey = account.id
             let reused = !reusingGoogleEvents ? nil : await MainActor.run { () -> [CalendarEvent]? in
@@ -6546,11 +6555,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 )
             }
             let result: Result<[CalendarEvent], Error>
+            var failedCalendarIDs = Set<String>()
             if let reused {
                 result = .success(reused)
             } else {
                 do {
-                    result = .success(try await fetchGoogleCalendarReminderEvents(accountKey: accountKey, timeMin: timeMin, timeMax: timeMax))
+                    let fetched = try await fetchGoogleCalendarReminderEvents(accountKey: accountKey, timeMin: timeMin, timeMax: timeMax)
+                    result = .success(fetched.events)
+                    failedCalendarIDs = fetched.failedCalendarIDs
                 } catch {
                     // Offline, the last complete Google events stand in, so
                     // an Apple Calendar change still reaches the reminders
@@ -6577,9 +6589,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 accountKey: accountKey,
                 selectedCalendarIDs: account.selectedCalendarIDs,
                 result: result,
-                hadPartialFailure: false,
+                hadPartialFailure: !failedCalendarIDs.isEmpty,
                 needsReconnect: false
             ))
+            partlyFailedCalendarIDs.formUnion(failedCalendarIDs)
         }
         let apple: [CalendarEvent]? = appleIDs.isEmpty
             ? nil
@@ -6590,8 +6603,18 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 }
                 return events
             }
-        let combined = try CalendarEventCollection.combine(google: google, apple: apple)
-        return CalendarReminderEvents(events: combined.events, keptCalendarIDs: combined.failedGoogleCalendarIDs)
+        // Nothing could be read: the selected calendars keep their
+        // reminders, and calendars no longer connected or selected let go
+        // of theirs (#929).
+        guard let combined = try? CalendarEventCollection.combine(google: google, apple: apple) else {
+            return CalendarReminderEvents(events: [], keptCalendarIDs: Set(google.flatMap(\.selectedCalendarIDs)))
+        }
+        // A calendar that failed while its account's others were read keeps
+        // its reminders too.
+        return CalendarReminderEvents(
+            events: combined.events,
+            keptCalendarIDs: combined.failedGoogleCalendarIDs.union(partlyFailedCalendarIDs)
+        )
     }
 
     /// How far past the reminder window Google events are saved, so they
@@ -6604,7 +6627,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         TimeInterval(CalendarRecordingReminderScheduler.normalizedRefreshIntervalMinutes(calendarRecordingReminderRefreshIntervalMinutes) * 60)
     }
 
-    private func fetchGoogleCalendarReminderEvents(accountKey: String, timeMin: Date, timeMax: Date) async throws -> [CalendarEvent] {
+    /// The account's events, and the selected calendars that couldn't be
+    /// read while the others were.
+    private func fetchGoogleCalendarReminderEvents(accountKey: String, timeMin: Date, timeMax: Date) async throws -> (events: [CalendarEvent], failedCalendarIDs: Set<String>) {
         // Read with the account's generation when the fetch starts: a
         // reconnect or disconnect during the fetch must not save its events.
         let (selectedCalendarIDs, reuseSpan, connectionGeneration) = await MainActor.run {
@@ -6618,7 +6643,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // its later window, and offline the saved events can stand in for
         // about a day (#491).
         let fetchMax = timeMax.addingTimeInterval(reuseSpan + Self.googleReminderOfflineStandInSpan)
-        guard !selectedCalendarIDs.isEmpty else { return [] }
+        guard !selectedCalendarIDs.isEmpty else { return ([], []) }
         let token: GoogleCalendarOAuthToken
         do {
             guard let loadedToken = try await validGoogleCalendarToken(accountKey: accountKey) else {
@@ -6718,7 +6743,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // saved events in their place, or keep the reminders already
         // scheduled, instead of replacing them with Apple's alone.
         if fetchResult.failure == .offline { throw URLError(.notConnectedToInternet) }
-        return fetchResult.events.filter { $0.end > timeMin && $0.start < timeMax }
+        return (
+            fetchResult.events.filter { $0.end > timeMin && $0.start < timeMax },
+            Set(fetchResult.failedCalendarIDs)
+        )
     }
 
     @MainActor
