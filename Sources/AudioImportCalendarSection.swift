@@ -176,6 +176,10 @@ struct AudioImportCalendarSection: View {
         ) { _ in
             model.load(appState: appState)
         }
+        // A Reconnect of the same account changes none of the above.
+        .onReceive(appState.$googleSignInCount.removeDuplicates().dropFirst()) { _ in
+            model.load(appState: appState)
+        }
         .onReceive(appState.$appleCalendarSelectedIDs.removeDuplicates().dropFirst()) { _ in
             model.load(appState: appState)
         }

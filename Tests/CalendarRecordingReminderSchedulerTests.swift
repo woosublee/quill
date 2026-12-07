@@ -45,6 +45,7 @@ struct CalendarRecordingReminderSchedulerTests {
         await testKeptReminderMissedDuringARefreshStillShows()
         await testKeptCopyFromBeforeARelaunchIsDropped()
         await testKeptCopyLeftByAFailedAddIsDropped()
+        await testKeptCopyFromAnOlderBuildIsDropped()
         print("CalendarRecordingReminderSchedulerTests passed")
     }
 
@@ -647,6 +648,36 @@ struct CalendarRecordingReminderSchedulerTests {
         assert(manager.removedIdentifiers.contains(workID), "the copy the failed add left behind goes")
     }
 
+    /// A reminder an older build scheduled has no end saved; it still gives
+    /// way to the same meeting by title and start (CodeRabbit #930).
+    @MainActor
+    private static func testKeptCopyFromAnOlderBuildIsDropped() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let work = calendarEvent(calendarID: "work:cal", id: "w1", title: "Sync", start: start, end: start + 1_800)
+        let personal = calendarEvent(calendarID: "personal:cal", id: "p1", title: " sync ", start: start, end: start + 1_800)
+        let other = calendarEvent(calendarID: "personal:cal", id: "p2", title: "Other", start: start, end: start + 1_800)
+        let manager = FakeNotificationManager()
+        manager.tracksAddedAsPending = true
+        manager.dropsEventEnd = true
+        let before = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in
+            CalendarReminderEvents(events: [work], keptCalendarIDs: [])
+        }
+        _ = try! await before.rescheduleNow(leadMinutes: [10])
+        let workID = CalendarRecordingReminderScheduler.notificationIdentifier(for: work, leadMinutes: 10)
+        let unrelated = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in
+            CalendarReminderEvents(events: [other], keptCalendarIDs: ["work:cal"])
+        }
+        _ = try! await unrelated.rescheduleNow(leadMinutes: [10])
+        assert(!manager.removedIdentifiers.contains(workID), "another meeting at that time leaves it")
+        let after = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in
+            CalendarReminderEvents(events: [personal], keptCalendarIDs: ["work:cal"])
+        }
+        _ = try! await after.rescheduleNow(leadMinutes: [10])
+        assert(manager.removedIdentifiers.contains(workID), "the older build's copy goes")
+        withExtendedLifetime(before) {}
+        withExtendedLifetime(unrelated) {}
+    }
+
     /// A reminder already shown isn't shown again after its calendar was
     /// kept for a refresh and then read again (#929 review).
     @MainActor
@@ -885,11 +916,19 @@ struct CalendarRecordingReminderSchedulerTests {
                 .filter { !removed.contains($0) }
         }
 
+        /// Payloads as an older build saved them, without the end.
+        var dropsEventEnd = false
+
         func pendingNotificationRequestUserInfo() async -> [String: [AnyHashable: Any]] {
             let removed = Set(removedIdentifiers)
             var payloads: [String: [AnyHashable: Any]] = [:]
             for request in addedRequests where request.trigger != nil && !removed.contains(request.identifier) {
-                payloads[request.identifier] = request.content.userInfo
+                var userInfo = request.content.userInfo
+                if dropsEventEnd {
+                    userInfo["eventEnd"] = nil
+                    userInfo["eventIsAllDay"] = nil
+                }
+                payloads[request.identifier] = userInfo
             }
             return payloads
         }

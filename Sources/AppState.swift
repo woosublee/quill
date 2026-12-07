@@ -1132,6 +1132,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// A failed sign-in's error, or the note that an account was already
     /// connected.
     @Published private(set) var googleSignInMessage: GoogleSignInMessage?
+    /// Counts finished Google sign-ins, so views that read calendars can
+    /// read again after a Reconnect that changed nothing else.
+    @Published private(set) var googleSignInCount = 0
     /// The Google account whose calendar selection sheet Settings shows.
     @Published var calendarSelectionSheetGoogleAccountKey: String?
     @Published private(set) var appleCalendarEnabled = UserDefaults.standard.bool(forKey: AppState.appleCalendarEnabledStorageKey)
@@ -2470,10 +2473,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
             try Self.googleCalendarTokenKeychain.delete(GoogleCalendarTokenStore.keychainAccount(forAccountKey: accountKey))
         } catch {
             // The sign-in would stay behind a row that's gone; keep the row
-            // so Disconnect can be tried again.
-            updateGoogleAccount(accountKey) {
-                $0.lastErrorMessage = localizedCatalogString("Quill couldn't remove this account's sign-in from the Keychain. Try Disconnect again.")
-            }
+            // so Disconnect can be tried again. Shown as a sign-in note,
+            // which a status message doesn't hide.
+            googleSignInMessage = GoogleSignInMessage(
+                accountKey: accountKey,
+                text: localizedCatalogString("Quill couldn't remove this account's sign-in from the Keychain. Try Disconnect again.")
+            )
             return
         }
         googleCalendarAccounts.removeAll { $0.id == accountKey }
@@ -2695,6 +2700,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         if isSignIn {
             pendingGoogleSignIn = nil
             googleCalendarConnectionTask = nil
+            googleSignInCount += 1
             if outcome == .refreshedExisting, replacing != newKey, movedFrom == nil {
                 googleSignInMessage = GoogleSignInMessage(
                     accountKey: newKey,

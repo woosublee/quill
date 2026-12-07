@@ -3921,6 +3921,8 @@ struct AppStateTranscriptionConfigurationTests {
         await load.value
         let health = await MainActor.run { appState.googleCalendarAccounts[0].health.status }
         assert(health == .healthy, "the older read's failure must not replace the new sign-in's status, got \(health)")
+        let signIns = await MainActor.run { appState.googleSignInCount }
+        assert(signIns == 1, "a finished sign-in is counted, so the import sheet reads again")
     }
 
     /// A token refreshed while its account was disconnected must not put
@@ -3973,10 +3975,12 @@ struct AppStateTranscriptionConfigurationTests {
         let appState = makeAppState()
         AppState.googleCalendarTokenKeychain = GoogleCalendarTokenKeychain(save: { _, _ in }, delete: { _ in throw KeychainRefused() })
         let key = await MainActor.run { appState.googleCalendarAccounts[0].id }
+        // A sign-in note, which shows under the row beside any status
+        // message, unlike the account's own error (CodeRabbit #930).
         await MainActor.run { appState.disconnectGoogleCalendar(accountKey: key) }
-        let (ids, error) = await MainActor.run { (appState.googleCalendarAccounts.map(\.id), appState.googleCalendarAccounts.first?.lastErrorMessage) }
+        let (ids, message) = await MainActor.run { (appState.googleCalendarAccounts.map(\.id), appState.googleSignInMessage) }
         assert(ids == [key], "the account stays while its token does, got \(ids)")
-        assert(error == "Quill couldn't remove this account's sign-in from the Keychain. Try Disconnect again.", "\(String(describing: error))")
+        assert(message == GoogleSignInMessage(accountKey: key, text: "Quill couldn't remove this account's sign-in from the Keychain. Try Disconnect again."), "\(String(describing: message))")
         AppState.googleCalendarTokenKeychain = GoogleCalendarTokenKeychain(save: { _, _ in }, delete: { _ in })
     }
 
