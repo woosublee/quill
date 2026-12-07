@@ -15,13 +15,19 @@ struct GoogleCalendarOAuthToken: Codable, Equatable {
 
 enum GoogleCalendarTokenStore {
     private static let service = (Bundle.main.bundleIdentifier ?? "com.woosublee.quill") + ".google-calendar"
-    private static let account = "oauth-token"
+    private static let legacyAccount = "oauth-token"
 
-    static func itemQuery(allowsAuthenticationUI: Bool) -> [String: Any] {
+    /// The Keychain account an account key's token is saved under. A
+    /// connection from before #929 keeps its original item.
+    static func keychainAccount(forAccountKey accountKey: String) -> String {
+        accountKey == GoogleCalendarAccountKey.legacy ? legacyAccount : "\(legacyAccount).\(accountKey)"
+    }
+
+    static func itemQuery(allowsAuthenticationUI: Bool, keychainAccount: String = legacyAccount) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account
+            kSecAttrAccount as String: keychainAccount
         ]
         if !allowsAuthenticationUI {
             let context = LAContext()
@@ -32,15 +38,19 @@ enum GoogleCalendarTokenStore {
         return query
     }
 
-    static func loadQuery(allowsAuthenticationUI: Bool) -> [String: Any] {
-        var query = itemQuery(allowsAuthenticationUI: allowsAuthenticationUI)
+    static func loadQuery(allowsAuthenticationUI: Bool, keychainAccount: String = legacyAccount) -> [String: Any] {
+        var query = itemQuery(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         return query
     }
 
-    static func load(allowsAuthenticationUI: Bool = true) -> GoogleCalendarOAuthToken? {
-        let query = loadQuery(allowsAuthenticationUI: allowsAuthenticationUI)
+    static func load(accountKey: String, allowsAuthenticationUI: Bool = true) -> GoogleCalendarOAuthToken? {
+        load(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount(forAccountKey: accountKey))
+    }
+
+    static func load(allowsAuthenticationUI: Bool = true, keychainAccount: String = legacyAccount) -> GoogleCalendarOAuthToken? {
+        let query = loadQuery(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount)
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         guard status == errSecSuccess,
@@ -50,9 +60,13 @@ enum GoogleCalendarTokenStore {
         return try? JSONDecoder().decode(GoogleCalendarOAuthToken.self, from: data)
     }
 
-    static func save(_ token: GoogleCalendarOAuthToken, allowsAuthenticationUI: Bool = true) throws {
+    static func save(_ token: GoogleCalendarOAuthToken, accountKey: String, allowsAuthenticationUI: Bool = true) throws {
+        try save(token, allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount(forAccountKey: accountKey))
+    }
+
+    static func save(_ token: GoogleCalendarOAuthToken, allowsAuthenticationUI: Bool = true, keychainAccount: String = legacyAccount) throws {
         let data = try JSONEncoder().encode(token)
-        let query = itemQuery(allowsAuthenticationUI: allowsAuthenticationUI)
+        let query = itemQuery(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount)
         let update: [String: Any] = [kSecValueData as String: data]
         let status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
         if status == errSecSuccess { return }
@@ -68,8 +82,12 @@ enum GoogleCalendarTokenStore {
         throw KeychainError(status: status)
     }
 
-    static func delete(allowsAuthenticationUI: Bool = true) {
-        let query = itemQuery(allowsAuthenticationUI: allowsAuthenticationUI)
+    static func delete(accountKey: String, allowsAuthenticationUI: Bool = true) {
+        delete(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount(forAccountKey: accountKey))
+    }
+
+    static func delete(allowsAuthenticationUI: Bool = true, keychainAccount: String = legacyAccount) {
+        let query = itemQuery(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount)
         SecItemDelete(query as CFDictionary)
     }
 

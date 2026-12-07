@@ -1,0 +1,142 @@
+import Foundation
+
+/// Several Google accounts for calendars (#929). Accounts are invented.
+@main
+struct GoogleCalendarAccountsTests {
+    static func main() throws {
+        testKeyIsTrimmedLowercasedPrimaryID()
+        testMigrationMovesLegacyConnection()
+        testMigrationIsANoOpWithoutLegacyConnection()
+        testMigrationReadsSavedAccountsFirst()
+        testSignInAddsNewAccount()
+        testSignInToExistingAccountRefreshes()
+        testLegacyIsAdoptedByAnyAccount()
+        testLegacyMergesIntoExistingAccount()
+        testReconnectToDifferentAccountAdds()
+        try testCommitOrder()
+        testKeychainAccountNames()
+        print("GoogleCalendarAccountsTests passed")
+    }
+
+    typealias Record = GoogleCalendarAccountRecord
+
+    static func freshDefaults(_ name: String) -> UserDefaults {
+        let suite = "GoogleCalendarAccountsTests.\(name)"
+        UserDefaults().removePersistentDomain(forName: suite)
+        return UserDefaults(suiteName: suite)!
+    }
+
+    static func testKeyIsTrimmedLowercasedPrimaryID() {
+        precondition(GoogleCalendarAccountKey.make(primaryCalendarID: "  Me@Example.com ") == "me@example.com")
+        precondition(GoogleCalendarAccountKey.make(primaryCalendarID: nil) == nil)
+        precondition(GoogleCalendarAccountKey.make(primaryCalendarID: "  ") == nil)
+    }
+
+    static func testMigrationMovesLegacyConnection() {
+        let defaults = freshDefaults("migrate")
+        defaults.set(Data(#"{"accountEmail":null}"#.utf8), forKey: "google_calendar_connection_metadata")
+        defaults.set(["primary-cal", "team-cal"], forKey: "google_calendar_selected_ids")
+        let records = GoogleCalendarAccountMigration.run(defaults: defaults)
+        let expected = [Record(id: "legacy", email: nil, selectedCalendarIDs: ["primary-cal", "team-cal"])]
+        precondition(records == expected, "\(records)")
+        precondition(Record.load(from: defaults) == expected, "accounts are saved")
+        precondition(defaults.object(forKey: "google_calendar_connection_metadata") == nil, "metadata removed")
+        precondition(defaults.object(forKey: "google_calendar_selected_ids") == nil, "old selection removed")
+    }
+
+    static func testMigrationIsANoOpWithoutLegacyConnection() {
+        let defaults = freshDefaults("noop")
+        precondition(GoogleCalendarAccountMigration.run(defaults: defaults) == [])
+        precondition(defaults.object(forKey: Record.storageKey) == nil, "nothing written")
+    }
+
+    static func testMigrationReadsSavedAccountsFirst() {
+        let defaults = freshDefaults("saved")
+        let saved = [Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: ["a"])]
+        Record.save(saved, to: defaults)
+        defaults.set(Data(#"{"accountEmail":null}"#.utf8), forKey: "google_calendar_connection_metadata")
+        precondition(GoogleCalendarAccountMigration.run(defaults: defaults) == saved)
+    }
+
+    static let me = Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: [])
+
+    static func testSignInAddsNewAccount() {
+        let result = GoogleCalendarAccountList.applySignIn([me], accountKey: "side@example.com", email: "side@example.com", replacing: nil)
+        precondition(result.outcome == .added)
+        precondition(result.records.map(\.id) == ["me@example.com", "side@example.com"])
+        precondition(result.records[1].selectedCalendarIDs.isEmpty)
+    }
+
+    static func testSignInToExistingAccountRefreshes() {
+        var selected = me
+        selected.selectedCalendarIDs = ["a"]
+        let result = GoogleCalendarAccountList.applySignIn([selected], accountKey: "me@example.com", email: "me@example.com", replacing: nil)
+        precondition(result.outcome == .refreshedExisting)
+        precondition(result.records == [selected])
+    }
+
+    static func testLegacyIsAdoptedByAnyAccount() {
+        let legacy = Record(id: "legacy", email: nil, selectedCalendarIDs: ["a"])
+        let result = GoogleCalendarAccountList.applySignIn([legacy], accountKey: "me@example.com", email: "me@example.com", replacing: "legacy")
+        precondition(result.outcome == .adoptedByLegacy)
+        precondition(result.records == [Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: ["a"])])
+    }
+
+    static func testLegacyMergesIntoExistingAccount() {
+        let legacy = Record(id: "legacy", email: nil, selectedCalendarIDs: ["a"])
+        var existing = me
+        existing.selectedCalendarIDs = ["b"]
+        let result = GoogleCalendarAccountList.applySignIn([legacy, existing], accountKey: "me@example.com", email: "me@example.com", replacing: "legacy")
+        precondition(result.outcome == .refreshedExisting)
+        precondition(result.records == [Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: ["a", "b"])], "\(result.records)")
+    }
+
+    static func testReconnectToDifferentAccountAdds() {
+        let result = GoogleCalendarAccountList.applySignIn([me], accountKey: "side@example.com", email: "side@example.com", replacing: "me@example.com")
+        precondition(result.outcome == .added)
+        precondition(result.records.map(\.id) == ["me@example.com", "side@example.com"])
+    }
+
+    struct SaveFailed: Error {}
+
+    static func testCommitOrder() throws {
+        let token = GoogleCalendarOAuthToken(accessToken: "synthetic-access", refreshToken: "synthetic-refresh", expiresAt: Date(timeIntervalSince1970: 0), accountEmail: nil)
+        let records = [Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: ["a"])]
+
+        let defaults = freshDefaults("commit")
+        var calls: [String] = []
+        let keychain = GoogleCalendarTokenKeychain(
+            save: { _, account in
+                precondition(Record.load(from: defaults) == nil, "token is saved before the records")
+                calls.append("save \(account)")
+            },
+            delete: { account in
+                precondition(Record.load(from: defaults) == records, "old item is deleted after the records")
+                calls.append("delete \(account)")
+            }
+        )
+        try GoogleCalendarTokenKeychain.commit(token: token, records: records, previousKey: "legacy", newKey: "me@example.com", defaults: defaults, keychain: keychain)
+        precondition(calls == ["save oauth-token.me@example.com", "delete oauth-token"], "\(calls)")
+
+        let sameDefaults = freshDefaults("commit-same")
+        var sameCalls: [String] = []
+        let sameKeychain = GoogleCalendarTokenKeychain(save: { _, account in sameCalls.append("save \(account)") }, delete: { account in sameCalls.append("delete \(account)") })
+        try GoogleCalendarTokenKeychain.commit(token: token, records: records, previousKey: "me@example.com", newKey: "me@example.com", defaults: sameDefaults, keychain: sameKeychain)
+        precondition(sameCalls == ["save oauth-token.me@example.com"])
+
+        let failDefaults = freshDefaults("commit-fail")
+        var failCalls: [String] = []
+        let failing = GoogleCalendarTokenKeychain(save: { _, _ in throw SaveFailed() }, delete: { account in failCalls.append("delete \(account)") })
+        do {
+            try GoogleCalendarTokenKeychain.commit(token: token, records: records, previousKey: "legacy", newKey: "me@example.com", defaults: failDefaults, keychain: failing)
+            preconditionFailure("a failed save throws")
+        } catch is SaveFailed {}
+        precondition(Record.load(from: failDefaults) == nil, "records untouched")
+        precondition(failCalls.isEmpty, "old item kept")
+    }
+
+    static func testKeychainAccountNames() {
+        precondition(GoogleCalendarTokenStore.keychainAccount(forAccountKey: "legacy") == "oauth-token")
+        precondition(GoogleCalendarTokenStore.keychainAccount(forAccountKey: "me@example.com") == "oauth-token.me@example.com")
+    }
+}
