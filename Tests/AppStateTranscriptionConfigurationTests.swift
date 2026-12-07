@@ -248,6 +248,11 @@ struct AppStateTranscriptionConfigurationTests {
         await testGoogleCalendarHealthCheckRunsForConnectedMetadataWithoutSelectedCalendars()
         await testGoogleCalendarRefreshMarksTemporaryFailureWhenCalendarListFails()
         await testGoogleCalendarRefreshMarksOfflineWithoutNetwork()
+        await testRefreshedTokenIsNotSavedAfterDisconnect()
+        await testRefreshOfTokenReadBeforeSignInIsNotSaved()
+        await testDisconnectKeepsTheAccountWhenTheTokenStays()
+        await testStaleListReadDoesNotOverwriteNewSignIn()
+        await testLegacyConnectionIsFiledUnderItsAccount()
         await testGoogleCalendarSuccessClearsOffline()
         await testGoogleCalendarOfflineKeepsLastCheckedTime()
         await testCalendarTabLoadsGoogleCalendarsOnlyOnce()
@@ -264,6 +269,7 @@ struct AppStateTranscriptionConfigurationTests {
         await testOfflineReminderFetchKeepsExistingReminders()
         await testIncompleteFetchDropsTheCache()
         await testOfflineReminderRefreshUsesSavedGoogleEvents()
+        await testUnreadGoogleCalendarsKeepTheirReminders()
         await testDroppedConnectionOnALiveNetworkIsCheckedAgain()
         await testListReadWithoutEmailKeepsTheAccount()
         await testSavedGoogleEventsUseTheConnectionsAccount()
@@ -584,7 +590,9 @@ struct AppStateTranscriptionConfigurationTests {
     private static func makeAppState(
         dependencies: AppStateDependencies
     ) -> AppState {
-        AppState(dependencies: dependencies)
+        // Google sign-ins in tests never reach the Keychain (#929).
+        AppState.googleCalendarTokenKeychain = GoogleCalendarTokenKeychain(save: { _, _ in }, delete: { _ in })
+        return AppState(dependencies: dependencies)
     }
 
     private static func localAITranscriptionDependencies(
@@ -3566,26 +3574,26 @@ struct AppStateTranscriptionConfigurationTests {
         resetDefaults()
         let selectedCalendarIDs: Set<String> = ["primary"]
         UserDefaults.standard.set(try JSONEncoder().encode(Array(selectedCalendarIDs).sorted()), forKey: "google_calendar_selected_ids")
-        let metadata = GoogleCalendarConnectionMetadata(accountEmail: "user@example.com")
-        UserDefaults.standard.set(try JSONEncoder().encode(metadata), forKey: GoogleCalendarConnectionMetadata.storageKey)
+        UserDefaults.standard.set(Data(#"{"accountEmail":"user@example.com"}"#.utf8), forKey: "google_calendar_connection_metadata")
 
         let appState = makeAppState()
 
-        assert(appState.googleCalendarConnection.isConnected)
-        assert(appState.googleCalendarConnection.accountEmail == "user@example.com")
-        assert(appState.googleCalendarConnection.selectedCalendarIDs == selectedCalendarIDs)
-        assert(appState.googleCalendarConnection.health.status == .unknown)
-        assert(appState.googleCalendarConnection.health.checkedAt == nil)
+        // The connection from before #929 is the first account (#929).
+        assert(appState.googleCalendarAccounts.map(\.id) == ["legacy"])
+        assert(appState.googleCalendarAccounts.first?.email == "user@example.com")
+        assert(appState.googleCalendarAccounts[0].selectedCalendarIDs == selectedCalendarIDs)
+        assert(appState.googleCalendarAccounts[0].health.status == .unknown)
+        assert(appState.googleCalendarAccounts[0].health.checkedAt == nil)
     }
 
     private static func testGoogleCalendarConnectionMetadataClearsCorruptValue() {
         resetDefaults()
-        UserDefaults.standard.set(Data("not-json".utf8), forKey: GoogleCalendarConnectionMetadata.storageKey)
+        UserDefaults.standard.set(Data("not-json".utf8), forKey: "google_calendar_connection_metadata")
 
         let appState = makeAppState()
 
-        assert(!appState.googleCalendarConnection.isConnected)
-        assert(UserDefaults.standard.data(forKey: GoogleCalendarConnectionMetadata.storageKey) == nil)
+        assert(appState.googleCalendarAccounts.isEmpty)
+        assert(UserDefaults.standard.data(forKey: "google_calendar_connection_metadata") == nil)
     }
 
     private static func testCalendarRecordingReminderLeadMinutesMigrateLegacyValue() {
@@ -3656,46 +3664,46 @@ struct AppStateTranscriptionConfigurationTests {
         let selectedCalendarIDs: Set<String> = ["primary"]
         UserDefaults.standard.set(try! JSONEncoder().encode(Array(selectedCalendarIDs).sorted()), forKey: "google_calendar_selected_ids")
         UserDefaults.standard.set(
-            try! JSONEncoder().encode(GoogleCalendarConnectionMetadata(accountEmail: "user@example.com")),
-            forKey: GoogleCalendarConnectionMetadata.storageKey
+            Data(#"{"accountEmail":"user@example.com"}"#.utf8),
+            forKey: "google_calendar_connection_metadata"
         )
         let originalTokenLoader = AppState.googleCalendarTokenLoader
         defer {
             AppState.googleCalendarTokenLoader = originalTokenLoader
         }
-        AppState.googleCalendarTokenLoader = { _ in nil }
+        AppState.googleCalendarTokenLoader = { _, _ in nil }
 
         let appState = makeAppState()
         await appState.loadGoogleCalendars(force: true)
 
-        assert(appState.googleCalendarConnection.isConnected)
-        assert(appState.googleCalendarConnection.accountEmail == "user@example.com")
-        assert(appState.googleCalendarConnection.selectedCalendarIDs == selectedCalendarIDs)
-        assert(appState.googleCalendarConnection.health.status == .needsReconnect)
-        assert(appState.googleCalendarConnection.health.affectedFeature == .calendarList)
+        assert(!appState.googleCalendarAccounts.isEmpty)
+        assert(appState.googleCalendarAccounts.first?.email == "user@example.com")
+        assert(appState.googleCalendarAccounts[0].selectedCalendarIDs == selectedCalendarIDs)
+        assert(appState.googleCalendarAccounts[0].health.status == .needsReconnect)
+        assert(appState.googleCalendarAccounts[0].health.affectedFeature == .calendarList)
     }
 
     private static func testGoogleCalendarRefreshMarksNeedsReconnectWhenRefreshTokenIsMissing() async {
         resetDefaults()
         UserDefaults.standard.set("client-id.apps.googleusercontent.com", forKey: "google_calendar_client_id")
         UserDefaults.standard.set(
-            try! JSONEncoder().encode(GoogleCalendarConnectionMetadata(accountEmail: "user@example.com")),
-            forKey: GoogleCalendarConnectionMetadata.storageKey
+            Data(#"{"accountEmail":"user@example.com"}"#.utf8),
+            forKey: "google_calendar_connection_metadata"
         )
         let originalTokenLoader = AppState.googleCalendarTokenLoader
         defer {
             AppState.googleCalendarTokenLoader = originalTokenLoader
         }
-        AppState.googleCalendarTokenLoader = { _ in
+        AppState.googleCalendarTokenLoader = { _, _ in
             GoogleCalendarOAuthToken(accessToken: "expired-token", refreshToken: nil, expiresAt: Date(timeIntervalSince1970: 0), accountEmail: "user@example.com")
         }
 
         let appState = makeAppState()
         await appState.loadGoogleCalendars(force: true)
 
-        assert(appState.googleCalendarConnection.isConnected)
-        assert(appState.googleCalendarConnection.health.status == .needsReconnect)
-        assert(appState.googleCalendarConnection.health.affectedFeature == .calendarList)
+        assert(!appState.googleCalendarAccounts.isEmpty)
+        assert(appState.googleCalendarAccounts[0].health.status == .needsReconnect)
+        assert(appState.googleCalendarAccounts[0].health.affectedFeature == .calendarList)
     }
 
     private static func testGoogleCalendarReconnectErrorClassificationSeparatesClientConfigurationFailures() {
@@ -3707,48 +3715,49 @@ struct AppStateTranscriptionConfigurationTests {
     private static func testGoogleCalendarHealthyDoesNotClearDifferentFeatureFailure() async {
         resetDefaults()
         UserDefaults.standard.set(
-            try! JSONEncoder().encode(GoogleCalendarConnectionMetadata(accountEmail: "user@example.com")),
-            forKey: GoogleCalendarConnectionMetadata.storageKey
+            Data(#"{"accountEmail":"user@example.com"}"#.utf8),
+            forKey: "google_calendar_connection_metadata"
         )
         let appState = makeAppState()
         await MainActor.run {
             appState.markGoogleCalendarTemporarilyUnavailable(
+                accountKey: appState.googleCalendarAccounts[0].id,
                 feature: .recordingReminders,
                 message: "Reminder refresh failed"
             )
-            appState.markGoogleCalendarHealthy(feature: .recordingMatch)
+            appState.markGoogleCalendarHealthy(accountKey: appState.googleCalendarAccounts[0].id, feature: .recordingMatch)
         }
 
-        assert(appState.googleCalendarConnection.health.status == .temporaryFailure)
-        assert(appState.googleCalendarConnection.health.affectedFeature == .recordingReminders)
-        assert(appState.googleCalendarConnection.lastErrorMessage == "Reminder refresh failed")
+        assert(appState.googleCalendarAccounts[0].health.status == .temporaryFailure)
+        assert(appState.googleCalendarAccounts[0].health.affectedFeature == .recordingReminders)
+        assert(appState.googleCalendarAccounts[0].lastErrorMessage == "Reminder refresh failed")
     }
 
     private static func testGoogleCalendarHealthCheckRunsForConnectedMetadataWithoutSelectedCalendars() async {
         resetDefaults()
         UserDefaults.standard.set(
-            try! JSONEncoder().encode(GoogleCalendarConnectionMetadata(accountEmail: "user@example.com")),
-            forKey: GoogleCalendarConnectionMetadata.storageKey
+            Data(#"{"accountEmail":"user@example.com"}"#.utf8),
+            forKey: "google_calendar_connection_metadata"
         )
         let originalTokenLoader = AppState.googleCalendarTokenLoader
         defer {
             AppState.googleCalendarTokenLoader = originalTokenLoader
         }
-        AppState.googleCalendarTokenLoader = { _ in nil }
+        AppState.googleCalendarTokenLoader = { _, _ in nil }
 
         let appState = makeAppState()
         await appState.startGoogleCalendarHealthCheck()
-        await waitUntil { appState.googleCalendarConnection.health.status == .needsReconnect }
+        await waitUntil { appState.googleCalendarAccounts[0].health.status == .needsReconnect }
 
-        assert(appState.googleCalendarConnection.health.status == .needsReconnect)
+        assert(appState.googleCalendarAccounts[0].health.status == .needsReconnect)
     }
 
     private static func testGoogleCalendarRefreshMarksTemporaryFailureWhenCalendarListFails() async {
         resetDefaults()
         UserDefaults.standard.set("client-id.apps.googleusercontent.com", forKey: "google_calendar_client_id")
         UserDefaults.standard.set(
-            try! JSONEncoder().encode(GoogleCalendarConnectionMetadata(accountEmail: "user@example.com")),
-            forKey: GoogleCalendarConnectionMetadata.storageKey
+            Data(#"{"accountEmail":"user@example.com"}"#.utf8),
+            forKey: "google_calendar_connection_metadata"
         )
         let originalTokenLoader = AppState.googleCalendarTokenLoader
         let originalServiceFactory = AppState.googleCalendarServiceFactory
@@ -3756,7 +3765,7 @@ struct AppStateTranscriptionConfigurationTests {
             AppState.googleCalendarTokenLoader = originalTokenLoader
             AppState.googleCalendarServiceFactory = originalServiceFactory
         }
-        AppState.googleCalendarTokenLoader = { _ in
+        AppState.googleCalendarTokenLoader = { _, _ in
             GoogleCalendarOAuthToken(accessToken: "access-token", refreshToken: "refresh-token", expiresAt: Date().addingTimeInterval(3600), accountEmail: "user@example.com")
         }
         AppState.googleCalendarServiceFactory = {
@@ -3766,17 +3775,17 @@ struct AppStateTranscriptionConfigurationTests {
         let appState = makeAppState()
         await appState.loadGoogleCalendars(force: true)
 
-        assert(appState.googleCalendarConnection.isConnected)
-        assert(appState.googleCalendarConnection.health.status == .temporaryFailure)
-        assert(appState.googleCalendarConnection.health.affectedFeature == .calendarList)
+        assert(!appState.googleCalendarAccounts.isEmpty)
+        assert(appState.googleCalendarAccounts[0].health.status == .temporaryFailure)
+        assert(appState.googleCalendarAccounts[0].health.affectedFeature == .calendarList)
     }
 
     private static func testGoogleCalendarRefreshMarksHealthyWhenCalendarListLoads() async {
         resetDefaults()
         UserDefaults.standard.set("client-id.apps.googleusercontent.com", forKey: "google_calendar_client_id")
         UserDefaults.standard.set(
-            try! JSONEncoder().encode(GoogleCalendarConnectionMetadata(accountEmail: "user@example.com")),
-            forKey: GoogleCalendarConnectionMetadata.storageKey
+            Data(#"{"accountEmail":"user@example.com"}"#.utf8),
+            forKey: "google_calendar_connection_metadata"
         )
         let originalTokenLoader = AppState.googleCalendarTokenLoader
         let originalServiceFactory = AppState.googleCalendarServiceFactory
@@ -3784,7 +3793,7 @@ struct AppStateTranscriptionConfigurationTests {
             AppState.googleCalendarTokenLoader = originalTokenLoader
             AppState.googleCalendarServiceFactory = originalServiceFactory
         }
-        AppState.googleCalendarTokenLoader = { _ in
+        AppState.googleCalendarTokenLoader = { _, _ in
             GoogleCalendarOAuthToken(accessToken: "access-token", refreshToken: "refresh-token", expiresAt: Date().addingTimeInterval(3600), accountEmail: "user@example.com")
         }
         AppState.googleCalendarServiceFactory = {
@@ -3799,11 +3808,11 @@ struct AppStateTranscriptionConfigurationTests {
         let appState = makeAppState()
         await appState.loadGoogleCalendars(force: true)
 
-        assert(appState.googleCalendarConnection.isConnected)
-        assert(appState.googleCalendarConnection.health.status == .healthy)
-        assert(appState.googleCalendarConnection.health.affectedFeature == .calendarList)
-        assert(appState.googleCalendarConnection.lastErrorMessage == nil)
-        assert(appState.availableGoogleCalendars.map(\.id) == ["primary"])
+        assert(!appState.googleCalendarAccounts.isEmpty)
+        assert(appState.googleCalendarAccounts[0].health.status == .healthy)
+        assert(appState.googleCalendarAccounts[0].health.affectedFeature == .calendarList)
+        assert(appState.googleCalendarAccounts[0].lastErrorMessage == nil)
+        assert(appState.availableGoogleCalendarsByAccount.values.flatMap { $0 }.map(\.id) == ["primary"])
     }
 
     private static func requireHistoryItem(
@@ -3840,12 +3849,12 @@ struct AppStateTranscriptionConfigurationTests {
         resetDefaults()
         UserDefaults.standard.set("client-id.apps.googleusercontent.com", forKey: "google_calendar_client_id")
         UserDefaults.standard.set(
-            try! JSONEncoder().encode(GoogleCalendarConnectionMetadata(accountEmail: "user@example.com")),
-            forKey: GoogleCalendarConnectionMetadata.storageKey
+            Data(#"{"accountEmail":"user@example.com"}"#.utf8),
+            forKey: "google_calendar_connection_metadata"
         )
         let originalTokenLoader = AppState.googleCalendarTokenLoader
         let originalServiceFactory = AppState.googleCalendarServiceFactory
-        AppState.googleCalendarTokenLoader = { _ in
+        AppState.googleCalendarTokenLoader = { _, _ in
             GoogleCalendarOAuthToken(accessToken: "access-token", refreshToken: "refresh-token", expiresAt: Date().addingTimeInterval(3600), accountEmail: "user@example.com")
         }
         AppState.googleCalendarServiceFactory = { GoogleCalendarService(transport: transport) }
@@ -3855,37 +3864,206 @@ struct AppStateTranscriptionConfigurationTests {
         }
     }
 
+    /// A connection from before #929 learns its account from its first
+    /// calendar list: one row under the address, the same selection, the
+    /// token moved to the address's Keychain item and the old one deleted.
+    private static func testLegacyConnectionIsFiledUnderItsAccount() async {
+        let restore = connectGoogleForTest { request in
+            let body = Data(#"{"items":[{"id":"User@Example.com","summary":"Me","primary":true},{"id":"team-cal","summary":"Team"}]}"#.utf8)
+            return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        defer { restore() }
+        UserDefaults.standard.set(Data(#"["team-cal"]"#.utf8), forKey: "google_calendar_selected_ids")
+        let appState = makeAppState()
+        final class Calls: @unchecked Sendable { var items: [String] = [] }
+        let calls = Calls()
+        AppState.googleCalendarTokenKeychain = GoogleCalendarTokenKeychain(
+            save: { _, account in calls.items.append("save \(account)") },
+            delete: { account in calls.items.append("delete \(account)") }
+        )
+        assert(appState.googleCalendarAccounts.map(\.id) == ["legacy"])
+        await appState.loadGoogleCalendars(force: true)
+        let (ids, selected, calendars) = await MainActor.run {
+            (appState.googleCalendarAccounts.map(\.id),
+             appState.googleCalendarAccounts.first?.selectedCalendarIDs,
+             appState.availableGoogleCalendars(accountKey: "user@example.com").map(\.id))
+        }
+        assert(ids == ["user@example.com"], "\(ids)")
+        assert(selected == ["team-cal"])
+        assert(calendars == ["User@Example.com", "team-cal"])
+        assert(calls.items == ["save oauth-token.user@example.com", "delete oauth-token"], "\(calls.items)")
+        assert(GoogleCalendarAccountRecord.load(from: .standard)?.map(\.id) == ["user@example.com"])
+    }
+
+    /// A calendar-list read that started before a new sign-in for the same
+    /// account and failed after it leaves the new sign-in's status alone
+    /// (#929 review).
+    private static func testStaleListReadDoesNotOverwriteNewSignIn() async {
+        let (entered, enter) = AsyncStream<Void>.makeStream()
+        let (released, release) = AsyncStream<Void>.makeStream()
+        let restore = connectGoogleForTest { _ in
+            enter.yield()
+            for await _ in released { break }
+            throw URLError(.badServerResponse)
+        }
+        defer { restore() }
+        let record = GoogleCalendarAccountRecord(id: "user@example.com", email: "user@example.com", selectedCalendarIDs: ["user@example.com"])
+        GoogleCalendarAccountRecord.save([record], to: .standard)
+        let appState = makeAppState()
+        let load = Task { await appState.loadGoogleCalendars(accountKey: "user@example.com", force: true) }
+        for await _ in entered { break }
+        await MainActor.run {
+            let token = GoogleCalendarOAuthToken(accessToken: "new-access", refreshToken: "synthetic-refresh", expiresAt: Date().addingTimeInterval(3600), accountEmail: "user@example.com")
+            let calendars = [GoogleCalendarInfo(id: "user@example.com", summary: "Me", summaryOverride: nil, primary: true, accessRole: "owner")]
+            try? appState.adoptGoogleSignIn(token: token, calendars: calendars, accountKey: "user@example.com", email: "user@example.com", replacing: "user@example.com", isSignIn: true)
+        }
+        release.finish()
+        await load.value
+        let health = await MainActor.run { appState.googleCalendarAccounts[0].health.status }
+        assert(health == .healthy, "the older read's failure must not replace the new sign-in's status, got \(health)")
+        let signIns = await MainActor.run { appState.googleSignInCount }
+        assert(signIns == 1, "a finished sign-in is counted, so the import sheet reads again")
+    }
+
+    /// A token refreshed while its account was disconnected must not put
+    /// the Keychain item back (#929 review).
+    private static func testRefreshedTokenIsNotSavedAfterDisconnect() async {
+        let restore = connectGoogleForTest { request in
+            let body = Data(#"{"items":[{"id":"user@example.com","summary":"Me","primary":true}]}"#.utf8)
+            return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let originalLoader = AppState.googleCalendarTokenLoader
+        let originalRefresher = AppState.googleCalendarTokenRefresher
+        let originalSaver = AppState.googleCalendarRefreshedTokenSaver
+        defer {
+            restore()
+            AppState.googleCalendarTokenLoader = originalLoader
+            AppState.googleCalendarTokenRefresher = originalRefresher
+            AppState.googleCalendarRefreshedTokenSaver = originalSaver
+        }
+        AppState.googleCalendarTokenLoader = { _, _ in
+            GoogleCalendarOAuthToken(accessToken: "old-access", refreshToken: "synthetic-refresh", expiresAt: Date(timeIntervalSince1970: 0), accountEmail: nil)
+        }
+        let (entered, enter) = AsyncStream<Void>.makeStream()
+        let (released, release) = AsyncStream<Void>.makeStream()
+        AppState.googleCalendarTokenRefresher = { token, _ in
+            enter.yield()
+            for await _ in released { break }
+            return GoogleCalendarOAuthToken(accessToken: "new-access", refreshToken: token.refreshToken, expiresAt: Date().addingTimeInterval(3600), accountEmail: nil)
+        }
+        final class Saves: @unchecked Sendable { var keys: [String] = [] }
+        let saves = Saves()
+        AppState.googleCalendarRefreshedTokenSaver = { _, accountKey, _ in saves.keys.append(accountKey) }
+        let appState = makeAppState()
+        let key = await MainActor.run { appState.googleCalendarAccounts[0].id }
+        let load = Task { await appState.loadGoogleCalendars(force: true) }
+        for await _ in entered { break }
+        await MainActor.run { appState.disconnectGoogleCalendar(accountKey: key) }
+        release.finish()
+        await load.value
+        assert(saves.keys.isEmpty, "a disconnected account's refreshed token is dropped, got \(saves.keys)")
+        assert(appState.googleCalendarAccounts.isEmpty)
+    }
+
+    struct KeychainRefused: Error {}
+
+    /// A Keychain that won't delete the token leaves the account listed
+    /// with a note, so Disconnect can be tried again (CodeRabbit #930).
+    private static func testDisconnectKeepsTheAccountWhenTheTokenStays() async {
+        let restore = connectGoogleForTest { _ in throw URLError(.notConnectedToInternet) }
+        defer { restore() }
+        let appState = makeAppState()
+        AppState.googleCalendarTokenKeychain = GoogleCalendarTokenKeychain(save: { _, _ in }, delete: { _ in throw KeychainRefused() })
+        let key = await MainActor.run { appState.googleCalendarAccounts[0].id }
+        // A sign-in note, which shows under the row beside any status
+        // message, unlike the account's own error (CodeRabbit #930).
+        await MainActor.run { appState.disconnectGoogleCalendar(accountKey: key) }
+        let (ids, message) = await MainActor.run { (appState.googleCalendarAccounts.map(\.id), appState.googleSignInMessage) }
+        assert(ids == [key], "the account stays while its token does, got \(ids)")
+        assert(message == GoogleSignInMessage(accountKey: key, text: "Quill couldn't remove this account's sign-in from the Keychain. Try Disconnect again."), "\(String(describing: message))")
+        AppState.googleCalendarTokenKeychain = GoogleCalendarTokenKeychain(save: { _, _ in }, delete: { _ in })
+    }
+
+    /// A sign-in that lands while the old token is being read makes that
+    /// token's refresh out of date, so it can't overwrite the new one
+    /// (CodeRabbit #930).
+    private static func testRefreshOfTokenReadBeforeSignInIsNotSaved() async {
+        let restore = connectGoogleForTest { request in
+            let body = Data(#"{"items":[{"id":"user@example.com","summary":"Me","primary":true}]}"#.utf8)
+            return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let originalLoader = AppState.googleCalendarTokenLoader
+        let originalRefresher = AppState.googleCalendarTokenRefresher
+        let originalSaver = AppState.googleCalendarRefreshedTokenSaver
+        defer {
+            restore()
+            AppState.googleCalendarTokenLoader = originalLoader
+            AppState.googleCalendarTokenRefresher = originalRefresher
+            AppState.googleCalendarRefreshedTokenSaver = originalSaver
+        }
+        let record = GoogleCalendarAccountRecord(id: "user@example.com", email: "user@example.com", selectedCalendarIDs: ["user@example.com"])
+        GoogleCalendarAccountRecord.save([record], to: .standard)
+        let appState = makeAppState()
+        final class State: @unchecked Sendable { var signedIn = false; var saves: [String] = [] }
+        let state = State()
+        // The new sign-in finishes while the old token is read.
+        AppState.googleCalendarTokenLoader = { _, _ in
+            if !state.signedIn {
+                state.signedIn = true
+                DispatchQueue.main.sync {
+                    MainActor.assumeIsolated {
+                        let token = GoogleCalendarOAuthToken(accessToken: "new-access", refreshToken: "new-refresh", expiresAt: Date().addingTimeInterval(3600), accountEmail: "user@example.com")
+                        let calendars = [GoogleCalendarInfo(id: "user@example.com", summary: "Me", summaryOverride: nil, primary: true, accessRole: "owner")]
+                        try? appState.adoptGoogleSignIn(token: token, calendars: calendars, accountKey: "user@example.com", email: "user@example.com", replacing: "user@example.com", isSignIn: true)
+                    }
+                }
+            }
+            return GoogleCalendarOAuthToken(accessToken: "old-access", refreshToken: "old-refresh", expiresAt: Date(timeIntervalSince1970: 0), accountEmail: nil)
+        }
+        AppState.googleCalendarTokenRefresher = { token, _ in
+            GoogleCalendarOAuthToken(accessToken: "refreshed-old", refreshToken: token.refreshToken, expiresAt: Date().addingTimeInterval(3600), accountEmail: nil)
+        }
+        AppState.googleCalendarRefreshedTokenSaver = { _, accountKey, _ in state.saves.append(accountKey) }
+        await appState.loadGoogleCalendars(accountKey: "user@example.com", force: true)
+        assert(state.signedIn)
+        assert(state.saves.isEmpty, "the old token's refresh must not replace the new sign-in, got \(state.saves)")
+    }
+
     private static func testGoogleCalendarRefreshMarksOfflineWithoutNetwork() async {
         let restore = connectGoogleForTest { _ in throw URLError(.notConnectedToInternet) }
         defer { restore() }
         let appState = makeAppState()
         await appState.loadGoogleCalendars(force: true)
-        assert(appState.googleCalendarConnection.health.status == .offline)
-        assert(appState.googleCalendarConnection.lastErrorMessage == nil, "offline is not an error to show")
+        assert(appState.googleCalendarAccounts[0].health.status == .offline)
+        assert(appState.googleCalendarAccounts[0].lastErrorMessage == nil, "offline is not an error to show")
     }
 
     private static func testGoogleCalendarSuccessClearsOffline() async {
         resetDefaults()
+        // Status is kept per account (#929).
+        UserDefaults.standard.set(Data(#"{"accountEmail":"user@example.com"}"#.utf8), forKey: "google_calendar_connection_metadata")
         let appState = makeAppState()
         await MainActor.run {
-            appState.markGoogleCalendarOffline(feature: .recordingReminders)
-            appState.markGoogleCalendarHealthy(feature: .calendarList)
+            appState.markGoogleCalendarOffline(accountKey: appState.googleCalendarAccounts[0].id, feature: .recordingReminders)
+            appState.markGoogleCalendarHealthy(accountKey: appState.googleCalendarAccounts[0].id, feature: .calendarList)
         }
-        assert(appState.googleCalendarConnection.health.status == .healthy, "any success means the network is back")
+        assert(appState.googleCalendarAccounts[0].health.status == .healthy, "any success means the network is back")
     }
 
     /// Offline didn't check anything: "Last checked" stays the last time
     /// Google was actually read.
     private static func testGoogleCalendarOfflineKeepsLastCheckedTime() async {
         resetDefaults()
+        // Status is kept per account (#929).
+        UserDefaults.standard.set(Data(#"{"accountEmail":"user@example.com"}"#.utf8), forKey: "google_calendar_connection_metadata")
         let appState = makeAppState()
-        await MainActor.run { appState.markGoogleCalendarHealthy(feature: .calendarList) }
-        let checkedAt = appState.googleCalendarConnection.health.checkedAt
+        await MainActor.run { appState.markGoogleCalendarHealthy(accountKey: appState.googleCalendarAccounts[0].id, feature: .calendarList) }
+        let checkedAt = appState.googleCalendarAccounts[0].health.checkedAt
         assert(checkedAt != nil)
         try? await Task.sleep(nanoseconds: 20_000_000)
-        await MainActor.run { appState.markGoogleCalendarOffline(feature: .recordingReminders) }
-        assert(appState.googleCalendarConnection.health.status == .offline)
-        assert(appState.googleCalendarConnection.health.checkedAt == checkedAt)
+        await MainActor.run { appState.markGoogleCalendarOffline(accountKey: appState.googleCalendarAccounts[0].id, feature: .recordingReminders) }
+        assert(appState.googleCalendarAccounts[0].health.status == .offline)
+        assert(appState.googleCalendarAccounts[0].health.checkedAt == checkedAt)
     }
 
     /// Opening the Calendar tab reads the calendar list only when it
@@ -3906,7 +4084,7 @@ struct AppStateTranscriptionConfigurationTests {
         await appState.loadGoogleCalendarsIfNeeded()
         let afterFirst = counter.requests
         assert(afterFirst > 0, "the first visit reads the list")
-        assert(!appState.availableGoogleCalendars.isEmpty)
+        assert(!appState.availableGoogleCalendarsByAccount.values.flatMap { $0 }.isEmpty)
         await appState.loadGoogleCalendarsIfNeeded()
         assert(counter.requests == afterFirst, "a later visit doesn't ask Google again")
     }
@@ -3924,10 +4102,10 @@ struct AppStateTranscriptionConfigurationTests {
         let appState = makeAppState()
         await appState.loadGoogleCalendarsIfNeeded()
         let afterFirst = counter.requests
-        await MainActor.run { appState.markGoogleCalendarOffline(feature: .calendarList) }
+        await MainActor.run { appState.markGoogleCalendarOffline(accountKey: appState.googleCalendarAccounts[0].id, feature: .calendarList) }
         await appState.loadGoogleCalendarsIfNeeded()
         assert(counter.requests == afterFirst + 1, "a problem is checked again")
-        assert(appState.googleCalendarConnection.health.status == .healthy)
+        assert(appState.googleCalendarAccounts[0].health.status == .healthy)
     }
 
     /// When the sign-in can't be renewed, the saved Google events aren't
@@ -3942,12 +4120,12 @@ struct AppStateTranscriptionConfigurationTests {
         }
         defer { restore() }
         let appState = makeAppState()
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary"]) }
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
         let start = Date(), end = Date().addingTimeInterval(3600)
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
         assert(counter.requests == 1)
         let loader = AppState.googleCalendarTokenLoader
-        AppState.googleCalendarTokenLoader = { _ in nil }
+        AppState.googleCalendarTokenLoader = { _, _ in nil }
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
         AppState.googleCalendarTokenLoader = loader
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end, reusingGoogleEvents: true)
@@ -3969,7 +4147,7 @@ struct AppStateTranscriptionConfigurationTests {
         await appState.loadGoogleCalendarsIfNeeded()
         let afterFirst = counter.requests
         await MainActor.run {
-            appState.markGoogleCalendarTemporarilyUnavailable(feature: .recordingMatch, message: "Synthetic failure")
+            appState.markGoogleCalendarTemporarilyUnavailable(accountKey: appState.googleCalendarAccounts[0].id, feature: .recordingMatch, message: "Synthetic failure")
         }
         await appState.loadGoogleCalendarsIfNeeded()
         assert(counter.requests == afterFirst, "a list read can't clear a recording-match problem")
@@ -3978,13 +4156,15 @@ struct AppStateTranscriptionConfigurationTests {
     /// After a failed attempt, offline has no real check time to show.
     private static func testOfflineAfterAFailureShowsNoCheckTime() async {
         resetDefaults()
+        // Status is kept per account (#929).
+        UserDefaults.standard.set(Data(#"{"accountEmail":"user@example.com"}"#.utf8), forKey: "google_calendar_connection_metadata")
         let appState = makeAppState()
         await MainActor.run {
-            appState.markGoogleCalendarTemporarilyUnavailable(feature: .recordingReminders, message: "Synthetic failure")
-            appState.markGoogleCalendarOffline(feature: .recordingReminders)
+            appState.markGoogleCalendarTemporarilyUnavailable(accountKey: appState.googleCalendarAccounts[0].id, feature: .recordingReminders, message: "Synthetic failure")
+            appState.markGoogleCalendarOffline(accountKey: appState.googleCalendarAccounts[0].id, feature: .recordingReminders)
         }
-        assert(appState.googleCalendarConnection.health.status == .offline)
-        assert(appState.googleCalendarConnection.health.checkedAt == nil, "a failed attempt isn't a check")
+        assert(appState.googleCalendarAccounts[0].health.status == .offline)
+        assert(appState.googleCalendarAccounts[0].health.checkedAt == nil, "a failed attempt isn't a check")
     }
 
     /// A reminder refresh replaced by a newer one is cancelled mid-fetch;
@@ -3993,10 +4173,10 @@ struct AppStateTranscriptionConfigurationTests {
         let restore = connectGoogleForTest { _ in throw URLError(.cancelled) }
         defer { restore() }
         let appState = makeAppState()
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary"]) }
-        let before = appState.googleCalendarConnection.health
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
+        let before = appState.googleCalendarAccounts[0].health
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: Date(), timeMax: Date().addingTimeInterval(3600))
-        assert(appState.googleCalendarConnection.health == before)
+        assert(appState.googleCalendarAccounts[0].health == before)
     }
 
     /// Refreshing after an Apple Calendar change reuses the Google events
@@ -4011,7 +4191,7 @@ struct AppStateTranscriptionConfigurationTests {
         }
         defer { restore() }
         let appState = makeAppState()
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary"]) }
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
         let start = Date(), end = Date().addingTimeInterval(3600)
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
         assert(counter.requests == 1)
@@ -4040,10 +4220,10 @@ struct AppStateTranscriptionConfigurationTests {
         let restore = connectGoogleForTest(transport: stub.transport)
         defer { restore() }
         let appState = makeAppState()
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary"]) }
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
         let start = Date(), end = Date().addingTimeInterval(3600)
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary", "work"]) }
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary", "work"], accountKey: appState.googleCalendarAccounts[0].id) }
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end, reusingGoogleEvents: true)
         assert(stub.requests == 3, "both calendars are fetched")
     }
@@ -4055,7 +4235,7 @@ struct AppStateTranscriptionConfigurationTests {
         let restore = connectGoogleForTest(transport: stub.transport)
         defer { restore() }
         let appState = makeAppState()
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary"]) }
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
         let start = Date(), end = Date().addingTimeInterval(3600)
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
         stub.fails = false
@@ -4063,17 +4243,16 @@ struct AppStateTranscriptionConfigurationTests {
         assert(stub.requests == 2, "Google is asked again")
     }
 
-    /// Offline, the reminder refresh fails instead of returning no Google
-    /// events, so the reminders already scheduled are kept.
+    /// Offline, the reminder refresh keeps the selected Google calendars'
+    /// reminders already scheduled rather than replacing them with Apple
+    /// events alone (#929: kept by calendar, not by failing the refresh).
     private static func testOfflineReminderFetchKeepsExistingReminders() async {
         let restore = connectGoogleForTest { _ in throw URLError(.notConnectedToInternet) }
         defer { restore() }
         let appState = makeAppState()
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary"]) }
-        do {
-            _ = try await appState.fetchCalendarRecordingReminderEvents(timeMin: Date(), timeMax: Date().addingTimeInterval(3600))
-            assertionFailure("an offline refresh must not replace reminders with Apple events alone")
-        } catch {}
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
+        let offline = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: Date(), timeMax: Date().addingTimeInterval(3600))
+        assert(offline?.keptCalendarIDs == ["primary"], "an offline refresh must not replace reminders with Apple events alone")
     }
 
     /// A fresh fetch that didn't complete drops the saved events, so an
@@ -4083,7 +4262,7 @@ struct AppStateTranscriptionConfigurationTests {
         let restore = connectGoogleForTest(transport: stub.transport)
         defer { restore() }
         let appState = makeAppState()
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary"]) }
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
         let start = Date(), end = Date().addingTimeInterval(3600)
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
         stub.fails = true
@@ -4091,6 +4270,41 @@ struct AppStateTranscriptionConfigurationTests {
         stub.fails = false
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end, reusingGoogleEvents: true)
         assert(stub.requests == 3, "the older snapshot isn't reused")
+    }
+
+    /// Calendars that couldn't be read keep their reminders: one calendar
+    /// of an account, or every account with Apple Calendar off, which must
+    /// still let go of calendars no longer connected (#929 review).
+    private static func testUnreadGoogleCalendarsKeepTheirReminders() async {
+        final class Network: @unchecked Sendable { var failing: Set<String> = [] }
+        let network = Network()
+        let restore = connectGoogleForTest { request in
+            let path = request.url!.absoluteString
+            if network.failing.contains(where: { path.contains("/calendars/\($0)/") }) {
+                return (Data(), HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+            }
+            let body = Data(#"{"items":[{"id":"e1","summary":"Synthetic sync","start":{"dateTime":"2030-01-01T10:00:00Z"},"end":{"dateTime":"2030-01-01T11:00:00Z"}}]}"#.utf8)
+            return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        defer { restore() }
+        let appState = makeAppState()
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary", "team"], accountKey: appState.googleCalendarAccounts[0].id) }
+        let start = Date(timeIntervalSince1970: 1_893_484_800)
+        let end = start.addingTimeInterval(6 * 3600)
+        network.failing = ["team"]
+        let partial = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
+        assert(partial?.events.count == 1)
+        assert(partial?.keptCalendarIDs == ["team"], "the calendar that failed keeps its reminders, got \(String(describing: partial?.keptCalendarIDs))")
+        network.failing = ["primary", "team"]
+        let none = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
+        assert(none != nil, "nothing read still answers, so other calendars' reminders can go")
+        assert(none?.events.isEmpty == true)
+        assert(none?.keptCalendarIDs == ["primary", "team"])
+        // The import sheet doesn't count Google as readable when none of
+        // its calendars was read (CodeRabbit #930).
+        let day = await appState.calendarDayEvents(on: start)
+        assert(!day.hasReadableSource, "nothing read is nothing to choose from")
+        assert(day.googleFailed)
     }
 
     /// Offline, the last complete Google events stand in at any age, so an
@@ -4106,28 +4320,27 @@ struct AppStateTranscriptionConfigurationTests {
         }
         defer { restore() }
         let appState = makeAppState()
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary"]) }
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
         let start = Date(timeIntervalSince1970: 1_893_484_800) // 2030-01-01 08:00 UTC
         let end = start.addingTimeInterval(6 * 3600)
         let fresh = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
-        assert(fresh?.count == 1)
+        assert(fresh?.events.count == 1)
         network.offline = true
         do {
             let offline = try await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
-            assert(offline.map(\.title) == ["Synthetic sync"], "the saved Google events stand in")
+            assert(offline.events.map(\.title) == ["Synthetic sync"], "the saved Google events stand in")
         } catch {
             assertionFailure("an offline refresh with saved Google events must not fail")
         }
         let requestsWhileOffline = network.requests
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end, reusingGoogleEvents: true)
         assert(network.requests == requestsWhileOffline, "offline doesn't drop the saved events")
-        // Beyond what was saved, the refresh fails and keeps the reminders
+        // Beyond what was saved, the account's calendars keep the reminders
         // already scheduled rather than dropping later Google meetings.
         let later = start.addingTimeInterval(3 * 24 * 3600)
-        do {
-            _ = try await appState.fetchCalendarRecordingReminderEvents(timeMin: later, timeMax: later.addingTimeInterval(6 * 3600))
-            assertionFailure("saved events that don't cover the window must not stand in")
-        } catch {}
+        let beyond = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: later, timeMax: later.addingTimeInterval(6 * 3600))
+        assert(beyond?.events.isEmpty == true, "saved events that don't cover the window must not stand in")
+        assert(beyond?.keptCalendarIDs == ["primary"], "its reminders are kept")
     }
 
     /// A dropped connection while the network path still looks up brings no
@@ -4155,8 +4368,8 @@ struct AppStateTranscriptionConfigurationTests {
         }
         let appState = makeAppState()
         await appState.loadGoogleCalendars(force: true)
-        assert(appState.googleCalendarConnection.health.status == .offline)
-        await waitUntil { appState.googleCalendarConnection.health.status == .healthy }
+        assert(appState.googleCalendarAccounts[0].health.status == .offline)
+        await waitUntil { appState.googleCalendarAccounts[0].health.status == .healthy }
         assert(counter.requests == 2, "checked again once, without waiting for the timer")
     }
 
@@ -4168,7 +4381,7 @@ struct AppStateTranscriptionConfigurationTests {
             return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         let loader = AppState.googleCalendarTokenLoader
-        AppState.googleCalendarTokenLoader = { _ in
+        AppState.googleCalendarTokenLoader = { _, _ in
             GoogleCalendarOAuthToken(accessToken: "access-token", refreshToken: "refresh-token", expiresAt: Date().addingTimeInterval(3600), accountEmail: nil)
         }
         defer {
@@ -4177,7 +4390,7 @@ struct AppStateTranscriptionConfigurationTests {
         }
         let appState = makeAppState()
         await appState.loadGoogleCalendars(force: true)
-        assert(appState.googleCalendarConnection.accountEmail == "user@example.com")
+        assert(appState.googleCalendarAccounts.first?.email == "user@example.com")
     }
 
     /// Saved Google events carry the connection's account, so a token
@@ -4187,13 +4400,13 @@ struct AppStateTranscriptionConfigurationTests {
         let restore = connectGoogleForTest(transport: stub.transport)
         defer { restore() }
         let loader = AppState.googleCalendarTokenLoader
-        AppState.googleCalendarTokenLoader = { _ in
+        AppState.googleCalendarTokenLoader = { _, _ in
             GoogleCalendarOAuthToken(accessToken: "access-token", refreshToken: "refresh-token", expiresAt: Date().addingTimeInterval(3600), accountEmail: nil)
         }
         defer { AppState.googleCalendarTokenLoader = loader }
         let appState = makeAppState()
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary"]) }
-        assert(appState.googleCalendarConnection.accountEmail == "user@example.com")
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
+        assert(appState.googleCalendarAccounts.first?.email == "user@example.com")
         let start = Date(), end = Date().addingTimeInterval(3600)
         _ = try? await appState.fetchCalendarRecordingReminderEvents(timeMin: start, timeMax: end)
         let afterFetch = stub.requests
@@ -4219,12 +4432,14 @@ struct AppStateTranscriptionConfigurationTests {
 
     private static func testOfflineDoesNotHideAnotherFeaturesFailure() async {
         resetDefaults()
+        // Status is kept per account (#929).
+        UserDefaults.standard.set(Data(#"{"accountEmail":"user@example.com"}"#.utf8), forKey: "google_calendar_connection_metadata")
         let appState = makeAppState()
         await MainActor.run {
-            appState.markGoogleCalendarTemporarilyUnavailable(feature: .recordingMatch, message: "Server error")
-            appState.markGoogleCalendarOffline(feature: .recordingReminders)
+            appState.markGoogleCalendarTemporarilyUnavailable(accountKey: appState.googleCalendarAccounts[0].id, feature: .recordingMatch, message: "Server error")
+            appState.markGoogleCalendarOffline(accountKey: appState.googleCalendarAccounts[0].id, feature: .recordingReminders)
         }
-        assert(appState.googleCalendarConnection.health.status == .temporaryFailure, "a real failure stays visible")
+        assert(appState.googleCalendarAccounts[0].health.status == .temporaryFailure, "a real failure stays visible")
     }
 
     /// A day's events cut short by a cancelled fetch don't read as complete.
@@ -4232,7 +4447,7 @@ struct AppStateTranscriptionConfigurationTests {
         let restore = connectGoogleForTest { _ in throw URLError(.cancelled) }
         defer { restore() }
         let appState = makeAppState()
-        await MainActor.run { appState.setGoogleCalendarSelection(["primary"]) }
+        await MainActor.run { appState.setGoogleCalendarSelection(["primary"], accountKey: appState.googleCalendarAccounts[0].id) }
         let result = await appState.calendarDayEvents(on: Date())
         assert(result.googleFailed)
     }
@@ -6610,7 +6825,8 @@ struct AppStateTranscriptionConfigurationTests {
         defaults.removeObject(forKey: "calendar_recording_reminder_lead_minutes")
         defaults.removeObject(forKey: "calendar_recording_reminder_lead_minutes_list")
         defaults.removeObject(forKey: "calendar_recording_reminder_refresh_interval_minutes")
-        defaults.removeObject(forKey: GoogleCalendarConnectionMetadata.storageKey)
+        defaults.removeObject(forKey: "google_calendar_connection_metadata")
+        defaults.removeObject(forKey: "google_calendar_accounts")
     }
 
     private static func sourceBlock(in source: String, from startMarker: String, to endMarker: String) -> String {

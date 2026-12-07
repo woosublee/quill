@@ -23410,6 +23410,102 @@
           }
         }
       }
+    },
+    "Add Google Account…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Google Account…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 계정 추가…"
+          }
+        }
+      }
+    },
+    "Finish signing in to Google in your browser": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish signing in to Google in your browser"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "브라우저에서 Google 로그인을 마쳐 주세요"
+          }
+        }
+      }
+    },
+    "Google didn't say which account this is. Try signing in again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google didn't say which account this is. Try signing in again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google이 어떤 계정인지 알려 주지 않았어요. 다시 로그인해 주세요."
+          }
+        }
+      }
+    },
+    "Quill couldn't remove this account's sign-in from the Keychain. Try Disconnect again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill couldn't remove this account's sign-in from the Keychain. Try Disconnect again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "키체인에서 이 계정의 로그인 정보를 지우지 못했어요. 연결 해제를 다시 눌러 주세요."
+          }
+        }
+      }
+    },
+    "%@ is already connected. Quill refreshed its sign-in.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is already connected. Quill refreshed its sign-in."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@는 이미 연결돼 있어요. 로그인 정보를 새로 고쳤어요."
+          }
+        }
+      }
+    },
+    "New account": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New account"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 계정"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

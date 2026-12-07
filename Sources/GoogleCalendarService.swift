@@ -36,14 +36,25 @@ struct GoogleCalendarService {
         encoderDateFormatter.formatOptions = [.withInternetDateTime]
     }
 
+    /// Every page of the account's calendar list: the primary calendar,
+    /// which names the account, may be on any of them.
     func fetchCalendars(accessToken: String) async throws -> [GoogleCalendarInfo] {
-        var components = URLComponents(url: baseURL.appendingPathComponent("users/me/calendarList"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "showDeleted", value: "false"),
-            URLQueryItem(name: "fields", value: "items(id,summary,summaryOverride,primary,accessRole)")
-        ]
-        let response: CalendarListResponse = try await send(url: components.url!, accessToken: accessToken)
-        return response.calendars.sortedForQuillDisplay()
+        var calendars: [GoogleCalendarInfo] = []
+        var pageToken: String?
+        repeat {
+            var components = URLComponents(url: baseURL.appendingPathComponent("users/me/calendarList"), resolvingAgainstBaseURL: false)!
+            components.queryItems = [
+                URLQueryItem(name: "showDeleted", value: "false"),
+                URLQueryItem(name: "fields", value: "items(id,summary,summaryOverride,primary,accessRole),nextPageToken")
+            ]
+            if let pageToken {
+                components.queryItems?.append(URLQueryItem(name: "pageToken", value: pageToken))
+            }
+            let response: CalendarListResponse = try await send(url: components.url!, accessToken: accessToken)
+            calendars.append(contentsOf: response.calendars)
+            pageToken = response.nextPageToken
+        } while pageToken != nil
+        return calendars.sortedForQuillDisplay()
     }
 
     func fetchEvents(
@@ -134,6 +145,7 @@ struct GoogleCalendarService {
 
     private struct CalendarListResponse: Decodable {
         let items: [CalendarInfoResponse]
+        let nextPageToken: String?
 
         var calendars: [GoogleCalendarInfo] {
             items.map(\.calendar)

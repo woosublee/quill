@@ -169,11 +169,15 @@ struct AudioImportCalendarSection: View {
         // Reload after Calendar Settings… connects, reconnects, grants access,
         // or changes which calendars are selected.
         .onReceive(
-            appState.$googleCalendarConnection
-                .map { "\($0.isConnected)|\($0.selectedCalendarIDs.sorted())" }
+            appState.$googleCalendarAccounts
+                .map { $0.map { "\($0.id)|\($0.selectedCalendarIDs.sorted())|\($0.health.status == .needsReconnect)" }.joined(separator: ";") }
                 .removeDuplicates()
                 .dropFirst()
         ) { _ in
+            model.load(appState: appState)
+        }
+        // A Reconnect of the same account changes none of the above.
+        .onReceive(appState.$googleSignInCount.removeDuplicates().dropFirst()) { _ in
             model.load(appState: appState)
         }
         .onReceive(appState.$appleCalendarSelectedIDs.removeDuplicates().dropFirst()) { _ in

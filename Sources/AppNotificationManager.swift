@@ -58,6 +58,18 @@ final class AppNotificationManager: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    func pendingNotificationRequestUserInfo() async -> [String: [AnyHashable: Any]] {
+        await withCheckedContinuation { continuation in
+            notificationCenter.getPendingNotificationRequests { requests in
+                var payloads: [String: [AnyHashable: Any]] = [:]
+                for request in requests {
+                    payloads[request.identifier] = request.content.userInfo
+                }
+                continuation.resume(returning: payloads)
+            }
+        }
+    }
+
     func deliveredNotificationRequestIdentifiers() async -> [String] {
         await withCheckedContinuation { continuation in
             notificationCenter.getDeliveredNotifications { notifications in

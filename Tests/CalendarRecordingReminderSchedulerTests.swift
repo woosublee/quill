@@ -37,6 +37,16 @@ struct CalendarRecordingReminderSchedulerTests {
         await testScheduledReminderCreatesInAppTimerAndKeepsLocalFallback()
         await testScheduledReminderDelaysLocalFallbackPastInAppFireDate()
         await testExternallyHandledReminderSuppressesSameEventInAppPresentation()
+        await testFailedCalendarsKeepTheirPendingReminders()
+        await testKeptReminderStillGetsInAppTimer()
+        await testKeptReminderFiresAfterANewSchedule()
+        await testKeptCopyOfAMeetingAnotherCalendarCoversIsDropped()
+        await testShownReminderStaysShownWhileItsCalendarIsKept()
+        await testKeptReminderMissedDuringARefreshStillShows()
+        await testKeptCopyFromBeforeARelaunchIsDropped()
+        await testKeptCopyLeftByAFailedAddIsDropped()
+        await testKeptCopyFromAnOlderBuildIsDropped()
+        await testKeptCopyStaysWhenItsReplacementIsNotShown()
         print("CalendarRecordingReminderSchedulerTests passed")
     }
 
@@ -536,6 +546,259 @@ struct CalendarRecordingReminderSchedulerTests {
         assert(Set(notificationManager.removedIdentifiers) == [tenMinuteIdentifier, oneMinuteIdentifier])
     }
 
+    /// A Google account that couldn't be read keeps the reminders already
+    /// scheduled for its calendars (#929). Calendar IDs may hold ":".
+    @MainActor
+    private static func testFailedCalendarsKeepTheirPendingReminders() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let holiday = calendarEvent(calendarID: "en.south_korea#holiday@group.v.calendar.google.com", id: "h1", start: start, end: start + 1_800)
+        let kept = calendarEvent(calendarID: "team:cal", id: "k1", start: start, end: start + 1_800)
+        let prefixOnly = calendarEvent(calendarID: "team", id: "p1", start: start, end: start + 1_800)
+        let ids = [holiday, kept, prefixOnly].map { CalendarRecordingReminderScheduler.notificationIdentifier(for: $0, leadMinutes: 5) }
+        let notificationManager = FakeNotificationManager(pendingIdentifiers: ids)
+        let scheduler = CalendarRecordingReminderScheduler(notificationManager: notificationManager) { _, _, _ in
+            CalendarReminderEvents(events: [], keptCalendarIDs: ["team:cal"])
+        }
+
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [5])
+
+        assert(Set(notificationManager.removedIdentifiers) == [ids[0], ids[2]], "\(notificationManager.removedIdentifiers)")
+        assert(CalendarRecordingReminderScheduler.isReminder(ids[1], inAnyOf: ["team:cal"]))
+        assert(!CalendarRecordingReminderScheduler.isReminder(ids[2], inAnyOf: ["team:cal"]))
+        // The other way round can't be told apart ("team" + "cal:k1…" reads
+        // the same); it only keeps an extra reminder, never drops one.
+    }
+
+    /// The same meeting on two calendars: while the one whose copy was
+    /// scheduled can't be read, the other copy takes over instead of a
+    /// second reminder (#929 review).
+    @MainActor
+    private static func testKeptCopyOfAMeetingAnotherCalendarCoversIsDropped() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let work = calendarEvent(calendarID: "work:cal", id: "w1", title: "Sync", start: start, end: start + 1_800)
+        let personal = calendarEvent(calendarID: "personal:cal", id: "p1", title: "Sync", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []) }
+        let box = Box()
+        box.value = CalendarReminderEvents(events: [work], keptCalendarIDs: [])
+        let manager = FakeNotificationManager()
+        manager.tracksAddedAsPending = true
+        let presenter = FakeInAppPresenter()
+        let scheduler = CalendarRecordingReminderScheduler(notificationManager: manager, inAppPresenter: presenter) { _, _, _ in box.value }
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        box.value = CalendarReminderEvents(events: [personal], keptCalendarIDs: ["work:cal"])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        let workID = CalendarRecordingReminderScheduler.notificationIdentifier(for: work, leadMinutes: 10)
+        assert(manager.removedIdentifiers.contains(workID), "the covered copy's notification goes")
+        assert(scheduler.pendingInAppReminderFireDates().count == 1, "one in-app reminder for one meeting")
+        // A different meeting at the same time in the kept calendar stays.
+        let other = calendarEvent(calendarID: "work:cal", id: "w2", title: "Other", start: start, end: start + 1_800)
+        box.value = CalendarReminderEvents(events: [other, personal], keptCalendarIDs: [])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        box.value = CalendarReminderEvents(events: [personal], keptCalendarIDs: ["work:cal"])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        let otherID = CalendarRecordingReminderScheduler.notificationIdentifier(for: other, leadMinutes: 10)
+        assert(!manager.removedIdentifiers.contains(otherID), "another meeting keeps its reminder")
+        withExtendedLifetime(presenter) {}
+    }
+
+    /// A reminder scheduled before Quill relaunched gives way to the same
+    /// meeting on another calendar too (CodeRabbit #930).
+    @MainActor
+    private static func testKeptCopyFromBeforeARelaunchIsDropped() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let work = calendarEvent(calendarID: "work:cal", id: "w1", title: "Sync", start: start, end: start + 1_800)
+        let personal = calendarEvent(calendarID: "personal:cal", id: "p1", title: "Sync", start: start, end: start + 1_800)
+        let manager = FakeNotificationManager()
+        manager.tracksAddedAsPending = true
+        let before = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in
+            CalendarReminderEvents(events: [work], keptCalendarIDs: [])
+        }
+        _ = try! await before.rescheduleNow(leadMinutes: [10])
+        let after = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in
+            CalendarReminderEvents(events: [personal], keptCalendarIDs: ["work:cal"])
+        }
+        _ = try! await after.rescheduleNow(leadMinutes: [10])
+        let workID = CalendarRecordingReminderScheduler.notificationIdentifier(for: work, leadMinutes: 10)
+        assert(manager.removedIdentifiers.contains(workID), "the copy from before the relaunch goes")
+        withExtendedLifetime(before) {}
+    }
+
+    /// A reminder left pending because a new one couldn't be added keeps
+    /// what it was for, so it still gives way to the same meeting later
+    /// (CodeRabbit #930).
+    @MainActor
+    private static func testKeptCopyLeftByAFailedAddIsDropped() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let work = calendarEvent(calendarID: "work:cal", id: "w1", title: "Sync", start: start, end: start + 1_800)
+        let other = calendarEvent(calendarID: "work:cal", id: "w2", title: "Other", start: start + 7_200, end: start + 9_000)
+        let personal = calendarEvent(calendarID: "personal:cal", id: "p1", title: "Sync", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []) }
+        let box = Box()
+        let manager = FakeNotificationManager()
+        manager.tracksAddedAsPending = true
+        let scheduler = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in box.value }
+        box.value = CalendarReminderEvents(events: [work], keptCalendarIDs: [])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        manager.shouldFailAdd = true
+        box.value = CalendarReminderEvents(events: [other], keptCalendarIDs: [])
+        _ = try? await scheduler.rescheduleNow(leadMinutes: [10])
+        manager.shouldFailAdd = false
+        box.value = CalendarReminderEvents(events: [personal], keptCalendarIDs: ["work:cal"])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        let workID = CalendarRecordingReminderScheduler.notificationIdentifier(for: work, leadMinutes: 10)
+        assert(manager.removedIdentifiers.contains(workID), "the copy the failed add left behind goes")
+    }
+
+    /// A kept reminder gives way to the same meeting from another calendar
+    /// only once that one was shown or scheduled (CodeRabbit #930).
+    @MainActor
+    private static func testKeptCopyStaysWhenItsReplacementIsNotShown() async {
+        let start = Date().addingTimeInterval(1_800).timeIntervalSince1970
+        let work = calendarEvent(calendarID: "work:cal", id: "w1", title: "Sync", start: start, end: start + 1_800)
+        let personal = calendarEvent(calendarID: "personal:cal", id: "p1", title: "Sync", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []) }
+        let box = Box()
+        let manager = FakeNotificationManager()
+        manager.tracksAddedAsPending = true
+        let scheduler = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in box.value }
+        box.value = CalendarReminderEvents(events: [work], keptCalendarIDs: [])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        let workID = CalendarRecordingReminderScheduler.notificationIdentifier(for: work, leadMinutes: 10)
+        // The lead time is now past, so the personal copy is due at once.
+        manager.failsImmediate = true
+        box.value = CalendarReminderEvents(events: [personal], keptCalendarIDs: ["work:cal"])
+        _ = try? await scheduler.rescheduleNow(leadMinutes: [40])
+        assert(!manager.removedIdentifiers.contains(workID), "the work reminder stays while its replacement couldn't be shown")
+        manager.failsImmediate = false
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [40])
+        assert(manager.removedIdentifiers.contains(workID), "and goes once the replacement was shown")
+    }
+
+    /// A reminder an older build scheduled has no end saved; it still gives
+    /// way to the same meeting by title and start (CodeRabbit #930).
+    @MainActor
+    private static func testKeptCopyFromAnOlderBuildIsDropped() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let work = calendarEvent(calendarID: "work:cal", id: "w1", title: "Sync", start: start, end: start + 1_800)
+        let personal = calendarEvent(calendarID: "personal:cal", id: "p1", title: " sync ", start: start, end: start + 1_800)
+        let other = calendarEvent(calendarID: "personal:cal", id: "p2", title: "Other", start: start, end: start + 1_800)
+        let manager = FakeNotificationManager()
+        manager.tracksAddedAsPending = true
+        manager.dropsEventEnd = true
+        let before = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in
+            CalendarReminderEvents(events: [work], keptCalendarIDs: [])
+        }
+        _ = try! await before.rescheduleNow(leadMinutes: [10])
+        let workID = CalendarRecordingReminderScheduler.notificationIdentifier(for: work, leadMinutes: 10)
+        let unrelated = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in
+            CalendarReminderEvents(events: [other], keptCalendarIDs: ["work:cal"])
+        }
+        _ = try! await unrelated.rescheduleNow(leadMinutes: [10])
+        assert(!manager.removedIdentifiers.contains(workID), "another meeting at that time leaves it")
+        let after = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in
+            CalendarReminderEvents(events: [personal], keptCalendarIDs: ["work:cal"])
+        }
+        _ = try! await after.rescheduleNow(leadMinutes: [10])
+        assert(manager.removedIdentifiers.contains(workID), "the older build's copy goes")
+        withExtendedLifetime(before) {}
+        withExtendedLifetime(unrelated) {}
+    }
+
+    /// A reminder already shown isn't shown again after its calendar was
+    /// kept for a refresh and then read again (#929 review).
+    @MainActor
+    private static func testShownReminderStaysShownWhileItsCalendarIsKept() async {
+        // Started a minute ago: inside the grace period, so it shows now.
+        let start = Date().addingTimeInterval(-60).timeIntervalSince1970
+        let event = calendarEvent(calendarID: "team:cal", id: "s1", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []) }
+        let box = Box()
+        box.value = CalendarReminderEvents(events: [event], keptCalendarIDs: [])
+        let presenter = FakeInAppPresenter()
+        let scheduler = CalendarRecordingReminderScheduler(notificationManager: FakeNotificationManager(), inAppPresenter: presenter) { _, _, _ in box.value }
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        let shown = presenter.presentedIdentifiers.count
+        assert(shown >= 1)
+        box.value = CalendarReminderEvents(events: [], keptCalendarIDs: ["team:cal"])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        box.value = CalendarReminderEvents(events: [event], keptCalendarIDs: [])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        assert(presenter.presentedIdentifiers.count == shown, "shown once, got \(presenter.presentedIdentifiers)")
+    }
+
+    /// A kept reminder whose timer came due while a refresh was running
+    /// still shows once the refresh keeps it (#929 review).
+    @MainActor
+    private static func testKeptReminderMissedDuringARefreshStillShows() async {
+        let start = Date().addingTimeInterval(600 + 1).timeIntervalSince1970
+        let event = calendarEvent(calendarID: "team:cal", id: "m1", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []); var delay: UInt64 = 0 }
+        let box = Box()
+        box.value = CalendarReminderEvents(events: [event], keptCalendarIDs: [])
+        let presenter = FakeInAppPresenter()
+        let scheduler = CalendarRecordingReminderScheduler(notificationManager: FakeNotificationManager(), inAppPresenter: presenter) { _, _, _ in
+            if box.delay > 0 { try await Task.sleep(nanoseconds: box.delay) }
+            return box.value
+        }
+        scheduler.start(leadMinutes: [10], refreshIntervalMinutes: 60)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        // The next refresh reads slowly; the timer comes due meanwhile.
+        box.value = CalendarReminderEvents(events: [], keptCalendarIDs: ["team:cal"])
+        box.delay = 1_500_000_000
+        scheduler.start(leadMinutes: [10], refreshIntervalMinutes: 60)
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        assert(presenter.presentedIdentifiers.contains { $0.contains(":team:cal:m1:") }, "the missed reminder shows")
+        scheduler.stop()
+    }
+
+    /// A kept reminder still shows in the app after another source asks
+    /// for a new schedule, which starts a new generation (#929 review).
+    @MainActor
+    private static func testKeptReminderFiresAfterANewSchedule() async {
+        // Fires 1.5 s from now with a 10-minute lead.
+        let start = Date().addingTimeInterval(600 + 1.5).timeIntervalSince1970
+        let event = calendarEvent(calendarID: "team:cal", id: "k2", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []) }
+        let box = Box()
+        box.value = CalendarReminderEvents(events: [event], keptCalendarIDs: [])
+        let presenter = FakeInAppPresenter()
+        let scheduler = CalendarRecordingReminderScheduler(
+            notificationManager: FakeNotificationManager(),
+            inAppPresenter: presenter
+        ) { _, _, _ in box.value }
+
+        scheduler.start(leadMinutes: [10], refreshIntervalMinutes: 60)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        assert(scheduler.pendingInAppReminderFireDates().count == 1)
+        // The account fails; another source changes and asks again.
+        box.value = CalendarReminderEvents(events: [], keptCalendarIDs: ["team:cal"])
+        scheduler.start(leadMinutes: [10], refreshIntervalMinutes: 60)
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        assert(presenter.presentedIdentifiers.contains { $0.contains(":team:cal:k2:") }, "the kept reminder shows in the app")
+        scheduler.stop()
+    }
+
+    @MainActor
+    private static func testKeptReminderStillGetsInAppTimer() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let event = calendarEvent(calendarID: "team:cal", id: "k1", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []) }
+        let box = Box()
+        box.value = CalendarReminderEvents(events: [event], keptCalendarIDs: [])
+        let presenter = FakeInAppPresenter()
+        let scheduler = CalendarRecordingReminderScheduler(
+            notificationManager: FakeNotificationManager(),
+            inAppPresenter: presenter
+        ) { _, _, _ in box.value }
+
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        assert(scheduler.pendingInAppReminderFireDates().count == 1)
+        box.value = CalendarReminderEvents(events: [], keptCalendarIDs: ["team:cal"])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        assert(scheduler.pendingInAppReminderFireDates().count == 1, "the kept reminder still shows in the app")
+        withExtendedLifetime(presenter) {}
+    }
+
     private static func calendarEvent(
         calendarID: String = "calendar",
         id: String,
@@ -649,6 +912,8 @@ struct CalendarRecordingReminderSchedulerTests {
         var addedRequests: [UNNotificationRequest] = []
         var removedIdentifiers: [String] = []
         private let pendingIdentifiers: [String]
+        /// Scheduled requests stay pending until removed, like the system's.
+        var tracksAddedAsPending = false
 
         init(pendingIdentifiers: [String] = []) {
             self.pendingIdentifiers = pendingIdentifiers
@@ -671,14 +936,37 @@ struct CalendarRecordingReminderSchedulerTests {
         }
 
         func pendingNotificationRequestIdentifiers() async -> [String] {
-            pendingIdentifiers
+            guard tracksAddedAsPending else { return pendingIdentifiers }
+            let removed = Set(removedIdentifiers)
+            return (pendingIdentifiers + addedRequests.filter { $0.trigger != nil }.map(\.identifier))
+                .filter { !removed.contains($0) }
+        }
+
+        /// Payloads as an older build saved them, without the end.
+        var dropsEventEnd = false
+
+        func pendingNotificationRequestUserInfo() async -> [String: [AnyHashable: Any]] {
+            let removed = Set(removedIdentifiers)
+            var payloads: [String: [AnyHashable: Any]] = [:]
+            for request in addedRequests where request.trigger != nil && !removed.contains(request.identifier) {
+                var userInfo = request.content.userInfo
+                if dropsEventEnd {
+                    userInfo["eventEnd"] = nil
+                    userInfo["eventIsAllDay"] = nil
+                }
+                payloads[request.identifier] = userInfo
+            }
+            return payloads
         }
 
         func deliveredNotificationRequestIdentifiers() async -> [String] {
             []
         }
 
+        var failsImmediate = false
+
         func sendImmediateNotification(_ request: UNNotificationRequest) async -> Bool {
+            if failsImmediate { return false }
             addedIdentifiers.append(request.identifier)
             addedRequests.append(request)
             return true

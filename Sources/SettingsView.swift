@@ -587,10 +587,6 @@ struct CalendarSettingsView: View {
         !appState.hasSelectedCalendarSource
     }
 
-    private var connectionControls: GoogleCalendarConnectionControls {
-        appState.googleCalendarConnectionControls
-    }
-
     private var calendarRecordingRemindersEnabledBinding: Binding<Bool> {
         Binding(
             get: { appState.calendarRecordingRemindersEnabled },
@@ -629,40 +625,36 @@ struct CalendarSettingsView: View {
             refreshNotificationAuthorizationStatus()
         }
         .sheet(item: $appState.calendarSelectionSheetProvider) { provider in
-            CalendarSelectionSheet(provider: provider)
-                .environmentObject(appState)
+            CalendarSelectionSheet(
+                provider: provider,
+                googleAccountKey: provider == .google ? appState.calendarSelectionSheetGoogleAccountKey : nil
+            )
+            .environmentObject(appState)
         }
     }
 
     @ViewBuilder
-    private var googleCalendarConnectionStatusLabel: some View {
-        if appState.googleCalendarConnection.isConnected {
-            switch appState.googleCalendarConnection.health.status {
-            case .unknown:
-                Label("Connected", systemImage: "checkmark.circle")
-                    .foregroundStyle(.secondary)
-            case .healthy:
-                Label("Connected", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(QuillColor.statusDone)
-            case .needsReconnect:
-                Label("Reconnect required", systemImage: "calendar.badge.exclamationmark")
-                    .foregroundStyle(QuillColor.issueError)
-            case .temporaryFailure:
-                Label("Calendar refresh issue", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(QuillColor.issueWarning)
-            case .offline:
-                Label("Offline", systemImage: "wifi.slash")
-                    .foregroundStyle(.secondary)
-            }
-        } else {
-            Label("Not connected", systemImage: "xmark.circle")
+    private func googleCalendarStatusLabel(_ health: GoogleCalendarHealth) -> some View {
+        switch health.status {
+        case .unknown:
+            Label("Connected", systemImage: "checkmark.circle")
+                .foregroundStyle(.secondary)
+        case .healthy:
+            Label("Connected", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(QuillColor.statusDone)
+        case .needsReconnect:
+            Label("Reconnect required", systemImage: "calendar.badge.exclamationmark")
+                .foregroundStyle(QuillColor.issueError)
+        case .temporaryFailure:
+            Label("Calendar refresh issue", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(QuillColor.issueWarning)
+        case .offline:
+            Label("Offline", systemImage: "wifi.slash")
                 .foregroundStyle(.secondary)
         }
     }
 
-    private var googleCalendarHealthMessage: String? {
-        guard appState.googleCalendarConnection.isConnected else { return nil }
-        let health = appState.googleCalendarConnection.health
+    private func googleCalendarHealthMessage(_ health: GoogleCalendarHealth) -> String? {
         switch health.status {
         case .unknown, .healthy, .offline:
             return nil
@@ -673,28 +665,30 @@ struct CalendarSettingsView: View {
         }
     }
 
-    private var googleCalendarReminderHealthMessage: String? {
-        guard appState.googleCalendarConnection.isConnected else { return nil }
-        let health = appState.googleCalendarConnection.health
-        guard health.affectedFeature == .recordingReminders else { return nil }
-        switch health.status {
-        case .needsReconnect:
-            return localizedCatalogString("Reconnect Google Calendar to keep meeting recording reminders working.")
-        case .temporaryFailure:
-            return localizedCatalogString("Calendar reminders may be incomplete until the next successful refresh.")
-        case .unknown, .healthy, .offline:
-            return nil
+    /// The reminder card's line about Google, for the first account whose
+    /// reminders need attention; the account rows say which one (#929).
+    private var googleCalendarReminderHealth: (message: String, health: GoogleCalendarHealth)? {
+        for account in appState.googleCalendarAccounts where account.health.affectedFeature == .recordingReminders {
+            switch account.health.status {
+            case .needsReconnect:
+                return (localizedCatalogString("Reconnect Google Calendar to keep meeting recording reminders working."), account.health)
+            case .temporaryFailure:
+                return (localizedCatalogString("Calendar reminders may be incomplete until the next successful refresh."), account.health)
+            case .unknown, .healthy, .offline:
+                continue
+            }
         }
+        return nil
     }
 
-    private var googleCalendarHealthMessageIcon: String {
-        appState.googleCalendarConnection.health.status == .needsReconnect
+    private func googleCalendarHealthMessageIcon(_ health: GoogleCalendarHealth) -> String {
+        health.status == .needsReconnect
             ? "calendar.badge.exclamationmark"
             : "exclamationmark.triangle.fill"
     }
 
-    private var googleCalendarHealthMessageColor: Color {
-        appState.googleCalendarConnection.health.status == .needsReconnect ? QuillColor.issueError : QuillColor.issueWarning
+    private func googleCalendarHealthMessageColor(_ health: GoogleCalendarHealth) -> Color {
+        health.status == .needsReconnect ? QuillColor.issueError : QuillColor.issueWarning
     }
 
     @ViewBuilder
@@ -715,7 +709,38 @@ struct CalendarSettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            googleCalendarRow
+            switch GoogleCalendarSectionLayout.make(
+                accountCount: appState.googleCalendarAccounts.count,
+                isSigningIn: isAddingGoogleAccount
+            ) {
+            case .notConnected:
+                googleNotConnectedRow
+            case .accounts(let showsPending, let showsAddRow):
+                ForEach(appState.googleCalendarAccounts, id: \.id) { account in
+                    googleAccountRow(account)
+                    Divider()
+                }
+                if showsPending {
+                    googlePendingRow
+                }
+                if showsAddRow {
+                    googleAddAccountRow
+                }
+            }
+
+            if !appState.googleCalendarOAuthConfiguration.isConfigured {
+                Text("Google Calendar sign-in is not configured for this build.")
+                    .font(.caption)
+                    .foregroundStyle(QuillColor.issueWarning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let message = appState.googleSignInMessage, message.accountKey == nil {
+                Text(verbatim: message.text)
+                    .font(.caption)
+                    .foregroundStyle(QuillColor.issueError)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Divider()
 
@@ -741,31 +766,22 @@ struct CalendarSettingsView: View {
         }
     }
 
-    private var googleSelectedNames: [String] {
-        let selected = appState.googleCalendarConnection.selectedCalendarIDs
-        return appState.availableGoogleCalendars
-            .filter { selected.contains($0.id) }
-            .map(\.displayName)
-    }
-
-    private var googleStatusDetail: String? {
-        let connection = appState.googleCalendarConnection
-        return CalendarSelectionSummary.status(
-            account: GoogleCalendarAccount.label(
-                accountEmail: connection.accountEmail,
-                calendars: appState.availableGoogleCalendars
-            ),
-            hasSelection: !connection.selectedCalendarIDs.isEmpty,
-            checkedAt: connection.health.checkedAt
-        )
+    /// A sign-in that adds an account, as opposed to one reconnecting an
+    /// account already listed.
+    private var isAddingGoogleAccount: Bool {
+        appState.pendingGoogleSignIn != nil && appState.pendingGoogleSignIn?.replacingAccountKey == nil
     }
 
     /// Source name with the selected calendars beside it in small text.
     private func sourceTitle(_ title: Text, names: [String]) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // A long Google address shortens in the middle, after the
+            // calendar names, so the row's buttons stay in view.
             title
                 .font(.body.weight(.semibold))
-                .fixedSize()
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
             if let names = CalendarSelectionSummary.names(names) {
                 Text(verbatim: names)
                     .font(.caption)
@@ -791,49 +807,95 @@ struct CalendarSettingsView: View {
         .font(.caption)
     }
 
-    private var googleCalendarRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// No Google account yet: today's single row.
+    private var googleNotConnectedRow: some View {
+        HStack(alignment: .center, spacing: 10) {
+            GoogleLogoMark()
+                .frame(width: 20, height: 20)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                // Product name; kept in English in every language.
+                sourceTitle(Text(verbatim: "Google Calendar"), names: [])
+                statusLine(
+                    Label("Not connected", systemImage: "xmark.circle")
+                        .foregroundStyle(.secondary),
+                    detail: nil
+                )
+            }
+            Spacer(minLength: 8)
+            Button("Connect") {
+                appState.connectGoogleCalendar()
+            }
+            .disabled(appState.pendingGoogleSignIn != nil)
+        }
+    }
+
+    /// One connected Google account (#929): its address as the title, the
+    /// same buttons the single Google row had, and its problems under it.
+    private func googleAccountRow(_ account: GoogleCalendarAccountState) -> some View {
+        let calendars = appState.availableGoogleCalendars(accountKey: account.id)
+        let presentation = GoogleCalendarAccountRowPresentation(account: account, calendars: calendars)
+        let isBusy = appState.busyGoogleAccountKeys.contains(account.id)
+        let isReconnecting = appState.pendingGoogleSignIn?.replacingAccountKey == account.id
+        let controls = GoogleCalendarConnectionControls(
+            isConnected: true,
+            isBusy: isBusy,
+            hasPendingOAuthConnection: isReconnecting
+        )
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 10) {
                 GoogleLogoMark()
                     .frame(width: 20, height: 20)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    // Product name; kept in English in every language.
-                    sourceTitle(
-                        Text(verbatim: "Google Calendar"),
-                        names: appState.googleCalendarConnection.isConnected ? googleSelectedNames : []
-                    )
+                    sourceTitle(Text(verbatim: presentation.title), names: presentation.selectionNames)
                     statusLine(
-                        googleCalendarConnectionStatusLabel,
-                        detail: appState.googleCalendarConnection.isConnected ? googleStatusDetail : nil
+                        googleCalendarStatusLabel(account.health),
+                        detail: CalendarSelectionSummary.status(
+                            account: nil,
+                            hasSelection: !account.selectedCalendarIDs.isEmpty,
+                            checkedAt: account.health.checkedAt
+                        )
                     )
                 }
                 Spacer(minLength: 8)
-                refreshActivityIndicator(isVisible: appState.isGoogleCalendarBusy)
-                if appState.googleCalendarConnection.isConnected && !appState.hasPendingGoogleCalendarOAuthConnection {
+                refreshActivityIndicator(isVisible: isBusy)
+                if isReconnecting {
+                    Button("Cancel") {
+                        appState.cancelGoogleCalendarConnection()
+                    }
+                } else {
                     Button {
-                        appState.refreshGoogleCalendars()
+                        appState.refreshGoogleCalendars(accountKey: account.id)
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
                     .buttonStyle(.borderless)
-                    .disabled(!connectionControls.allowsRefresh)
+                    .disabled(!controls.allowsRefresh)
                     .help(localizedCatalogString("Sync Now"))
                     .accessibilityLabel(localizedCatalogString("Sync Now"))
-                    Button("Choose Calendars…") {
-                        appState.calendarSelectionSheetProvider = .google
+                    if presentation.choosesCalendarsProminently {
+                        Button("Choose Calendars…") {
+                            showGoogleCalendarSelection(account.id)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!controls.allowsRefresh)
+                    } else {
+                        Button("Choose Calendars…") {
+                            showGoogleCalendarSelection(account.id)
+                        }
+                        .disabled(!controls.allowsRefresh)
                     }
-                    .disabled(!connectionControls.allowsRefresh)
                     Menu {
                         Button("Reconnect") {
-                            appState.connectGoogleCalendar()
+                            appState.connectGoogleCalendar(replacing: account.id)
                         }
-                        .disabled(!connectionControls.allowsPrimaryAction)
+                        .disabled(appState.pendingGoogleSignIn != nil)
                         Divider()
                         Button("Disconnect") {
-                            appState.disconnectGoogleCalendar()
+                            appState.disconnectGoogleCalendar(accountKey: account.id)
                         }
-                        .disabled(!connectionControls.allowsDisconnect)
+                        .disabled(!controls.allowsDisconnect)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -841,38 +903,84 @@ struct CalendarSettingsView: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .accessibilityLabel(localizedCatalogString("More"))
-                } else {
-                    Button(localizedCatalogString(connectionControls.primaryActionTitle)) {
-                        if appState.hasPendingGoogleCalendarOAuthConnection {
-                            appState.cancelGoogleCalendarConnection()
-                        } else {
-                            appState.connectGoogleCalendar()
-                        }
-                    }
-                    .disabled(!connectionControls.allowsPrimaryAction)
                 }
             }
 
-            if !appState.googleCalendarOAuthConfiguration.isConfigured {
-                Text("Google Calendar sign-in is not configured for this build.")
+            if let healthMessage = googleCalendarHealthMessage(account.health) {
+                Label(healthMessage, systemImage: googleCalendarHealthMessageIcon(account.health))
                     .font(.caption)
-                    .foregroundStyle(QuillColor.issueWarning)
+                    .foregroundStyle(googleCalendarHealthMessageColor(account.health))
                     .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let healthMessage = googleCalendarHealthMessage {
-                Label(healthMessage, systemImage: googleCalendarHealthMessageIcon)
-                    .font(.caption)
-                    .foregroundStyle(googleCalendarHealthMessageColor)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if let error = appState.googleCalendarConnection.lastErrorMessage,
-                      !error.isEmpty {
+            } else if let error = account.lastErrorMessage, !error.isEmpty {
                 Text(verbatim: error)
                     .font(.caption)
                     .foregroundStyle(QuillColor.issueError)
                     .fixedSize(horizontal: false, vertical: true)
             }
+
+            if let message = appState.googleSignInMessage, message.accountKey == account.id {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(verbatim: message.text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        appState.dismissGoogleSignInMessage()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help(localizedCatalogString("Close"))
+                    .accessibilityLabel(localizedCatalogString("Close"))
+                }
+            }
         }
+    }
+
+    private func showGoogleCalendarSelection(_ accountKey: String) {
+        appState.calendarSelectionSheetGoogleAccountKey = accountKey
+        appState.calendarSelectionSheetProvider = .google
+    }
+
+    /// The account being added while Google's sign-in is open in the
+    /// browser.
+    private var googlePendingRow: some View {
+        HStack(alignment: .center, spacing: 10) {
+            GoogleLogoMark()
+                .frame(width: 20, height: 20)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("New account")
+                    .font(.body.weight(.semibold))
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.7)
+                        .frame(width: 12, height: 12)
+                    Text("Finish signing in to Google in your browser")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+            }
+            Spacer(minLength: 8)
+            Button("Cancel") {
+                appState.cancelGoogleCalendarConnection()
+            }
+        }
+    }
+
+    private var googleAddAccountRow: some View {
+        Button {
+            appState.connectGoogleCalendar()
+        } label: {
+            Label("Add Google Account…", systemImage: "plus.circle.fill")
+        }
+        .buttonStyle(.borderless)
+        // Lined up with the account rows' text, past the logo.
+        .padding(.leading, 34)
+        .disabled(appState.pendingGoogleSignIn != nil || !appState.googleCalendarOAuthConfiguration.isConfigured)
     }
 
     private var appleSelectedNames: [String] {
@@ -1007,7 +1115,7 @@ struct CalendarSettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if !appState.googleCalendarConnection.isConnected && appState.appleCalendarRowState == .notConnected {
+            if appState.googleCalendarAccounts.isEmpty && appState.appleCalendarRowState == .notConnected {
                 Label("Connect a calendar first.", systemImage: "calendar.badge.exclamationmark")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1017,10 +1125,10 @@ struct CalendarSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if let reminderHealthMessage = googleCalendarReminderHealthMessage {
-                Label(reminderHealthMessage, systemImage: "calendar.badge.exclamationmark")
+            if let reminderHealth = googleCalendarReminderHealth {
+                Label(reminderHealth.message, systemImage: "calendar.badge.exclamationmark")
                     .font(.caption)
-                    .foregroundStyle(googleCalendarHealthMessageColor)
+                    .foregroundStyle(googleCalendarHealthMessageColor(reminderHealth.health))
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -1111,12 +1219,34 @@ private struct CalendarSelectionSheet: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
     let provider: CalendarProvider
+    /// The Google account whose calendars are listed (#929).
+    let googleAccountKey: String?
+
+    private var googleCalendars: [GoogleCalendarInfo] {
+        googleAccountKey.map { appState.availableGoogleCalendars(accountKey: $0) } ?? []
+    }
+
+    private var googleSelectedIDs: Set<String> {
+        googleAccountKey.flatMap { appState.googleAccount($0)?.selectedCalendarIDs } ?? []
+    }
+
+    private var googleAccountTitle: String? {
+        guard let googleAccountKey, let account = appState.googleAccount(googleAccountKey) else { return nil }
+        return GoogleCalendarAccountRowPresentation(account: account, calendars: googleCalendars).title
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(provider == .google ? "Choose Google Calendars" : "Choose Apple Calendars")
-                    .font(.headline)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(provider == .google ? "Choose Google Calendars" : "Choose Apple Calendars")
+                        .font(.headline)
+                    if provider == .google, let googleAccountTitle {
+                        Text(verbatim: googleAccountTitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Spacer()
                 Button(allListedSelected ? "Deselect All" : "Select All") {
                     toggleAll()
@@ -1156,14 +1286,14 @@ private struct CalendarSelectionSheet: View {
 
     private var listedIDs: [String] {
         switch provider {
-        case .google: appState.availableGoogleCalendars.map(\.id)
+        case .google: googleCalendars.map(\.id)
         case .apple: appState.availableAppleCalendars.map(\.id)
         }
     }
 
     private var selectedIDs: Set<String> {
         switch provider {
-        case .google: appState.googleCalendarConnection.selectedCalendarIDs
+        case .google: googleSelectedIDs
         case .apple: appState.appleCalendarSelectedIDs
         }
     }
@@ -1175,19 +1305,20 @@ private struct CalendarSelectionSheet: View {
     private func toggleAll() {
         let next = CalendarBulkSelection.toggled(selectedIDs, listed: listedIDs)
         switch provider {
-        case .google: appState.setGoogleCalendarSelection(next)
+        case .google:
+            if let googleAccountKey { appState.setGoogleCalendarSelection(next, accountKey: googleAccountKey) }
         case .apple: appState.setAppleCalendarSelection(next)
         }
     }
 
     @ViewBuilder
     private var googleList: some View {
-        if appState.availableGoogleCalendars.isEmpty {
+        if googleCalendars.isEmpty {
             Text("No calendars loaded. Click Sync Now after connecting.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else {
-            ForEach(appState.availableGoogleCalendars.groupedForQuillDisplay(), id: \.title) { group in
+            ForEach(googleCalendars.groupedForQuillDisplay(), id: \.title) { group in
                 calendarGroupSection(group)
             }
         }
@@ -1289,8 +1420,11 @@ private struct CalendarSelectionSheet: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Toggle(
                             isOn: Binding(
-                                get: { appState.googleCalendarConnection.selectedCalendarIDs.contains(calendar.id) },
-                                set: { appState.setGoogleCalendarSelected(calendar.id, isSelected: $0) }
+                                get: { googleSelectedIDs.contains(calendar.id) },
+                                set: { isSelected in
+                                    guard let googleAccountKey else { return }
+                                    appState.setGoogleCalendarSelected(calendar.id, isSelected: isSelected, accountKey: googleAccountKey)
+                                }
                             )
                         ) {
                             Text(verbatim: calendar.displayName)

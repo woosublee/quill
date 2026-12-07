@@ -13,13 +13,15 @@ struct CalendarSourcesTests {
         testRowState()
         testVisibleSelectionSkipsMissingCalendarsWithoutDroppingThem()
         testParticipantEmailIsDecoded()
-        try testReminderRefreshKeepsExistingRemindersWhenGoogleFails()
+        try testCombineKeepsOtherAccountsWhenOneFails()
+        try testCombineThrowsOnlyWhenEverySourceFails()
+        try testDuplicateMeetingKeepsEarlierAccount()
+        try testSharedCalendarReadByAnotherAccountIsNotKept()
         try testAppStateCalendarWiringContract()
         testGroupsBySourceInFirstSeenOrder()
         testSharedGroupingKeepsAccountsApartAndSortsLikeFinder()
         testCalendarColorHexReadsAndWritesSRGB()
         testSelectionSummaryText()
-        try testCombineKeepsAppleWhenGoogleFails()
         testReminderAvailability()
         testSVGPathParsesRelativeAndShorthandCommands()
         testGoogleLogoPathsStayInsideTheirViewBox()
@@ -30,6 +32,10 @@ struct CalendarSourcesTests {
         testLastCheckedMovesOnlyOnNewMinute()
         try testReviewFixesWiring()
         testDeclinedRequestCountsAsDeniedWhileStatusLags()
+        try testMultipleGoogleAccountsWiring()
+        testAccountRowPresentation()
+        testSectionLayout()
+        try testSettingsAccountRowsWiring()
         print("CalendarSourcesTests passed")
     }
 
@@ -104,31 +110,21 @@ struct CalendarSourcesTests {
         precondition(query.attendee().email == "a@example.com")
     }
 
-    /// Reminder scheduling must keep the last good reminders when Google
-    /// fails, instead of rescheduling from Apple events alone.
-    static func testReminderRefreshKeepsExistingRemindersWhenGoogleFails() throws {
-        let apple = [event("a6", "Sync", 1_000, 2_000, provider: .apple)]
-        do {
-            _ = try CalendarEventCollection.combine(google: .failure(FetchFailure()), apple: apple, toleratesGoogleFailure: false)
-            preconditionFailure("reminder refresh must fail when Google fails")
-        } catch is FetchFailure {}
-        let titles = try CalendarEventCollection.combine(google: .failure(FetchFailure()), apple: apple, toleratesGoogleFailure: true)
-        precondition(titles.map(\.id) == ["a6"])
-    }
-
     /// Wiring that only shows up in AppState and Settings source.
     static func testAppStateCalendarWiringContract() throws {
         let appState = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
-        let clear = block(appState, from: "private func clearGoogleCalendarConnectionState()", to: "\n    }\n")
+        let clear = block(appState, from: "func disconnectGoogleCalendar(accountKey: String)", to: "\n    }\n")
         precondition(clear.contains("scheduleCalendarRecordingReminderRefresh()"), "Google disconnect keeps Apple reminders running")
         precondition(!clear.contains("stopCalendarRecordingReminderSchedulerIfNeeded()"), "Google disconnect must not stop all reminders")
-        precondition(clear.contains("googleReminderEventsCache = nil"), "Google disconnect forgets saved Google events")
+        precondition(clear.contains("googleCalendarTokenKeychain.delete(GoogleCalendarTokenStore.keychainAccount(forAccountKey: accountKey))"), "only that account's token goes")
+        precondition(clear.contains("forgetGoogleAccountData(accountKey)"), "Google disconnect forgets that account's saved events")
+        let forget = block(appState, from: "private func forgetGoogleAccountData(_ accountKey: String)", to: "\n    }\n")
+        precondition(forget.contains("googleReminderEventsCaches[accountKey] = nil"))
         let reload = block(appState, from: "func reloadAppleCalendars()", to: "\n    }\n")
         precondition(!reload.contains("pruned"), "reload must not drop selected calendars")
         precondition(reload.contains("scheduleCalendarRecordingReminderRefresh(reusingGoogleEvents: true)"), "reload reschedules reminders without asking Google again")
         precondition(appState.contains("appleCalendarService.resetStore()"), "store is recreated after access changes")
         precondition(appState.contains("appleCalendarChangeDebounce"), "store-changed bursts are debounced")
-        precondition(appState.contains("toleratesGoogleFailure: false"), "reminders keep existing reminders on Google failure")
         let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
         let row = block(settings, from: "private var appleCalendarRow: some View", to: "\n    }\n\n")
         let needsAccess = block(row, from: "case .needsAccess:\n                    Button(", to: "case .connected(")
@@ -141,6 +137,90 @@ struct CalendarSourcesTests {
         precondition(askAgain.contains("requestAccess()"), "then shows the system prompt again")
         precondition(appState.contains("appleCalendarLastRequestDeclined = !granted"), "a declined request is remembered")
         precondition(appState.contains("AppleCalendarAuthorization.effective(\n            reported:"), "row state uses the request result")
+    }
+
+    /// Every Google account goes through the same code (#929).
+    static func testMultipleGoogleAccountsWiring() throws {
+        let appState = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
+        precondition(appState.contains("GoogleCalendarAccountMigration.run("), "the old connection moves into the list")
+        precondition(!appState.contains("googleCalendarConnection."), "no single connection left")
+        let connect = block(appState, from: "func connectGoogleCalendar(replacing accountKey: String? = nil)", to: "\n    }\n\n")
+        let list = try XCTUnwrapRange(connect, "fetchCalendars(")
+        let adopt = try XCTUnwrapRange(connect, "adoptGoogleSignIn(")
+        precondition(list < adopt, "the account is known before anything is saved")
+        let adopted = block(appState, from: "func adoptGoogleSignIn(", to: "\n    }\n\n")
+        precondition(adopted.contains("GoogleCalendarAccountList.applySignIn("))
+        precondition(adopted.contains("GoogleCalendarTokenKeychain.commit("))
+        precondition(adopted.contains("pendingGoogleSignIn = pending.movingAccount(from: movedFrom, to: newKey)"), "a pending Reconnect follows the re-key")
+        // Cancel wins over a sign-in finishing at the same moment.
+        precondition(connect.contains("guard let pending = self.pendingGoogleSignIn else { throw CancellationError() }"))
+        precondition(connect.contains("replacing: pending.replacingAccountKey,"), "a Reconnect goes to its row as it is now")
+        precondition(connect.contains("GoogleSignInCancellation.isCancellation(error, taskIsCancelled: Task.isCancelled)"))
+        let cancel = block(appState, from: "func cancelGoogleCalendarConnection()", to: "\n    }\n")
+        precondition(cancel.contains("pendingGoogleSignIn = nil"), "cancel drops the pending row")
+        precondition(appState.contains("return CalendarReminderEvents(events: combined.events, keptCalendarIDs: combined.failedGoogleCalendarIDs)"), "a failed account keeps its reminders")
+        precondition(appState.contains("GoogleCalendarMatchCompleteness.isComplete(google)"), "matching waits only for accounts that can come back")
+        precondition(appState.components(separatedBy: "self.googleReadIsCurrent(read.google)").count == 3, "both match lookups drop reads from accounts changed since")
+        // An old sign-in a failed delete left in the Keychain goes at launch
+        // and on the next Disconnect (CodeRabbit #930).
+        precondition(appState.components(separatedBy: "GoogleCalendarTokenKeychain.removeOrphanedLegacyItem(").count == 3, "launch and Disconnect remove an orphaned legacy item")
+        // A long address shortens in the middle instead of pushing the row's
+        // buttons out of a narrow Settings window (CodeRabbit #930).
+        let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
+        let title = block(settings, from: "private func sourceTitle(", to: "\n    }\n")
+        precondition(title.contains(".truncationMode(.middle)") && !title.contains(".fixedSize()"), "the title can shorten")
+    }
+
+    static func XCTUnwrapRange(_ source: String, _ needle: String) throws -> String.Index {
+        guard let range = source.range(of: needle) else { preconditionFailure("missing \(needle)") }
+        return range.lowerBound
+    }
+
+    static func calendar(_ id: String, _ name: String, primary: Bool = false) -> GoogleCalendarInfo {
+        GoogleCalendarInfo(id: id, summary: name, summaryOverride: nil, primary: primary, accessRole: "owner")
+    }
+
+    static func testAccountRowPresentation() {
+        let me = GoogleCalendarAccountRecord(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: ["c1"])
+        let calendars = [calendar("me@example.com", "Me", primary: true), calendar("c1", "Personal")]
+        let row = GoogleCalendarAccountRowPresentation(account: GoogleCalendarAccountState(record: me), calendars: calendars)
+        precondition(row.title == "me@example.com")
+        precondition(row.selectionNames == ["Personal"])
+        precondition(!row.choosesCalendarsProminently)
+
+        var empty = me
+        empty.selectedCalendarIDs = []
+        precondition(GoogleCalendarAccountRowPresentation(account: GoogleCalendarAccountState(record: empty), calendars: calendars).choosesCalendarsProminently)
+
+        let legacy = GoogleCalendarAccountRecord(id: "legacy", email: nil, selectedCalendarIDs: ["c1"])
+        precondition(GoogleCalendarAccountRowPresentation(account: GoogleCalendarAccountState(record: legacy), calendars: calendars).title == "me@example.com")
+        precondition(GoogleCalendarAccountRowPresentation(account: GoogleCalendarAccountState(record: legacy), calendars: []).title == "Google Calendar")
+    }
+
+    static func testSectionLayout() {
+        precondition(GoogleCalendarSectionLayout.make(accountCount: 0, isSigningIn: false) == .notConnected)
+        precondition(GoogleCalendarSectionLayout.make(accountCount: 0, isSigningIn: true) == .accounts(showsPending: true, showsAddRow: false))
+        precondition(GoogleCalendarSectionLayout.make(accountCount: 2, isSigningIn: false) == .accounts(showsPending: false, showsAddRow: true))
+        precondition(GoogleCalendarSectionLayout.make(accountCount: 1, isSigningIn: true) == .accounts(showsPending: true, showsAddRow: false))
+    }
+
+    static func testSettingsAccountRowsWiring() throws {
+        let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
+        let section = block(settings, from: "private var calendarConnectionsSection: some View", to: "\n    }\n\n")
+        let rows = try XCTUnwrapRange(section, "ForEach(appState.googleCalendarAccounts")
+        let add = try XCTUnwrapRange(section, "googleAddAccountRow")
+        let apple = try XCTUnwrapRange(section, "appleCalendarRow")
+        precondition(rows < add && add < apple, "Google accounts, then Add Google Account…, then Apple")
+        let row = block(settings, from: "private func googleAccountRow(_ account: GoogleCalendarAccountState)", to: "\n    }\n\n")
+        precondition(row.contains("CalendarSelectionSummary.status("), "status line")
+        precondition(row.contains("account: nil"), "the email is the title, not in the status line")
+        precondition(row.contains("presentation.choosesCalendarsProminently"), "Choose Calendars… stands out with nothing selected")
+        precondition(row.contains(".borderedProminent"))
+        precondition(row.contains("appState.dismissGoogleSignInMessage()"), "the already-connected note can be closed")
+        precondition(settings.contains("\"Add Google Account…\""))
+        precondition(settings.contains("\"Finish signing in to Google in your browser\""))
+        let sheet = block(settings, from: "private struct CalendarSelectionSheet: View", to: "    var body: some View")
+        precondition(sheet.contains("let googleAccountKey: String?"))
     }
 
     static func block(_ source: String, from start: String, to end: String) -> String {
@@ -215,29 +295,113 @@ struct CalendarSourcesTests {
 
     struct FetchFailure: Error {}
 
-    /// A Google token that needs reconnecting must not stop Apple events
-    /// from driving reminders and note titles.
-    static func testCombineKeepsAppleWhenGoogleFails() throws {
-        let apple = [event("a5", "Sync", 1_000, 2_000, provider: .apple)]
-        let combined = try CalendarEventCollection.combine(google: .failure(FetchFailure()), apple: apple, toleratesGoogleFailure: true)
-        precondition(combined.map(\.id) == ["a5"])
+    static func account(_ key: String, _ calendarIDs: Set<String>, _ result: Result<[CalendarEvent], Error>, failed: Set<String> = [], needsReconnect: Bool = false) -> GoogleAccountEventsResult {
+        GoogleAccountEventsResult(accountKey: key, selectedCalendarIDs: calendarIDs, result: result, failedCalendarIDs: failed, needsReconnect: needsReconnect)
+    }
+
+    static func googleEvent(_ id: String, _ title: String, _ start: TimeInterval, calendarID: String) -> CalendarEvent {
+        CalendarEvent(id: id, calendarID: calendarID, title: title,
+                      start: Date(timeIntervalSince1970: start), end: Date(timeIntervalSince1970: start + 1_000),
+                      isAllDay: false, attendees: [], provider: .google)
+    }
+
+    /// One Google account failing must not stop the other accounts' or
+    /// Apple's events from driving reminders and note titles (#929).
+    static func testCombineKeepsOtherAccountsWhenOneFails() throws {
+        let apple = [event("a1", "Standup", 1_000, 2_000, provider: .apple)]
+        let combined = try CalendarEventCollection.combine(
+            google: [
+                account("me@example.com", ["me@example.com", "team-cal"], .failure(FetchFailure())),
+                account("side@example.com", ["side@example.com"], .success([googleEvent("b1", "Review", 3_000, calendarID: "side@example.com")]))
+            ],
+            apple: apple
+        )
+        precondition(combined.events.map(\.id) == ["a1", "b1"], "\(combined.events.map(\.id))")
+        precondition(combined.failedGoogleCalendarIDs == ["me@example.com", "team-cal"])
+    }
+
+    /// A calendar selected in a failed account and also read in full by a
+    /// healthy one is current, so its old reminders aren't kept.
+    static func testSharedCalendarReadByAnotherAccountIsNotKept() throws {
+        let combined = try CalendarEventCollection.combine(
+            google: [
+                account("me@example.com", ["me@example.com", "holidays"], .failure(FetchFailure())),
+                account("side@example.com", ["side@example.com", "holidays"], .success([]))
+            ],
+            apple: nil
+        )
+        precondition(combined.failedGoogleCalendarIDs == ["me@example.com"], "\(combined.failedGoogleCalendarIDs)")
+        // A healthy account that missed some calendars doesn't vouch for them.
+        let partial = try CalendarEventCollection.combine(
+            google: [
+                account("me@example.com", ["holidays"], .failure(FetchFailure())),
+                account("side@example.com", ["holidays"], .success([]), failed: ["holidays"])
+            ],
+            apple: nil
+        )
+        precondition(partial.failedGoogleCalendarIDs == ["holidays"])
+        // The calendars a partly failed account did read still count; only
+        // what nobody read keeps its reminders (CodeRabbit #930).
+        let mixed = try CalendarEventCollection.combine(
+            google: [
+                account("me@example.com", ["shared", "broken"], .success([]), failed: ["broken"]),
+                account("side@example.com", ["shared"], .failure(FetchFailure()))
+            ],
+            apple: nil
+        )
+        precondition(mixed.failedGoogleCalendarIDs == ["broken"], "\(mixed.failedGoogleCalendarIDs)")
+        // An offline account's saved events give way where another account
+        // read the same calendar now: a meeting deleted since stays gone.
+        var saved = account("me@example.com", ["shared", "mine"], .success([
+            googleEvent("old", "Deleted", 3_000, calendarID: "shared"),
+            googleEvent("keep", "Mine", 4_000, calendarID: "mine")
+        ]))
+        saved.isStandIn = true
+        let standIn = try CalendarEventCollection.combine(
+            google: [saved, account("side@example.com", ["shared"], .success([]))],
+            apple: nil
+        )
+        precondition(standIn.events.map(\.id) == ["keep"], "\(standIn.events.map(\.id))")
+    }
+
+    static func testCombineThrowsOnlyWhenEverySourceFails() throws {
+        let failing = [
+            account("me@example.com", ["c1"], .failure(FetchFailure())),
+            account("side@example.com", ["c2"], .failure(FetchFailure()))
+        ]
         do {
-            _ = try CalendarEventCollection.combine(google: .failure(FetchFailure()), apple: nil, toleratesGoogleFailure: true)
-            preconditionFailure("Google-only failure must still throw")
+            _ = try CalendarEventCollection.combine(google: failing, apple: nil)
+            preconditionFailure("every source failing throws")
         } catch is FetchFailure {}
-        let none = try CalendarEventCollection.combine(google: nil, apple: nil, toleratesGoogleFailure: true)
-        precondition(none.isEmpty)
+        let withApple = try CalendarEventCollection.combine(google: failing, apple: [])
+        precondition(withApple.events.isEmpty)
+        precondition(withApple.failedGoogleCalendarIDs == ["c1", "c2"])
+        let none = try CalendarEventCollection.combine(google: [], apple: nil)
+        precondition(none.events.isEmpty && none.failedGoogleCalendarIDs.isEmpty)
+        // Google first, so its attendee data wins over Apple's copy.
+        let apple = [event("a5", "Sync", 1_000, 2_000, provider: .apple)]
         let google = [event("g5", "Sync", 1_000, 2_000, provider: .google)]
-        let both = try CalendarEventCollection.combine(google: .success(google), apple: apple, toleratesGoogleFailure: false)
-        precondition(both.map(\.id) == ["g5"])
+        let both = try CalendarEventCollection.combine(google: [account("me@example.com", ["primary"], .success(google))], apple: apple)
+        precondition(both.events.map(\.id) == ["g5"])
+    }
+
+    static func testDuplicateMeetingKeepsEarlierAccount() throws {
+        let combined = try CalendarEventCollection.combine(
+            google: [
+                account("me@example.com", ["cal-a"], .success([googleEvent("x1", "Planning", 5_000, calendarID: "cal-a")])),
+                account("side@example.com", ["cal-b"], .success([googleEvent("x2", "Planning", 5_000, calendarID: "cal-b")]))
+            ],
+            apple: nil
+        )
+        precondition(combined.events.map(\.calendarID) == ["cal-a"])
     }
 
     static func testReminderAvailability() {
-        precondition(!CalendarReminderAvailability.isAvailable(googleConnected: false, googleSelected: 0, appleRowState: .notConnected, appleSelected: 0))
-        precondition(CalendarReminderAvailability.isAvailable(googleConnected: true, googleSelected: 1, appleRowState: .notConnected, appleSelected: 0))
-        precondition(CalendarReminderAvailability.isAvailable(googleConnected: false, googleSelected: 0, appleRowState: .connected(needsSelection: false), appleSelected: 2))
-        precondition(!CalendarReminderAvailability.isAvailable(googleConnected: false, googleSelected: 0, appleRowState: .needsAccess, appleSelected: 2))
-        precondition(!CalendarReminderAvailability.isAvailable(googleConnected: true, googleSelected: 0, appleRowState: .connected(needsSelection: true), appleSelected: 0))
+        precondition(!CalendarReminderAvailability.isAvailable(googleSelected: 0, appleRowState: .notConnected, appleSelected: 0))
+        precondition(CalendarReminderAvailability.isAvailable(googleSelected: 1, appleRowState: .notConnected, appleSelected: 0))
+        precondition(CalendarReminderAvailability.isAvailable(googleSelected: 0, appleRowState: .connected(needsSelection: false), appleSelected: 2))
+        precondition(!CalendarReminderAvailability.isAvailable(googleSelected: 0, appleRowState: .needsAccess, appleSelected: 2))
+        precondition(!CalendarReminderAvailability.isAvailable(googleSelected: 0, appleRowState: .connected(needsSelection: true), appleSelected: 0))
     }
 
     static func testSVGPathParsesRelativeAndShorthandCommands() {
@@ -311,7 +475,7 @@ struct CalendarSourcesTests {
         precondition(sheet.contains("CalendarBulkSelection.allSelected("), "sheet knows whether all are selected")
         precondition(sheet.contains("\"Deselect All\"") && sheet.contains("\"Select All\""), "sheet offers Select All / Deselect All")
         let appState = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
-        precondition(appState.contains("func setGoogleCalendarSelection(_ calendarIDs: Set<String>)"))
+        precondition(appState.contains("func setGoogleCalendarSelection(_ calendarIDs: Set<String>, accountKey: String)"))
         precondition(appState.contains("func setAppleCalendarSelection(_ calendarIDs: Set<String>)"))
     }
 
@@ -328,7 +492,7 @@ struct CalendarSourcesTests {
         precondition(!row.contains("appState.reloadAppleCalendars()"), "Apple refresh re-checks access first")
         precondition(row.contains("names: appleConnected ? appleSelectedNames : []"), "names only while connected")
         precondition(row.contains(".disabled(appState.isAskingForAppleCalendarAccess)"), "Ask Again is locked while running")
-        precondition(settings.contains("case .unknown:\n                Label(\"Connected\", systemImage: \"checkmark.circle\")\n                    .foregroundStyle(.secondary)"), "unchecked Google is not green")
+        precondition(settings.contains("case .unknown:\n            Label(\"Connected\", systemImage: \"checkmark.circle\")\n                .foregroundStyle(.secondary)"), "unchecked Google is not green")
 
         let appState = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
         let askAgain = block(appState, from: "func askForAppleCalendarAccessAgain()", to: "\n    }\n")
@@ -337,7 +501,7 @@ struct CalendarSourcesTests {
         precondition(!appState.contains("appleCalendarLastCheckedAt = Date()"), "check time moves only after a real read")
         let single = block(appState, from: "func setAppleCalendarSelected(_ calendarID: String, isSelected: Bool)", to: "\n    }\n")
         precondition(single.contains("setAppleCalendarSelection("), "single toggle reuses the set-based setter")
-        let googleSingle = block(appState, from: "func setGoogleCalendarSelected(_ calendarID: String, isSelected: Bool)", to: "\n    }\n")
+        let googleSingle = block(appState, from: "func setGoogleCalendarSelected(_ calendarID: String, isSelected: Bool, accountKey: String)", to: "\n    }\n")
         precondition(googleSingle.contains("setGoogleCalendarSelection("))
     }
 }
