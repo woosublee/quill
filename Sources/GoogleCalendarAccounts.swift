@@ -200,6 +200,12 @@ enum GoogleCalendarMatchCompleteness {
 /// account whose Reconnect started it; nil when an account is being added.
 struct PendingGoogleSignIn: Equatable {
     let replacingAccountKey: String?
+
+    /// The same sign-in after the account it reconnects was filed under a
+    /// new key, so its row keeps the Cancel button.
+    func movingAccount(from oldKey: String, to newKey: String) -> PendingGoogleSignIn {
+        replacingAccountKey == oldKey ? PendingGoogleSignIn(replacingAccountKey: newKey) : self
+    }
 }
 
 /// Shown under a Google account row, or under the sign-in row when

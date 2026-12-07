@@ -39,6 +39,7 @@ struct CalendarRecordingReminderSchedulerTests {
         await testExternallyHandledReminderSuppressesSameEventInAppPresentation()
         await testFailedCalendarsKeepTheirPendingReminders()
         await testKeptReminderStillGetsInAppTimer()
+        await testKeptReminderFiresAfterANewSchedule()
         print("CalendarRecordingReminderSchedulerTests passed")
     }
 
@@ -559,6 +560,33 @@ struct CalendarRecordingReminderSchedulerTests {
         assert(!CalendarRecordingReminderScheduler.isReminder(ids[2], inAnyOf: ["team:cal"]))
         // The other way round can't be told apart ("team" + "cal:k1…" reads
         // the same); it only keeps an extra reminder, never drops one.
+    }
+
+    /// A kept reminder still shows in the app after another source asks
+    /// for a new schedule, which starts a new generation (#929 review).
+    @MainActor
+    private static func testKeptReminderFiresAfterANewSchedule() async {
+        // Fires 1.5 s from now with a 10-minute lead.
+        let start = Date().addingTimeInterval(600 + 1.5).timeIntervalSince1970
+        let event = calendarEvent(calendarID: "team:cal", id: "k2", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []) }
+        let box = Box()
+        box.value = CalendarReminderEvents(events: [event], keptCalendarIDs: [])
+        let presenter = FakeInAppPresenter()
+        let scheduler = CalendarRecordingReminderScheduler(
+            notificationManager: FakeNotificationManager(),
+            inAppPresenter: presenter
+        ) { _, _, _ in box.value }
+
+        scheduler.start(leadMinutes: [10], refreshIntervalMinutes: 60)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        assert(scheduler.pendingInAppReminderFireDates().count == 1)
+        // The account fails; another source changes and asks again.
+        box.value = CalendarReminderEvents(events: [], keptCalendarIDs: ["team:cal"])
+        scheduler.start(leadMinutes: [10], refreshIntervalMinutes: 60)
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        assert(presenter.presentedIdentifiers.contains { $0.contains(":team:cal:k2:") }, "the kept reminder shows in the app")
+        scheduler.stop()
     }
 
     @MainActor

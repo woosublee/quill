@@ -77,6 +77,8 @@ final class CalendarRecordingReminderScheduler {
     private var refreshID = 0
     private var cleanupTask: Task<Void, Never>?
     private var inAppTimers: [String: Timer] = [:]
+    /// What each in-app timer shows, so a kept one can be armed again.
+    private var inAppTimerSchedules: [String: CalendarRecordingReminderSchedule] = [:]
     private var generation = 0
     private var isStarted = false
     private var notifiedReminderIdentifiers: Set<String> = []
@@ -165,6 +167,7 @@ final class CalendarRecordingReminderScheduler {
         }
         inAppTimers[identifier]?.invalidate()
         inAppTimers.removeValue(forKey: identifier)
+        inAppTimerSchedules.removeValue(forKey: identifier)
         notificationManager.removePendingNotificationRequests(withIdentifiers: [identifier])
     }
 
@@ -253,7 +256,15 @@ final class CalendarRecordingReminderScheduler {
             .filter(isExternallyHandled)
             .map(\.identifier))
         let keptTimerIDs = Set(inAppTimers.keys.filter { Self.isReminder($0, inAnyOf: keptCalendarIDs) })
+            .subtracting(planIDs)
         cancelStaleInAppTimers(keeping: planIDs.subtracting(externallyHandledIDs).union(keptTimerIDs))
+        // A kept timer belongs to an older generation and would not fire;
+        // arm it again under this one (#929).
+        for identifier in keptTimerIDs {
+            if let schedule = inAppTimerSchedules[identifier] {
+                scheduleInAppTimer(for: schedule, generation: refreshGeneration)
+            }
+        }
         notifiedReminderIdentifiers = notifiedReminderIdentifiers.intersection(planIDs)
         let immediateNotifiedIDs = deliveredIDs.union(notifiedReminderIdentifiers)
         let scheduledIDs = Set(plan.scheduled.map(\.identifier))
@@ -336,12 +347,14 @@ final class CalendarRecordingReminderScheduler {
             }
         }
         inAppTimers[schedule.identifier] = timer
+        inAppTimerSchedules[schedule.identifier] = schedule
     }
 
     private func cancelStaleInAppTimers(keeping identifiers: Set<String>) {
         for identifier in Array(inAppTimers.keys) where !identifiers.contains(identifier) {
             inAppTimers[identifier]?.invalidate()
             inAppTimers.removeValue(forKey: identifier)
+            inAppTimerSchedules.removeValue(forKey: identifier)
         }
     }
 
@@ -350,11 +363,13 @@ final class CalendarRecordingReminderScheduler {
             timer.invalidate()
         }
         inAppTimers.removeAll()
+        inAppTimerSchedules.removeAll()
     }
 
     private func fireInAppReminder(_ schedule: CalendarRecordingReminderSchedule, generation timerGeneration: Int) async {
         inAppTimers[schedule.identifier]?.invalidate()
         inAppTimers.removeValue(forKey: schedule.identifier)
+        inAppTimerSchedules.removeValue(forKey: schedule.identifier)
         guard generation == timerGeneration, isStarted else { return }
         let deliveredIDs = await notificationManager.deliveredNotificationRequestIdentifiers()
         guard !deliveredIDs.contains(schedule.identifier) else { return }

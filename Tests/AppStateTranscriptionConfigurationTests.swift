@@ -248,6 +248,8 @@ struct AppStateTranscriptionConfigurationTests {
         await testGoogleCalendarHealthCheckRunsForConnectedMetadataWithoutSelectedCalendars()
         await testGoogleCalendarRefreshMarksTemporaryFailureWhenCalendarListFails()
         await testGoogleCalendarRefreshMarksOfflineWithoutNetwork()
+        await testRefreshedTokenIsNotSavedAfterDisconnect()
+        await testStaleListReadDoesNotOverwriteNewSignIn()
         await testGoogleCalendarSuccessClearsOffline()
         await testGoogleCalendarOfflineKeepsLastCheckedTime()
         await testCalendarTabLoadsGoogleCalendarsOnlyOnce()
@@ -3856,6 +3858,66 @@ struct AppStateTranscriptionConfigurationTests {
             AppState.googleCalendarTokenLoader = originalTokenLoader
             AppState.googleCalendarServiceFactory = originalServiceFactory
         }
+    }
+
+    /// A calendar-list read that started before a new sign-in for the same
+    /// account and failed after it leaves the new sign-in's status alone
+    /// (#929 review).
+    private static func testStaleListReadDoesNotOverwriteNewSignIn() async {
+        let restore = connectGoogleForTest { _ in
+            try await Task.sleep(nanoseconds: 300_000_000)
+            throw URLError(.badServerResponse)
+        }
+        defer { restore() }
+        let record = GoogleCalendarAccountRecord(id: "user@example.com", email: "user@example.com", selectedCalendarIDs: ["user@example.com"])
+        GoogleCalendarAccountRecord.save([record], to: .standard)
+        let appState = makeAppState()
+        let load = Task { await appState.loadGoogleCalendars(accountKey: "user@example.com", force: true) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        await MainActor.run {
+            let token = GoogleCalendarOAuthToken(accessToken: "new-access", refreshToken: "synthetic-refresh", expiresAt: Date().addingTimeInterval(3600), accountEmail: "user@example.com")
+            let calendars = [GoogleCalendarInfo(id: "user@example.com", summary: "Me", summaryOverride: nil, primary: true, accessRole: "owner")]
+            try? appState.adoptGoogleSignIn(token: token, calendars: calendars, accountKey: "user@example.com", email: "user@example.com", replacing: "user@example.com", isSignIn: true)
+        }
+        await load.value
+        let health = await MainActor.run { appState.googleCalendarAccounts[0].health.status }
+        assert(health == .healthy, "the older read's failure must not replace the new sign-in's status, got \(health)")
+    }
+
+    /// A token refreshed while its account was disconnected must not put
+    /// the Keychain item back (#929 review).
+    private static func testRefreshedTokenIsNotSavedAfterDisconnect() async {
+        let restore = connectGoogleForTest { request in
+            let body = Data(#"{"items":[{"id":"user@example.com","summary":"Me","primary":true}]}"#.utf8)
+            return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let originalLoader = AppState.googleCalendarTokenLoader
+        let originalRefresher = AppState.googleCalendarTokenRefresher
+        let originalSaver = AppState.googleCalendarRefreshedTokenSaver
+        defer {
+            restore()
+            AppState.googleCalendarTokenLoader = originalLoader
+            AppState.googleCalendarTokenRefresher = originalRefresher
+            AppState.googleCalendarRefreshedTokenSaver = originalSaver
+        }
+        AppState.googleCalendarTokenLoader = { _, _ in
+            GoogleCalendarOAuthToken(accessToken: "old-access", refreshToken: "synthetic-refresh", expiresAt: Date(timeIntervalSince1970: 0), accountEmail: nil)
+        }
+        AppState.googleCalendarTokenRefresher = { token, _ in
+            try await Task.sleep(nanoseconds: 300_000_000)
+            return GoogleCalendarOAuthToken(accessToken: "new-access", refreshToken: token.refreshToken, expiresAt: Date().addingTimeInterval(3600), accountEmail: nil)
+        }
+        final class Saves: @unchecked Sendable { var keys: [String] = [] }
+        let saves = Saves()
+        AppState.googleCalendarRefreshedTokenSaver = { _, accountKey, _ in saves.keys.append(accountKey) }
+        let appState = makeAppState()
+        let key = await MainActor.run { appState.googleCalendarAccounts[0].id }
+        let load = Task { await appState.loadGoogleCalendars(force: true) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        await MainActor.run { appState.disconnectGoogleCalendar(accountKey: key) }
+        await load.value
+        assert(saves.keys.isEmpty, "a disconnected account's refreshed token is dropped, got \(saves.keys)")
+        assert(appState.googleCalendarAccounts.isEmpty)
     }
 
     private static func testGoogleCalendarRefreshMarksOfflineWithoutNetwork() async {

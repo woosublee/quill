@@ -411,6 +411,20 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
     /// Saves a sign-in's token and the account list (#929).
     static var googleCalendarTokenKeychain = GoogleCalendarTokenKeychain.live
+    /// Trades a refresh token for a new access token, or nil when sign-in
+    /// isn't configured; replaced in tests.
+    static var googleCalendarTokenRefresher: (_ token: GoogleCalendarOAuthToken, _ configuration: GoogleCalendarOAuthConfiguration) async throws -> GoogleCalendarOAuthToken? = { token, configuration in
+        guard configuration.isConfigured else { return nil }
+        return try await GoogleCalendarAuthService.refreshToken(
+            clientID: configuration.clientID,
+            clientSecret: configuration.clientSecret,
+            token: token
+        )
+    }
+    /// Saves a refreshed token under its account; replaced in tests.
+    static var googleCalendarRefreshedTokenSaver: (_ token: GoogleCalendarOAuthToken, _ accountKey: String, _ allowsAuthenticationUI: Bool) throws -> Void = { token, accountKey, allowsAuthenticationUI in
+        try GoogleCalendarTokenStore.save(token, accountKey: accountKey, allowsAuthenticationUI: allowsAuthenticationUI)
+    }
     static var googleCalendarServiceFactory: () -> GoogleCalendarService = {
         GoogleCalendarService()
     }
@@ -2612,7 +2626,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// a sign-in replaced, or a connection from before #929 learning its
     /// account. The token, then the list, then the old Keychain item.
     @MainActor
-    private func adoptGoogleSignIn(
+    func adoptGoogleSignIn(
         token: GoogleCalendarOAuthToken,
         calendars: [GoogleCalendarInfo],
         accountKey newKey: String,
@@ -2647,6 +2661,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         if let movedFrom, movedFrom != newKey {
             forgetGoogleAccountData(movedFrom)
+            if !isSignIn, let pending = pendingGoogleSignIn {
+                pendingGoogleSignIn = pending.movingAccount(from: movedFrom, to: newKey)
+            }
             if calendarSelectionSheetGoogleAccountKey == movedFrom {
                 calendarSelectionSheetGoogleAccountKey = newKey
             }
@@ -6485,16 +6502,19 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private func validGoogleCalendarToken(accountKey: String, allowsAuthenticationUI: Bool = true) async throws -> GoogleCalendarOAuthToken? {
         guard var token = Self.googleCalendarTokenLoader(accountKey, allowsAuthenticationUI) else { return nil }
         if token.needsRefresh {
-            let oauthConfiguration = await MainActor.run {
-                googleCalendarOAuthConfiguration
+            let (oauthConfiguration, generation) = await MainActor.run {
+                (googleCalendarOAuthConfiguration, googleAccountGenerations[accountKey, default: 0])
             }
-            guard oauthConfiguration.isConfigured else { return nil }
-            token = try await GoogleCalendarAuthService.refreshToken(
-                clientID: oauthConfiguration.clientID,
-                clientSecret: oauthConfiguration.clientSecret,
-                token: token
-            )
-            try GoogleCalendarTokenStore.save(token, accountKey: accountKey, allowsAuthenticationUI: allowsAuthenticationUI)
+            guard let refreshed = try await Self.googleCalendarTokenRefresher(token, oauthConfiguration) else { return nil }
+            // The account may have been disconnected, signed in again, or
+            // filed under its address while the refresh ran; saving then
+            // would bring back a Keychain item nothing reads (#929).
+            let isCurrent = await MainActor.run {
+                googleAccount(accountKey) != nil && googleAccountGenerations[accountKey, default: 0] == generation
+            }
+            guard isCurrent else { throw CancellationError() }
+            token = refreshed
+            try Self.googleCalendarRefreshedTokenSaver(token, accountKey, allowsAuthenticationUI)
         }
         return token
     }
@@ -6601,6 +6621,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         do {
             guard let loadedToken = try await validGoogleCalendarToken(accountKey: accountKey) else {
                 await MainActor.run {
+                    guard connectionGeneration == googleAccountGenerations[accountKey, default: 0] else { return }
                     googleReminderEventsCaches[accountKey] = nil
                     googleRemindersAwaitNetworkKeys.remove(accountKey)
                     markGoogleCalendarNeedsReconnect(
@@ -6614,6 +6635,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
             token = loadedToken
         } catch {
             await MainActor.run {
+                // A newer sign-in or disconnect owns the account now (#929).
+                guard connectionGeneration == googleAccountGenerations[accountKey, default: 0] else { return }
                 // Older saved events must not stand in for this newer fetch;
                 // a fetch replaced by a newer one leaves them to it, and
                 // offline keeps them to stand in until Google answers.
@@ -6655,6 +6678,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // A newer refresh replaced this one: nothing to report (#474).
         if fetchResult.failure == .cancelled { throw CancellationError() }
         await MainActor.run {
+            guard connectionGeneration == googleAccountGenerations[accountKey, default: 0] else { return }
             if let failure = fetchResult.failure {
                 // Older saved events must not stand in for this newer fetch,
                 // except offline, where nothing newer was read.
@@ -6857,8 +6881,15 @@ final class AppState: ObservableObject, @unchecked Sendable {
         guard force || !busyGoogleAccountKeys.contains(accountKey) else { return }
         busyGoogleAccountKeys.insert(accountKey)
         defer { busyGoogleAccountKeys.remove(accountKey) }
+        // A sign-in, re-key, or disconnect during the read moves the
+        // generation; the read's result is then out of date (#929).
+        let generation = googleAccountGenerations[accountKey, default: 0]
+        let isCurrent = { [unowned self] in
+            googleAccount(accountKey) != nil && googleAccountGenerations[accountKey, default: 0] == generation
+        }
         do {
             guard let token = try await validGoogleCalendarToken(accountKey: accountKey) else {
+                guard isCurrent() else { return }
                 markGoogleCalendarNeedsReconnect(
                     accountKey: accountKey,
                     feature: .calendarList,
@@ -6867,7 +6898,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 return
             }
             let calendars = try await Self.googleCalendarServiceFactory().fetchCalendars(accessToken: token.accessToken)
-            guard googleAccount(accountKey) != nil else { return }
+            guard isCurrent() else { return }
             if accountKey == GoogleCalendarAccountKey.legacy,
                let primaryID = calendars.first(where: \.primary)?.id,
                let newKey = GoogleCalendarAccountKey.make(primaryCalendarID: primaryID) {
@@ -6888,6 +6919,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             scheduleCalendarRecordingReminderRefresh()
             lookUpRecentCalendarMatches()
         } catch {
+            guard isCurrent() else { return }
             if Self.isGoogleCalendarReconnectError(error) {
                 markGoogleCalendarNeedsReconnect(
                     accountKey: accountKey,
@@ -16543,10 +16575,16 @@ final class AppState: ObservableObject, @unchecked Sendable {
         to end: Date,
         reportsHealth: Bool
     ) async -> (result: Result<[CalendarEvent], Error>, hadPartialFailure: Bool) {
+        // Status is reported only while the account is the one the read
+        // started with (#929).
+        let generation = await MainActor.run { googleAccountGenerations[accountKey, default: 0] }
+        let reportsHealth = { @MainActor [unowned self] in
+            reportsHealth && googleAccountGenerations[accountKey, default: 0] == generation
+        }
         do {
             guard let token = try await validGoogleCalendarToken(accountKey: accountKey) else {
                 await MainActor.run {
-                    guard reportsHealth else { return }
+                    guard reportsHealth() else { return }
                     markGoogleCalendarNeedsReconnect(
                         accountKey: accountKey,
                         feature: .recordingMatch,
@@ -16568,7 +16606,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 return (.failure(CancellationError()), false)
             }
             await MainActor.run {
-                guard reportsHealth else { return }
+                guard reportsHealth() else { return }
                 if let failure = fetchResult.failure {
                     recordGoogleCalendarFailure(
                         accountKey: accountKey,
@@ -16583,7 +16621,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             return (.success(fetchResult.events), !fetchResult.failedCalendarIDs.isEmpty)
         } catch {
             await MainActor.run {
-                guard reportsHealth else { return }
+                guard reportsHealth() else { return }
                 if Self.isGoogleCalendarReconnectError(error) {
                     markGoogleCalendarNeedsReconnect(
                         accountKey: accountKey,

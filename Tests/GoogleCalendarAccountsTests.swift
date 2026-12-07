@@ -17,6 +17,7 @@ struct GoogleCalendarAccountsTests {
         try testCommitOrder()
         testKeychainAccountNames()
         testCompleteness()
+        testPendingReconnectFollowsRekey()
         print("GoogleCalendarAccountsTests passed")
     }
 
@@ -161,6 +162,17 @@ struct GoogleCalendarAccountsTests {
         precondition(!GoogleCalendarMatchCompleteness.isComplete([result(), result(fails: true)]))
         precondition(!GoogleCalendarMatchCompleteness.isComplete([result(partial: true)]))
         precondition(GoogleCalendarMatchCompleteness.isComplete([]))
+    }
+
+    /// A Reconnect started on a connection from before #929 keeps its
+    /// Cancel button when that row is filed under its address meanwhile.
+    static func testPendingReconnectFollowsRekey() {
+        let pending = PendingGoogleSignIn(replacingAccountKey: "legacy")
+        precondition(pending.movingAccount(from: "legacy", to: "me@example.com") == PendingGoogleSignIn(replacingAccountKey: "me@example.com"))
+        let adding = PendingGoogleSignIn(replacingAccountKey: nil)
+        precondition(adding.movingAccount(from: "legacy", to: "me@example.com") == adding, "an Add stays an Add")
+        let other = PendingGoogleSignIn(replacingAccountKey: "side@example.com")
+        precondition(other.movingAccount(from: "legacy", to: "me@example.com") == other)
     }
 
     static func testKeychainAccountNames() {
