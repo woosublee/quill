@@ -142,27 +142,29 @@ enum GoogleCalendarAccountList {
         return (records, .added)
     }
 
-    /// Nothing tells which account a connection from before #929 was, so a
-    /// sign-in from its Reconnect is taken as the same account when its
-    /// address matches, a selected calendar is in the new list, or nothing
-    /// was selected to lose.
+    /// A sign-in from the Reconnect of a connection from before #929 is the
+    /// same account when its address matches the one saved. With no address
+    /// saved, it is when a selected calendar is in the new list, or nothing
+    /// was selected to lose; a shared calendar can't outweigh an address.
     static func legacyIsSameAccount(
         _ legacy: GoogleCalendarAccountRecord,
         accountKey: String,
         signedInCalendarIDs: Set<String>?
     ) -> Bool {
         guard let signedInCalendarIDs else { return true }
-        if GoogleCalendarAccountKey.make(primaryCalendarID: legacy.email) == accountKey { return true }
+        if let address = GoogleCalendarAccountKey.make(primaryCalendarID: legacy.email) {
+            return address == accountKey
+        }
         return legacy.selectedCalendarIDs.isEmpty
             || !legacy.selectedCalendarIDs.isDisjoint(with: signedInCalendarIDs)
     }
 
     /// A connection from before #929 found to be an account already listed
     /// brings an older token than the one that account signed in with; the
-    /// account keeps its own, unless its own needs reconnecting while the
-    /// old one just read its calendars.
-    static func keepsExistingToken(isSignIn: Bool, outcome: GoogleCalendarSignInOutcome, existingNeedsReconnect: Bool) -> Bool {
-        !isSignIn && outcome == .refreshedExisting && !existingNeedsReconnect
+    /// account keeps its own only when that one is known to work; otherwise
+    /// the old one, which just read its calendars, is saved.
+    static func keepsExistingToken(isSignIn: Bool, outcome: GoogleCalendarSignInOutcome, existingStatus: GoogleCalendarHealthStatus) -> Bool {
+        !isSignIn && outcome == .refreshedExisting && existingStatus == .healthy
     }
 
     static func removing(_ key: String, from records: [GoogleCalendarAccountRecord]) -> [GoogleCalendarAccountRecord] {
@@ -175,12 +177,13 @@ enum GoogleCalendarAccountList {
 struct GoogleCalendarTokenKeychain {
     /// Saves a token under a Keychain account name.
     var save: (GoogleCalendarOAuthToken, String) throws -> Void
-    /// Deletes the item with a Keychain account name.
-    var delete: (String) -> Void
+    /// Deletes the item with a Keychain account name; an item already gone
+    /// counts as deleted.
+    var delete: (String) throws -> Void
 
     static let live = GoogleCalendarTokenKeychain(
         save: { token, account in try GoogleCalendarTokenStore.save(token, keychainAccount: account) },
-        delete: { account in GoogleCalendarTokenStore.delete(keychainAccount: account) }
+        delete: { account in try GoogleCalendarTokenStore.delete(keychainAccount: account) }
     )
 
     /// `previousKey` is the key the account was filed under before this
@@ -199,7 +202,9 @@ struct GoogleCalendarTokenKeychain {
         }
         GoogleCalendarAccountRecord.save(records, to: defaults)
         if let previousKey, previousKey != newKey {
-            keychain.delete(GoogleCalendarTokenStore.keychainAccount(forAccountKey: previousKey))
+            // The new item and the list are saved; an old item left behind
+            // is never read again.
+            try? keychain.delete(GoogleCalendarTokenStore.keychainAccount(forAccountKey: previousKey))
         }
     }
 }
@@ -209,10 +214,20 @@ struct GoogleAccountEventsResult {
     let accountKey: String
     let selectedCalendarIDs: Set<String>
     let result: Result<[CalendarEvent], Error>
-    /// Some selected calendars couldn't be read.
-    let hadPartialFailure: Bool
+    /// Selected calendars that couldn't be read while the others were.
+    let failedCalendarIDs: Set<String>
     /// Only the person can bring the account back (Reconnect).
     let needsReconnect: Bool
+    /// The account's generation when the read started.
+    var generation = 0
+
+    var hadPartialFailure: Bool { !failedCalendarIDs.isEmpty }
+
+    /// The selected calendars this read covered in full.
+    var readCalendarIDs: Set<String> {
+        guard case .success = result else { return [] }
+        return selectedCalendarIDs.subtracting(failedCalendarIDs)
+    }
 }
 
 /// Whether Google was read well enough for note matching to act on
@@ -225,6 +240,24 @@ enum GoogleCalendarMatchCompleteness {
             if account.needsReconnect { return true }
             guard case .success = account.result else { return false }
             return !account.hadPartialFailure
+        }
+    }
+}
+
+/// Whether events read from Google still belong to the accounts as they
+/// are: none disconnected, signed in again, or given other calendars, and
+/// none with chosen calendars added since.
+enum GoogleCalendarReadCurrency {
+    static func isCurrent(
+        _ results: [GoogleAccountEventsResult],
+        accounts: [GoogleCalendarAccountRecord],
+        generations: [String: Int]
+    ) -> Bool {
+        let chosen = accounts.filter { !$0.selectedCalendarIDs.isEmpty }
+        guard Set(chosen.map(\.id)) == Set(results.map(\.accountKey)) else { return false }
+        return results.allSatisfy { result in
+            chosen.first { $0.id == result.accountKey }?.selectedCalendarIDs == result.selectedCalendarIDs
+                && generations[result.accountKey, default: 0] == result.generation
         }
     }
 }

@@ -19,6 +19,7 @@ struct GoogleCalendarAccountsTests {
         testKeychainAccountNames()
         try testMergeKeepsTheAccountsOwnToken()
         testCompleteness()
+        testReadIsCurrentOnlyForTheSameAccounts()
         testPendingReconnectFollowsRekey()
         testCancelledSignInIsNotAnError()
         testFailedSignInMessage()
@@ -124,6 +125,10 @@ struct GoogleCalendarAccountsTests {
         unnamed.email = nil
         let byCalendar = GoogleCalendarAccountList.applySignIn([unnamed], accountKey: "me@example.com", email: "me@example.com", replacing: "legacy", signedInCalendarIDs: ["me@example.com", "team"])
         precondition(byCalendar.outcome == .adoptedByLegacy)
+        // A known address decides: a shared calendar in another account's
+        // list doesn't make it the same one (CodeRabbit #930).
+        let sharedOnly = GoogleCalendarAccountList.applySignIn([legacy], accountKey: "side@example.com", email: "side@example.com", replacing: "legacy", signedInCalendarIDs: ["side@example.com", "team"])
+        precondition(sharedOnly.outcome == .added, "\(sharedOnly)")
         let empty = Record(id: "legacy", email: nil, selectedCalendarIDs: [])
         let byEmpty = GoogleCalendarAccountList.applySignIn([empty], accountKey: "side@example.com", email: "side@example.com", replacing: "legacy", signedInCalendarIDs: ["side@example.com"])
         precondition(byEmpty.outcome == .adoptedByLegacy)
@@ -181,12 +186,13 @@ struct GoogleCalendarAccountsTests {
     /// A connection from before #929 merging into an account signed in
     /// since keeps that account's own, newer token; only the old item goes.
     static func testMergeKeepsTheAccountsOwnToken() throws {
-        precondition(GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .refreshedExisting, existingNeedsReconnect: false))
-        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: true, outcome: .refreshedExisting, existingNeedsReconnect: false), "a sign-in's token is the newest")
-        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .adoptedByLegacy, existingNeedsReconnect: false))
-        // The account's own token no longer works; the old one that just
-        // read its calendars does (#929 review).
-        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .refreshedExisting, existingNeedsReconnect: true))
+        precondition(GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .refreshedExisting, existingStatus: .healthy))
+        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: true, outcome: .refreshedExisting, existingStatus: .healthy), "a sign-in's token is the newest")
+        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .adoptedByLegacy, existingStatus: .healthy))
+        // Only an own token known to work is kept over the old one that
+        // just read the calendars (#929 review, CodeRabbit #930).
+        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .refreshedExisting, existingStatus: .needsReconnect))
+        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .refreshedExisting, existingStatus: .unknown))
 
         let records = [Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: ["a", "b"])]
         let defaults = freshDefaults("commit-keep")
@@ -200,7 +206,7 @@ struct GoogleCalendarAccountsTests {
     struct FetchFailure: Error {}
 
     static func result(partial: Bool = false, fails: Bool = false, needsReconnect: Bool = false) -> GoogleAccountEventsResult {
-        GoogleAccountEventsResult(accountKey: "me@example.com", selectedCalendarIDs: ["c1"], result: fails ? .failure(FetchFailure()) : .success([]), hadPartialFailure: partial, needsReconnect: needsReconnect)
+        GoogleAccountEventsResult(accountKey: "me@example.com", selectedCalendarIDs: ["c1"], result: fails ? .failure(FetchFailure()) : .success([]), failedCalendarIDs: partial ? ["c1"] : [], needsReconnect: needsReconnect)
     }
 
     /// An account only the person can bring back doesn't hold up note
@@ -211,6 +217,23 @@ struct GoogleCalendarAccountsTests {
         precondition(!GoogleCalendarMatchCompleteness.isComplete([result(), result(fails: true)]))
         precondition(!GoogleCalendarMatchCompleteness.isComplete([result(partial: true)]))
         precondition(GoogleCalendarMatchCompleteness.isComplete([]))
+    }
+
+    /// Google events read before a Disconnect, a Reconnect, or a change of
+    /// calendars aren't matched to notes (CodeRabbit #930).
+    static func testReadIsCurrentOnlyForTheSameAccounts() {
+        let me = Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: ["c1"])
+        let read = [GoogleAccountEventsResult(accountKey: "me@example.com", selectedCalendarIDs: ["c1"], result: .success([]), failedCalendarIDs: [], needsReconnect: false, generation: 2)]
+        precondition(GoogleCalendarReadCurrency.isCurrent(read, accounts: [me], generations: ["me@example.com": 2]))
+        precondition(!GoogleCalendarReadCurrency.isCurrent(read, accounts: [], generations: ["me@example.com": 3]), "disconnected")
+        precondition(!GoogleCalendarReadCurrency.isCurrent(read, accounts: [me], generations: ["me@example.com": 3]), "signed in again")
+        var changed = me
+        changed.selectedCalendarIDs = ["c1", "c2"]
+        precondition(!GoogleCalendarReadCurrency.isCurrent(read, accounts: [changed], generations: ["me@example.com": 2]), "other calendars chosen")
+        let side = Record(id: "side@example.com", email: "side@example.com", selectedCalendarIDs: ["s1"])
+        precondition(!GoogleCalendarReadCurrency.isCurrent(read, accounts: [me, side], generations: ["me@example.com": 2]), "an account added since")
+        let unselected = Record(id: "side@example.com", email: "side@example.com", selectedCalendarIDs: [])
+        precondition(GoogleCalendarReadCurrency.isCurrent(read, accounts: [me, unselected], generations: ["me@example.com": 2]), "an account with nothing chosen isn't read")
     }
 
     /// A Reconnect started on a connection from before #929 keeps its

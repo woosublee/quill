@@ -160,11 +160,16 @@ accounts first and Apple last.
      Keychain item is deleted, in that order.
   3. If the Keychain can't be read, the `legacy` account shows "Reconnect
      required", as today.
-  - Reconnecting a `legacy` account adopts whatever account signs in, since
-    there is nothing to compare it with. *(My call.)*
+  - Reconnecting a `legacy` account takes over that row only when the
+    sign-in is the same account: its address matches the saved one, or,
+    with no address saved, a selected calendar is in its list or nothing
+    was selected. Any other account is added as a new row. *(Changed in
+    review.)*
   - If another account already has the key the `legacy` account turns out to
     have, the two merge: the existing account keeps its place, and the
-    selections are combined.
+    selections are combined. It keeps its own token only when that one is
+    known to work; otherwise the legacy token, which just read the
+    calendars, is saved.
 - Rollback to an older build: that build looks for `oauth-token` and finds
   nothing, so it shows Not connected. Accepted; release notes don't need to
   mention it.
@@ -232,7 +237,7 @@ accounts first and Apple last.
     shows today.
 - **Reconnect** (⋯ on a row) runs the same flow. The result must be the same
   account key; a different account is added as a new account instead of
-  replacing this one. A `legacy` account is the exception (§2).
+  replacing this one. A `legacy` account follows the same rule (§2).
 - **Disconnect** (⋯ on a row) deletes that account's token, selection, cache,
   and calendars. It reschedules reminders and leaves other accounts alone.
   Disconnecting the last account returns the screen to today's

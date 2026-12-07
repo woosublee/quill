@@ -2466,7 +2466,16 @@ final class AppState: ObservableObject, @unchecked Sendable {
         if pendingGoogleSignIn?.replacingAccountKey == accountKey {
             cancelGoogleCalendarConnection()
         }
-        Self.googleCalendarTokenKeychain.delete(GoogleCalendarTokenStore.keychainAccount(forAccountKey: accountKey))
+        do {
+            try Self.googleCalendarTokenKeychain.delete(GoogleCalendarTokenStore.keychainAccount(forAccountKey: accountKey))
+        } catch {
+            // The sign-in would stay behind a row that's gone; keep the row
+            // so Disconnect can be tried again.
+            updateGoogleAccount(accountKey) {
+                $0.lastErrorMessage = localizedCatalogString("Quill couldn't remove this account's sign-in from the Keychain. Try Disconnect again.")
+            }
+            return
+        }
         googleCalendarAccounts.removeAll { $0.id == accountKey }
         saveGoogleCalendarAccounts()
         forgetGoogleAccountData(accountKey)
@@ -2655,7 +2664,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             token: GoogleCalendarAccountList.keepsExistingToken(
                 isSignIn: isSignIn,
                 outcome: outcome,
-                existingNeedsReconnect: googleAccount(newKey)?.health.status == .needsReconnect
+                existingStatus: googleAccount(newKey)?.health.status ?? .unknown
             ) ? nil : token,
             records: records,
             previousKey: movedFrom,
@@ -6510,23 +6519,25 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     private func validGoogleCalendarToken(accountKey: String, allowsAuthenticationUI: Bool = true) async throws -> GoogleCalendarOAuthToken? {
-        guard var token = Self.googleCalendarTokenLoader(accountKey, allowsAuthenticationUI) else { return nil }
-        if token.needsRefresh {
-            let (oauthConfiguration, generation) = await MainActor.run {
-                (googleCalendarOAuthConfiguration, googleAccountGenerations[accountKey, default: 0])
+        // Read before the token, so a sign-in that lands while it loads makes
+        // this token out of date.
+        let generation = await MainActor.run { googleAccountGenerations[accountKey, default: 0] }
+        guard let token = Self.googleCalendarTokenLoader(accountKey, allowsAuthenticationUI) else { return nil }
+        guard token.needsRefresh else { return token }
+        let oauthConfiguration = await MainActor.run { googleCalendarOAuthConfiguration }
+        guard let refreshed = try await Self.googleCalendarTokenRefresher(token, oauthConfiguration) else { return nil }
+        // The account may have been disconnected, signed in again, or filed
+        // under its address since; saving then would bring back a Keychain
+        // item nothing reads, or replace a newer token (#929). Checked and
+        // saved in one go on the main actor, where those changes happen.
+        try await MainActor.run {
+            guard googleAccount(accountKey) != nil,
+                  googleAccountGenerations[accountKey, default: 0] == generation else {
+                throw CancellationError()
             }
-            guard let refreshed = try await Self.googleCalendarTokenRefresher(token, oauthConfiguration) else { return nil }
-            // The account may have been disconnected, signed in again, or
-            // filed under its address while the refresh ran; saving then
-            // would bring back a Keychain item nothing reads (#929).
-            let isCurrent = await MainActor.run {
-                googleAccount(accountKey) != nil && googleAccountGenerations[accountKey, default: 0] == generation
-            }
-            guard isCurrent else { throw CancellationError() }
-            token = refreshed
-            try Self.googleCalendarRefreshedTokenSaver(token, accountKey, allowsAuthenticationUI)
+            try Self.googleCalendarRefreshedTokenSaver(refreshed, accountKey, allowsAuthenticationUI)
         }
-        return token
+        return refreshed
     }
 
     /// `reusingGoogleEvents`: only Apple Calendar changed, so Google events
@@ -6541,7 +6552,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             (googleCalendarAccounts.filter { !$0.selectedCalendarIDs.isEmpty }, readableAppleCalendarIDs)
         }
         var google: [GoogleAccountEventsResult] = []
-        var partlyFailedCalendarIDs = Set<String>()
         for account in accounts {
             let accountKey = account.id
             let reused = !reusingGoogleEvents ? nil : await MainActor.run { () -> [CalendarEvent]? in
@@ -6589,10 +6599,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 accountKey: accountKey,
                 selectedCalendarIDs: account.selectedCalendarIDs,
                 result: result,
-                hadPartialFailure: !failedCalendarIDs.isEmpty,
+                failedCalendarIDs: failedCalendarIDs,
                 needsReconnect: false
             ))
-            partlyFailedCalendarIDs.formUnion(failedCalendarIDs)
         }
         let apple: [CalendarEvent]? = appleIDs.isEmpty
             ? nil
@@ -6609,12 +6618,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         guard let combined = try? CalendarEventCollection.combine(google: google, apple: apple) else {
             return CalendarReminderEvents(events: [], keptCalendarIDs: Set(google.flatMap(\.selectedCalendarIDs)))
         }
-        // A calendar that failed while its account's others were read keeps
-        // its reminders too.
-        return CalendarReminderEvents(
-            events: combined.events,
-            keptCalendarIDs: combined.failedGoogleCalendarIDs.union(partlyFailedCalendarIDs)
-        )
+        return CalendarReminderEvents(events: combined.events, keptCalendarIDs: combined.failedGoogleCalendarIDs)
     }
 
     /// How far past the reminder window Google events are saved, so they
@@ -16568,10 +16572,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
         reportsHealth: Bool
     ) async -> [GoogleAccountEventsResult] {
         let accounts = await MainActor.run {
-            googleCalendarAccounts.filter { !$0.selectedCalendarIDs.isEmpty }.map { ($0.id, $0.selectedCalendarIDs) }
+            googleCalendarAccounts.filter { !$0.selectedCalendarIDs.isEmpty }.map {
+                ($0.id, $0.selectedCalendarIDs, googleAccountGenerations[$0.id, default: 0])
+            }
         }
         var results: [GoogleAccountEventsResult] = []
-        for (accountKey, selectedCalendarIDs) in accounts {
+        for (accountKey, selectedCalendarIDs, generation) in accounts {
             let fetch = await googleCalendarEventFetch(
                 accountKey: accountKey,
                 selectedCalendarIDs: selectedCalendarIDs,
@@ -16589,22 +16595,23 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 accountKey: accountKey,
                 selectedCalendarIDs: selectedCalendarIDs,
                 result: fetch.result,
-                hadPartialFailure: fetch.hadPartialFailure,
-                needsReconnect: needsReconnect
+                failedCalendarIDs: fetch.failedCalendarIDs,
+                needsReconnect: needsReconnect,
+                generation: generation
             ))
         }
         return results
     }
 
-    /// One account's events for an interval. `hadPartialFailure` is true
-    /// when some selected calendars could not be read.
+    /// One account's events for an interval, and the selected calendars
+    /// that could not be read while the others were.
     private func googleCalendarEventFetch(
         accountKey: String,
         selectedCalendarIDs: Set<String>,
         from start: Date,
         to end: Date,
         reportsHealth: Bool
-    ) async -> (result: Result<[CalendarEvent], Error>, hadPartialFailure: Bool) {
+    ) async -> (result: Result<[CalendarEvent], Error>, failedCalendarIDs: Set<String>) {
         // Status is reported only while the account is the one the read
         // started with (#929).
         let generation = await MainActor.run { googleAccountGenerations[accountKey, default: 0] }
@@ -16621,7 +16628,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                         message: localizedCatalogString("Google Calendar needs reconnecting. Calendar-based note titles may be unavailable.")
                     )
                 }
-                return (.failure(GoogleCalendarHealthError.needsReconnect), false)
+                return (.failure(GoogleCalendarHealthError.needsReconnect), [])
             }
             let fetchResult = await Self.googleCalendarServiceFactory()
                 .fetchEventsWithDiagnostics(
@@ -16633,7 +16640,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 )
             // Cut short by a newer request: not a complete list.
             if fetchResult.failure == .cancelled {
-                return (.failure(CancellationError()), false)
+                return (.failure(CancellationError()), [])
             }
             await MainActor.run {
                 guard reportsHealth() else { return }
@@ -16648,7 +16655,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     markGoogleCalendarHealthy(accountKey: accountKey, feature: .recordingMatch)
                 }
             }
-            return (.success(fetchResult.events), !fetchResult.failedCalendarIDs.isEmpty)
+            return (.success(fetchResult.events), Set(fetchResult.failedCalendarIDs))
         } catch {
             await MainActor.run {
                 guard reportsHealth() else { return }
@@ -16667,7 +16674,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     )
                 }
             }
-            return (.failure(error), false)
+            return (.failure(error), [])
         }
     }
 
@@ -16694,11 +16701,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
         var googleFailed = false
         var googleReadable = false
         for account in google {
-            switch account.result {
-            case .failure: googleFailed = true
-            case .success: googleReadable = true
-            }
+            if case .failure = account.result { googleFailed = true }
             if account.hadPartialFailure { googleFailed = true }
+            // Readable only when some calendar was read, even with no
+            // events that day.
+            if !account.readCalendarIDs.isEmpty { googleReadable = true }
         }
         return CalendarDayEventsResult(
             events: CalendarDayEvents.meetingCandidates(merged),
@@ -16829,9 +16836,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
             guard let self else { return }
             let read = await self.readCalendarEventsForMatching(from: range.start, to: range.end)
             await MainActor.run {
-                // A calendar that wasn't read could hold a better event.
-                if read.isComplete {
+                // A calendar that wasn't read could hold a better event, and
+                // events from an account changed since aren't its own now:
+                // look again with the accounts as they are.
+                if read.isComplete, self.googleReadIsCurrent(read.google) {
                     self.attachCalendarMatchesToRecentNotes(from: read.events, now: now)
+                } else if read.isComplete {
+                    self.recentCalendarMatchLookupPending = true
                 }
                 self.recentCalendarMatchTask = nil
                 if self.recentCalendarMatchLookupPending {
@@ -16863,7 +16874,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private func readCalendarEventsForMatching(
         from start: Date,
         to end: Date
-    ) async -> (events: [CalendarEvent], readCalendarIDs: Set<String>, isComplete: Bool) {
+    ) async -> (events: [CalendarEvent], readCalendarIDs: Set<String>, isComplete: Bool, google: [GoogleAccountEventsResult]) {
         let appleIDs = await MainActor.run { readableAppleCalendarIDs }
         let google = await googleCalendarEventFetch(from: start, to: end, reportsHealth: false)
         let (apple, appleReadIDs): ([CalendarEvent]?, Set<String>) = appleIDs.isEmpty
@@ -16877,13 +16888,22 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let events = (try? CalendarEventCollection.combine(google: google, apple: apple).events) ?? []
         var readIDs = appleReadIDs
         for account in google {
-            if case .success = account.result, !account.hadPartialFailure {
-                readIDs.formUnion(account.selectedCalendarIDs)
-            }
+            readIDs.formUnion(account.readCalendarIDs)
         }
         // An account only the person can bring back doesn't hold the
         // others up; a passing failure waits for the next try (#929).
-        return (events, readIDs, GoogleCalendarMatchCompleteness.isComplete(google) && appleReadIDs == appleIDs)
+        return (events, readIDs, GoogleCalendarMatchCompleteness.isComplete(google) && appleReadIDs == appleIDs, google)
+    }
+
+    /// Whether Google events read for matching still belong to the accounts
+    /// as they are now; checked right before a match is saved.
+    @MainActor
+    private func googleReadIsCurrent(_ google: [GoogleAccountEventsResult]) -> Bool {
+        GoogleCalendarReadCurrency.isCurrent(
+            google,
+            accounts: googleCalendarAccounts.map(\.record),
+            generations: googleAccountGenerations
+        )
     }
 
     @MainActor
@@ -16939,7 +16959,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 source: .overlapSuggestion,
                 titleState: .suggested
             )
-            await MainActor.run { self.replaceCalendarMatch(noteID: noteID, saved: saved, with: match) }
+            await MainActor.run {
+                // Events from an account changed since aren't its own now.
+                guard self.googleReadIsCurrent(read.google) else { return }
+                self.replaceCalendarMatch(noteID: noteID, saved: saved, with: match)
+            }
         }
     }
 

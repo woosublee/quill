@@ -13,6 +13,8 @@ protocol CalendarRecordingReminderNotificationManaging: AnyObject {
     func add(_ request: UNNotificationRequest) async throws
     func removePendingNotificationRequests(withIdentifiers identifiers: [String])
     func pendingNotificationRequestIdentifiers() async -> [String]
+    /// The payload of each pending request, by identifier.
+    func pendingNotificationRequestUserInfo() async -> [String: [AnyHashable: Any]]
     func deliveredNotificationRequestIdentifiers() async -> [String]
     func sendImmediateNotification(_ request: UNNotificationRequest) async -> Bool
 }
@@ -250,18 +252,30 @@ final class CalendarRecordingReminderScheduler {
             .filter(Self.isCalendarReminderIdentifier)
         try Task.checkCancellation()
         guard generation == refreshGeneration else { return 0 }
+        // What each kept reminder was for: the schedules this scheduler
+        // made, and for the rest (from before a relaunch, or left by a
+        // failed add) the meeting saved with the pending request.
+        var keptEvents = knownSchedules.mapValues(\.event)
+        if !keptCalendarIDs.isEmpty {
+            let payloads = await notificationManager.pendingNotificationRequestUserInfo()
+            try Task.checkCancellation()
+            guard generation == refreshGeneration else { return 0 }
+            for (identifier, userInfo) in payloads where keptEvents[identifier] == nil {
+                keptEvents[identifier] = Self.reminderEvent(from: userInfo)
+            }
+        }
         let plannedSchedules = plan.scheduled + plan.immediate
         let planIDs = Set(plannedSchedules.map(\.identifier))
         let planGroupIDs = Set(plannedSchedules.map(\.reminderGroupIdentifier))
         // A reminder from a calendar that couldn't be read is kept, unless
         // the same meeting is planned now from another calendar (#929).
-        let isKept = { [knownSchedules] (identifier: String) -> Bool in
+        let isKept = { [keptEvents] (identifier: String) -> Bool in
             guard !planIDs.contains(identifier),
                   Self.isReminder(identifier, inAnyOf: keptCalendarIDs) else { return false }
-            guard let known = knownSchedules[identifier] else { return true }
+            guard let kept = keptEvents[identifier] else { return true }
             return !plannedSchedules.contains { planned in
-                planned.event.calendarID != known.event.calendarID
-                    && CalendarEventMerger.merge([[planned.event], [known.event]]).count == 1
+                planned.event.calendarID != kept.calendarID
+                    && CalendarEventMerger.merge([[planned.event], [kept]]).count == 1
             }
         }
         let isKeptGroup = { (group: String?) -> Bool in
@@ -419,6 +433,8 @@ final class CalendarRecordingReminderScheduler {
             "eventID": schedule.event.id,
             "eventTitle": schedule.event.title,
             "eventStart": schedule.event.start.timeIntervalSince1970,
+            "eventEnd": schedule.event.end.timeIntervalSince1970,
+            "eventIsAllDay": schedule.event.isAllDay,
         ]
         let trigger: UNNotificationTrigger?
         switch schedule.delivery {
@@ -513,6 +529,25 @@ final class CalendarRecordingReminderScheduler {
 
     nonisolated static func reminderGroupIdentifier(for event: CalendarEvent) -> String {
         CalendarRecordingReminderPlanner.groupIdentifier(for: event)
+    }
+
+    /// The meeting a pending reminder was for, as far as comparing it with
+    /// another calendar's needs; nil for reminders saved without its end.
+    nonisolated static func reminderEvent(from userInfo: [AnyHashable: Any]) -> CalendarEvent? {
+        guard let calendarID = userInfo["calendarID"] as? String,
+              let eventID = userInfo["eventID"] as? String,
+              let title = userInfo["eventTitle"] as? String,
+              let start = timeIntervalValue(userInfo["eventStart"]),
+              let end = timeIntervalValue(userInfo["eventEnd"]) else { return nil }
+        return CalendarEvent(
+            id: eventID,
+            calendarID: calendarID,
+            title: title,
+            start: Date(timeIntervalSince1970: start),
+            end: Date(timeIntervalSince1970: end),
+            isAllDay: userInfo["eventIsAllDay"] as? Bool ?? false,
+            attendees: []
+        )
     }
 
     nonisolated static func reminderGroupIdentifier(from userInfo: [AnyHashable: Any]) -> String? {

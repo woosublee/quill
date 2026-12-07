@@ -82,13 +82,15 @@ enum GoogleCalendarTokenStore {
         throw KeychainError(status: status)
     }
 
-    static func delete(accountKey: String, allowsAuthenticationUI: Bool = true) {
-        delete(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount(forAccountKey: accountKey))
+    static func delete(accountKey: String, allowsAuthenticationUI: Bool = true) throws {
+        try delete(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount(forAccountKey: accountKey))
     }
 
-    static func delete(allowsAuthenticationUI: Bool = true, keychainAccount: String = legacyAccount) {
+    /// An item already gone counts as deleted.
+    static func delete(allowsAuthenticationUI: Bool = true, keychainAccount: String = legacyAccount) throws {
         let query = itemQuery(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount)
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }
 
     struct KeychainError: LocalizedError {

@@ -121,8 +121,9 @@ enum CalendarSelectionSummary {
 enum CalendarEventCollection {
     struct Combined {
         let events: [CalendarEvent]
-        /// The selected calendars of the Google accounts that couldn't be
-        /// read, less any another account read in full.
+        /// The selected Google calendars no account could read: those of
+        /// the accounts that failed, and those that failed in an account
+        /// whose others were read.
         let failedGoogleCalendarIDs: Set<String>
     }
 
@@ -139,9 +140,8 @@ enum CalendarEventCollection {
             switch account.result {
             case .success(let events):
                 groups.append(events)
-                if !account.hadPartialFailure {
-                    readCalendarIDs.formUnion(account.selectedCalendarIDs)
-                }
+                readCalendarIDs.formUnion(account.readCalendarIDs)
+                failedCalendarIDs.formUnion(account.failedCalendarIDs)
             case .failure(let error):
                 failedCalendarIDs.formUnion(account.selectedCalendarIDs)
                 firstError = firstError ?? error

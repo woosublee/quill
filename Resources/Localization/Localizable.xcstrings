@@ -23459,6 +23459,22 @@
         }
       }
     },
+    "Quill couldn't remove this account's sign-in from the Keychain. Try Disconnect again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill couldn't remove this account's sign-in from the Keychain. Try Disconnect again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "키체인에서 이 계정의 로그인 정보를 지우지 못했어요. 연결 해제를 다시 눌러 주세요."
+          }
+        }
+      }
+    },
     "%@ is already connected. Quill refreshed its sign-in.": {
       "localizations": {
         "en": {

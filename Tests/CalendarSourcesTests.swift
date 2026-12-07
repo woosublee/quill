@@ -158,8 +158,14 @@ struct CalendarSourcesTests {
         precondition(connect.contains("GoogleSignInCancellation.isCancellation(error, taskIsCancelled: Task.isCancelled)"))
         let cancel = block(appState, from: "func cancelGoogleCalendarConnection()", to: "\n    }\n")
         precondition(cancel.contains("pendingGoogleSignIn = nil"), "cancel drops the pending row")
-        precondition(appState.contains("keptCalendarIDs: combined.failedGoogleCalendarIDs.union(partlyFailedCalendarIDs)"), "a failed account keeps its reminders")
+        precondition(appState.contains("return CalendarReminderEvents(events: combined.events, keptCalendarIDs: combined.failedGoogleCalendarIDs)"), "a failed account keeps its reminders")
         precondition(appState.contains("GoogleCalendarMatchCompleteness.isComplete(google)"), "matching waits only for accounts that can come back")
+        precondition(appState.components(separatedBy: "self.googleReadIsCurrent(read.google)").count == 3, "both match lookups drop reads from accounts changed since")
+        // A long address shortens in the middle instead of pushing the row's
+        // buttons out of a narrow Settings window (CodeRabbit #930).
+        let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
+        let title = block(settings, from: "private func sourceTitle(", to: "\n    }\n")
+        precondition(title.contains(".truncationMode(.middle)") && !title.contains(".fixedSize()"), "the title can shorten")
     }
 
     static func XCTUnwrapRange(_ source: String, _ needle: String) throws -> String.Index {
@@ -286,8 +292,8 @@ struct CalendarSourcesTests {
 
     struct FetchFailure: Error {}
 
-    static func account(_ key: String, _ calendarIDs: Set<String>, _ result: Result<[CalendarEvent], Error>, partial: Bool = false, needsReconnect: Bool = false) -> GoogleAccountEventsResult {
-        GoogleAccountEventsResult(accountKey: key, selectedCalendarIDs: calendarIDs, result: result, hadPartialFailure: partial, needsReconnect: needsReconnect)
+    static func account(_ key: String, _ calendarIDs: Set<String>, _ result: Result<[CalendarEvent], Error>, failed: Set<String> = [], needsReconnect: Bool = false) -> GoogleAccountEventsResult {
+        GoogleAccountEventsResult(accountKey: key, selectedCalendarIDs: calendarIDs, result: result, failedCalendarIDs: failed, needsReconnect: needsReconnect)
     }
 
     static func googleEvent(_ id: String, _ title: String, _ start: TimeInterval, calendarID: String) -> CalendarEvent {
@@ -326,11 +332,21 @@ struct CalendarSourcesTests {
         let partial = try CalendarEventCollection.combine(
             google: [
                 account("me@example.com", ["holidays"], .failure(FetchFailure())),
-                account("side@example.com", ["holidays"], .success([]), partial: true)
+                account("side@example.com", ["holidays"], .success([]), failed: ["holidays"])
             ],
             apple: nil
         )
         precondition(partial.failedGoogleCalendarIDs == ["holidays"])
+        // The calendars a partly failed account did read still count; only
+        // what nobody read keeps its reminders (CodeRabbit #930).
+        let mixed = try CalendarEventCollection.combine(
+            google: [
+                account("me@example.com", ["shared", "broken"], .success([]), failed: ["broken"]),
+                account("side@example.com", ["shared"], .failure(FetchFailure()))
+            ],
+            apple: nil
+        )
+        precondition(mixed.failedGoogleCalendarIDs == ["broken"], "\(mixed.failedGoogleCalendarIDs)")
     }
 
     static func testCombineThrowsOnlyWhenEverySourceFails() throws {

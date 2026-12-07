@@ -775,9 +775,13 @@ struct CalendarSettingsView: View {
     /// Source name with the selected calendars beside it in small text.
     private func sourceTitle(_ title: Text, names: [String]) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // A long Google address shortens in the middle, after the
+            // calendar names, so the row's buttons stay in view.
             title
                 .font(.body.weight(.semibold))
-                .fixedSize()
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
             if let names = CalendarSelectionSummary.names(names) {
                 Text(verbatim: names)
                     .font(.caption)

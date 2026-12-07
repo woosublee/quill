@@ -19,6 +19,7 @@ struct GoogleCalendarServiceTests {
         try await testRefreshTokenOmitsClientSecret()
         try await testRefreshTokenIncludesClientSecretWhenProvided()
         try await testCalendarListDecodesSelectableCalendars()
+        try await testCalendarListReadsEveryPage()
         testCalendarsSortPrimaryOwnedThenSharedByDisplayName()
         testCalendarsGroupMyCalendarsBeforeSharedCalendars()
         testConnectionControlsShowCancelDuringOAuthConnection()
@@ -250,6 +251,28 @@ struct GoogleCalendarServiceTests {
         assert(calendars[0].primary)
         assert(calendars[1].displayName == "Team")
         assert(!calendars[1].primary)
+    }
+
+    /// Google splits a long calendar list into pages, and the primary
+    /// calendar may be on a later one (CodeRabbit #930).
+    private static func testCalendarListReadsEveryPage() async throws {
+        final class Requests: @unchecked Sendable { var urls: [URL] = [] }
+        let requests = Requests()
+        let service = GoogleCalendarService { request in
+            requests.urls.append(request.url!)
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let page = query.first { $0.name == "pageToken" }?.value
+            let body = page == "page-2"
+                ? #"{"items":[{"id":"me@example.com","summary":"Me","primary":true,"accessRole":"owner"}]}"#
+                : #"{"items":[{"id":"team","summary":"Team","accessRole":"reader"}],"nextPageToken":"page-2"}"#
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let calendars = try await service.fetchCalendars(accessToken: "token")
+        assert(Set(calendars.map(\.id)) == ["team", "me@example.com"], "\(calendars.map(\.id))")
+        assert(calendars.contains { $0.primary })
+        assert(requests.urls.count == 2)
+        let fields = URLComponents(url: requests.urls[0], resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "fields" }?.value ?? ""
+        assert(fields.contains("nextPageToken"), "the page token is asked for, got \(fields)")
     }
 
     private static func testCalendarsSortPrimaryOwnedThenSharedByDisplayName() {

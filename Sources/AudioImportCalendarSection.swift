@@ -170,7 +170,7 @@ struct AudioImportCalendarSection: View {
         // or changes which calendars are selected.
         .onReceive(
             appState.$googleCalendarAccounts
-                .map { $0.map { "\($0.id)|\($0.selectedCalendarIDs.sorted())" }.joined(separator: ";") }
+                .map { $0.map { "\($0.id)|\($0.selectedCalendarIDs.sorted())|\($0.health.status == .needsReconnect)" }.joined(separator: ";") }
                 .removeDuplicates()
                 .dropFirst()
         ) { _ in

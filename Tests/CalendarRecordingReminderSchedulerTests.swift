@@ -43,6 +43,8 @@ struct CalendarRecordingReminderSchedulerTests {
         await testKeptCopyOfAMeetingAnotherCalendarCoversIsDropped()
         await testShownReminderStaysShownWhileItsCalendarIsKept()
         await testKeptReminderMissedDuringARefreshStillShows()
+        await testKeptCopyFromBeforeARelaunchIsDropped()
+        await testKeptCopyLeftByAFailedAddIsDropped()
         print("CalendarRecordingReminderSchedulerTests passed")
     }
 
@@ -597,6 +599,54 @@ struct CalendarRecordingReminderSchedulerTests {
         withExtendedLifetime(presenter) {}
     }
 
+    /// A reminder scheduled before Quill relaunched gives way to the same
+    /// meeting on another calendar too (CodeRabbit #930).
+    @MainActor
+    private static func testKeptCopyFromBeforeARelaunchIsDropped() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let work = calendarEvent(calendarID: "work:cal", id: "w1", title: "Sync", start: start, end: start + 1_800)
+        let personal = calendarEvent(calendarID: "personal:cal", id: "p1", title: "Sync", start: start, end: start + 1_800)
+        let manager = FakeNotificationManager()
+        manager.tracksAddedAsPending = true
+        let before = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in
+            CalendarReminderEvents(events: [work], keptCalendarIDs: [])
+        }
+        _ = try! await before.rescheduleNow(leadMinutes: [10])
+        let after = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in
+            CalendarReminderEvents(events: [personal], keptCalendarIDs: ["work:cal"])
+        }
+        _ = try! await after.rescheduleNow(leadMinutes: [10])
+        let workID = CalendarRecordingReminderScheduler.notificationIdentifier(for: work, leadMinutes: 10)
+        assert(manager.removedIdentifiers.contains(workID), "the copy from before the relaunch goes")
+        withExtendedLifetime(before) {}
+    }
+
+    /// A reminder left pending because a new one couldn't be added keeps
+    /// what it was for, so it still gives way to the same meeting later
+    /// (CodeRabbit #930).
+    @MainActor
+    private static func testKeptCopyLeftByAFailedAddIsDropped() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let work = calendarEvent(calendarID: "work:cal", id: "w1", title: "Sync", start: start, end: start + 1_800)
+        let other = calendarEvent(calendarID: "work:cal", id: "w2", title: "Other", start: start + 7_200, end: start + 9_000)
+        let personal = calendarEvent(calendarID: "personal:cal", id: "p1", title: "Sync", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []) }
+        let box = Box()
+        let manager = FakeNotificationManager()
+        manager.tracksAddedAsPending = true
+        let scheduler = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in box.value }
+        box.value = CalendarReminderEvents(events: [work], keptCalendarIDs: [])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        manager.shouldFailAdd = true
+        box.value = CalendarReminderEvents(events: [other], keptCalendarIDs: [])
+        _ = try? await scheduler.rescheduleNow(leadMinutes: [10])
+        manager.shouldFailAdd = false
+        box.value = CalendarReminderEvents(events: [personal], keptCalendarIDs: ["work:cal"])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        let workID = CalendarRecordingReminderScheduler.notificationIdentifier(for: work, leadMinutes: 10)
+        assert(manager.removedIdentifiers.contains(workID), "the copy the failed add left behind goes")
+    }
+
     /// A reminder already shown isn't shown again after its calendar was
     /// kept for a refresh and then read again (#929 review).
     @MainActor
@@ -833,6 +883,15 @@ struct CalendarRecordingReminderSchedulerTests {
             let removed = Set(removedIdentifiers)
             return (pendingIdentifiers + addedRequests.filter { $0.trigger != nil }.map(\.identifier))
                 .filter { !removed.contains($0) }
+        }
+
+        func pendingNotificationRequestUserInfo() async -> [String: [AnyHashable: Any]] {
+            let removed = Set(removedIdentifiers)
+            var payloads: [String: [AnyHashable: Any]] = [:]
+            for request in addedRequests where request.trigger != nil && !removed.contains(request.identifier) {
+                payloads[request.identifier] = request.content.userInfo
+            }
+            return payloads
         }
 
         func deliveredNotificationRequestIdentifiers() async -> [String] {

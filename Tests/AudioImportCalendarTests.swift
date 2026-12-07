@@ -184,6 +184,7 @@ struct AudioImportCalendarTests {
         precondition(section.contains("ImportCalendarSelection.next("))
         precondition(section.contains("appState.$appleCalendarAuthorization"), "reload when access changes")
         precondition(section.contains("appState.$googleCalendarAccounts"), "reload when a Google account connects, goes, or changes its selection (#929)")
+        precondition(section.contains("$0.health.status == .needsReconnect"), "reload when a Reconnect brings an account back (CodeRabbit #930)")
     }
 
     /// Google event IDs are unique only per calendar.
