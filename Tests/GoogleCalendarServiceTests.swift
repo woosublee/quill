@@ -83,7 +83,7 @@ struct GoogleCalendarServiceTests {
         assert(query["code_challenge"] == "challenge-value")
         assert(query["code_challenge_method"] == "S256")
         assert(query["access_type"] == "offline")
-        assert(query["prompt"] == "consent")
+        assert(query["prompt"] == "select_account consent")
         assert(query["state"] == "state-value")
         assert(query["scope"]?.contains("https://www.googleapis.com/auth/calendar.calendarlist.readonly") == true)
         assert(query["scope"]?.contains("https://www.googleapis.com/auth/calendar.events.readonly") == true)
