@@ -2483,6 +2483,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         googleCalendarAccounts.removeAll { $0.id == accountKey }
         saveGoogleCalendarAccounts()
+        GoogleCalendarTokenKeychain.removeOrphanedLegacyItem(records: googleCalendarAccounts.map(\.record), keychain: Self.googleCalendarTokenKeychain)
         forgetGoogleAccountData(accountKey)
         if calendarSelectionSheetGoogleAccountKey == accountKey {
             calendarSelectionSheetGoogleAccountKey = nil
@@ -4693,6 +4694,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
         self.recordingOverlayLayout = recordingOverlayLayout
         self.overlayWaveformDisplayMode = overlayWaveformDisplayMode
         self.googleCalendarAccounts = storedGoogleCalendarAccounts.map { GoogleCalendarAccountState(record: $0) }
+        // An old sign-in a failed delete left behind (CodeRabbit #930). Only
+        // in the app: a bare test runner has no bundle identifier, so its
+        // Keychain service would be the installed Quill's.
+        if Bundle.main.bundleIdentifier != nil, !storedGoogleCalendarAccounts.isEmpty {
+            GoogleCalendarTokenKeychain.removeOrphanedLegacyItem(records: storedGoogleCalendarAccounts, keychain: Self.googleCalendarTokenKeychain)
+        }
         self.calendarRecordingRemindersEnabled = calendarRecordingRemindersEnabled
         self.calendarRecordingReminderLeadMinutes = calendarRecordingReminderLeadMinutes
         self.calendarRecordingReminderRefreshIntervalMinutes = calendarRecordingReminderRefreshIntervalMinutes
@@ -6572,6 +6579,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             }
             let result: Result<[CalendarEvent], Error>
             var failedCalendarIDs = Set<String>()
+            var isStandIn = false
             if let reused {
                 result = .success(reused)
             } else {
@@ -6599,15 +6607,18 @@ final class AppState: ObservableObject, @unchecked Sendable {
                             )
                         }
                     result = standIn.map { .success($0) } ?? .failure(error)
+                    isStandIn = standIn != nil
                 }
             }
-            google.append(GoogleAccountEventsResult(
+            var accountResult = GoogleAccountEventsResult(
                 accountKey: accountKey,
                 selectedCalendarIDs: account.selectedCalendarIDs,
                 result: result,
                 failedCalendarIDs: failedCalendarIDs,
                 needsReconnect: false
-            ))
+            )
+            accountResult.isStandIn = isStandIn
+            google.append(accountResult)
         }
         let apple: [CalendarEvent]? = appleIDs.isEmpty
             ? nil

@@ -16,6 +16,7 @@ struct GoogleCalendarAccountsTests {
         testLegacyReconnectToAnotherAccountAddsIt()
         testReconnectToDifferentAccountAdds()
         try testCommitOrder()
+        testOrphanedLegacyItemIsRemoved()
         testKeychainAccountNames()
         try testMergeKeepsTheAccountsOwnToken()
         testCompleteness()
@@ -146,6 +147,26 @@ struct GoogleCalendarAccountsTests {
     }
 
     struct SaveFailed: Error {}
+
+    /// The item a connection from before #929 used stays only while an
+    /// account is still filed under it; one a failed delete left behind is
+    /// removed later (CodeRabbit #930).
+    static func testOrphanedLegacyItemIsRemoved() {
+        var calls: [String] = []
+        let keychain = GoogleCalendarTokenKeychain(save: { _, _ in }, delete: { calls.append("delete \($0)") })
+        GoogleCalendarTokenKeychain.removeOrphanedLegacyItem(
+            records: [Record(id: GoogleCalendarAccountKey.legacy, email: nil, selectedCalendarIDs: [])],
+            keychain: keychain
+        )
+        precondition(calls.isEmpty, "a legacy account keeps its item")
+        GoogleCalendarTokenKeychain.removeOrphanedLegacyItem(
+            records: [Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: [])],
+            keychain: keychain
+        )
+        precondition(calls == ["delete oauth-token"], "\(calls)")
+        let failing = GoogleCalendarTokenKeychain(save: { _, _ in }, delete: { _ in throw SaveFailed() })
+        GoogleCalendarTokenKeychain.removeOrphanedLegacyItem(records: [], keychain: failing)
+    }
 
     static func testCommitOrder() throws {
         let token = GoogleCalendarOAuthToken(accessToken: "synthetic-access", refreshToken: "synthetic-refresh", expiresAt: Date(timeIntervalSince1970: 0), accountEmail: nil)

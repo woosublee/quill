@@ -207,6 +207,14 @@ struct GoogleCalendarTokenKeychain {
             try? keychain.delete(GoogleCalendarTokenStore.keychainAccount(forAccountKey: previousKey))
         }
     }
+
+    /// The item a connection from before #929 used is read only while an
+    /// account is filed under it. One a failed delete left behind is
+    /// removed here; a failure now leaves it for the next try.
+    static func removeOrphanedLegacyItem(records: [GoogleCalendarAccountRecord], keychain: GoogleCalendarTokenKeychain) {
+        guard !records.contains(where: { $0.id == GoogleCalendarAccountKey.legacy }) else { return }
+        try? keychain.delete(GoogleCalendarTokenStore.keychainAccount(forAccountKey: GoogleCalendarAccountKey.legacy))
+    }
 }
 
 /// One account's events for an interval.
@@ -220,6 +228,8 @@ struct GoogleAccountEventsResult {
     let needsReconnect: Bool
     /// The account's generation when the read started.
     var generation = 0
+    /// The events are the last ones saved, standing in while offline.
+    var isStandIn = false
 
     var hadPartialFailure: Bool { !failedCalendarIDs.isEmpty }
 

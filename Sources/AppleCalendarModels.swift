@@ -136,10 +136,13 @@ enum CalendarEventCollection {
         var failedCalendarIDs = Set<String>()
         var readCalendarIDs = Set<String>()
         var firstError: Error?
+        // Calendars some account read just now; saved events standing in
+        // for an offline account give way there.
+        let readNow = google.filter { !$0.isStandIn }.reduce(into: Set<String>()) { $0.formUnion($1.readCalendarIDs) }
         for account in google {
             switch account.result {
             case .success(let events):
-                groups.append(events)
+                groups.append(account.isStandIn ? events.filter { !readNow.contains($0.calendarID) } : events)
                 readCalendarIDs.formUnion(account.readCalendarIDs)
                 failedCalendarIDs.formUnion(account.failedCalendarIDs)
             case .failure(let error):

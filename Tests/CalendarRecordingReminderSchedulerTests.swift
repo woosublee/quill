@@ -46,6 +46,7 @@ struct CalendarRecordingReminderSchedulerTests {
         await testKeptCopyFromBeforeARelaunchIsDropped()
         await testKeptCopyLeftByAFailedAddIsDropped()
         await testKeptCopyFromAnOlderBuildIsDropped()
+        await testKeptCopyStaysWhenItsReplacementIsNotShown()
         print("CalendarRecordingReminderSchedulerTests passed")
     }
 
@@ -648,6 +649,31 @@ struct CalendarRecordingReminderSchedulerTests {
         assert(manager.removedIdentifiers.contains(workID), "the copy the failed add left behind goes")
     }
 
+    /// A kept reminder gives way to the same meeting from another calendar
+    /// only once that one was shown or scheduled (CodeRabbit #930).
+    @MainActor
+    private static func testKeptCopyStaysWhenItsReplacementIsNotShown() async {
+        let start = Date().addingTimeInterval(1_800).timeIntervalSince1970
+        let work = calendarEvent(calendarID: "work:cal", id: "w1", title: "Sync", start: start, end: start + 1_800)
+        let personal = calendarEvent(calendarID: "personal:cal", id: "p1", title: "Sync", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []) }
+        let box = Box()
+        let manager = FakeNotificationManager()
+        manager.tracksAddedAsPending = true
+        let scheduler = CalendarRecordingReminderScheduler(notificationManager: manager) { _, _, _ in box.value }
+        box.value = CalendarReminderEvents(events: [work], keptCalendarIDs: [])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        let workID = CalendarRecordingReminderScheduler.notificationIdentifier(for: work, leadMinutes: 10)
+        // The lead time is now past, so the personal copy is due at once.
+        manager.failsImmediate = true
+        box.value = CalendarReminderEvents(events: [personal], keptCalendarIDs: ["work:cal"])
+        _ = try? await scheduler.rescheduleNow(leadMinutes: [40])
+        assert(!manager.removedIdentifiers.contains(workID), "the work reminder stays while its replacement couldn't be shown")
+        manager.failsImmediate = false
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [40])
+        assert(manager.removedIdentifiers.contains(workID), "and goes once the replacement was shown")
+    }
+
     /// A reminder an older build scheduled has no end saved; it still gives
     /// way to the same meeting by title and start (CodeRabbit #930).
     @MainActor
@@ -937,7 +963,10 @@ struct CalendarRecordingReminderSchedulerTests {
             []
         }
 
+        var failsImmediate = false
+
         func sendImmediateNotification(_ request: UNNotificationRequest) async -> Bool {
+            if failsImmediate { return false }
             addedIdentifiers.append(request.identifier)
             addedRequests.append(request)
             return true

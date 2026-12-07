@@ -309,6 +309,7 @@ final class CalendarRecordingReminderScheduler {
         guard generation == refreshGeneration else { return 0 }
 
         var deliveredCount = 0
+        var didFailImmediate = false
         for schedule in plan.immediate where !immediateNotifiedIDs.contains(schedule.identifier) && !isExternallyHandled(schedule) {
             try Task.checkCancellation()
             guard generation == refreshGeneration else { return deliveredCount }
@@ -326,7 +327,13 @@ final class CalendarRecordingReminderScheduler {
                     pendingToRemove.insert(schedule.identifier)
                 }
                 deliveredCount += 1
+            } else {
+                didFailImmediate = true
             }
+        }
+        // A kept calendar's reminder stays until what replaced it was shown.
+        if didFailImmediate {
+            pendingToRemove = pendingToRemove.filter { !Self.isReminder($0, inAnyOf: keptCalendarIDs) }
         }
 
         var scheduledCount = 0

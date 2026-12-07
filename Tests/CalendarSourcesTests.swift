@@ -161,6 +161,9 @@ struct CalendarSourcesTests {
         precondition(appState.contains("return CalendarReminderEvents(events: combined.events, keptCalendarIDs: combined.failedGoogleCalendarIDs)"), "a failed account keeps its reminders")
         precondition(appState.contains("GoogleCalendarMatchCompleteness.isComplete(google)"), "matching waits only for accounts that can come back")
         precondition(appState.components(separatedBy: "self.googleReadIsCurrent(read.google)").count == 3, "both match lookups drop reads from accounts changed since")
+        // An old sign-in a failed delete left in the Keychain goes at launch
+        // and on the next Disconnect (CodeRabbit #930).
+        precondition(appState.components(separatedBy: "GoogleCalendarTokenKeychain.removeOrphanedLegacyItem(").count == 3, "launch and Disconnect remove an orphaned legacy item")
         // A long address shortens in the middle instead of pushing the row's
         // buttons out of a narrow Settings window (CodeRabbit #930).
         let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
@@ -347,6 +350,18 @@ struct CalendarSourcesTests {
             apple: nil
         )
         precondition(mixed.failedGoogleCalendarIDs == ["broken"], "\(mixed.failedGoogleCalendarIDs)")
+        // An offline account's saved events give way where another account
+        // read the same calendar now: a meeting deleted since stays gone.
+        var saved = account("me@example.com", ["shared", "mine"], .success([
+            googleEvent("old", "Deleted", 3_000, calendarID: "shared"),
+            googleEvent("keep", "Mine", 4_000, calendarID: "mine")
+        ]))
+        saved.isStandIn = true
+        let standIn = try CalendarEventCollection.combine(
+            google: [saved, account("side@example.com", ["shared"], .success([]))],
+            apple: nil
+        )
+        precondition(standIn.events.map(\.id) == ["keep"], "\(standIn.events.map(\.id))")
     }
 
     static func testCombineThrowsOnlyWhenEverySourceFails() throws {
