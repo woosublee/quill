@@ -8,6 +8,25 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.6.0] - 2026-12-08
+
+### Added
+
+- **Connect more than one Google account for calendars.** Settings › Calendar lists each Google account on its own row with its own calendars, Sync Now, Reconnect, and Disconnect, and Add Google Account… connects another. Reminders, meeting titles, and the import sheet read every account, and an account that can't be read right now keeps its meetings' reminders until it can. Your current Google connection carries over as the first account.
+- **Qwen3-ASR 1.7B for on-device transcription.** A larger, more accurate Qwen speech model, listed under Qwen3-ASR 0.6B.
+
+### Changed
+
+- **Qwen3.5 4B replaces Qwen2.5 7B for on-device cleanup and summaries.** If Qwen2.5 7B is installed, its row offers Update Now. Qwen2.5 7B keeps working while the new model downloads, and your choices move to Qwen3.5 4B once it is ready.
+- **Installed local models can be updated.** A model whose files have a newer release shows "Update available" and keeps working until you update. Qwen3-ASR 0.6B offers this for its re-uploaded files.
+- **Updated on-device engines** to whisper.cpp 1.9.6 and llama.cpp 1.1.1.
+
+### Fixed
+
+- **New downloads of Qwen3-ASR 0.6B work again.** Every local model now downloads the exact files Quill checks, so a re-upload on Hugging Face can't break a download.
+- **Local transcription with the re-uploaded Qwen3-ASR files no longer fails** to start.
+
+
 ## [1.5.3] - 2026-12-04
 
 ### Fixed
