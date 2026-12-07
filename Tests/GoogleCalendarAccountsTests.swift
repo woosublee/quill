@@ -16,8 +16,10 @@ struct GoogleCalendarAccountsTests {
         testReconnectToDifferentAccountAdds()
         try testCommitOrder()
         testKeychainAccountNames()
+        try testMergeKeepsTheAccountsOwnToken()
         testCompleteness()
         testPendingReconnectFollowsRekey()
+        testCancelledSignInIsNotAnError()
         print("GoogleCalendarAccountsTests passed")
     }
 
@@ -148,6 +150,22 @@ struct GoogleCalendarAccountsTests {
         precondition(failCalls.isEmpty, "old item kept")
     }
 
+    /// A connection from before #929 merging into an account signed in
+    /// since keeps that account's own, newer token; only the old item goes.
+    static func testMergeKeepsTheAccountsOwnToken() throws {
+        precondition(GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .refreshedExisting))
+        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: true, outcome: .refreshedExisting), "a sign-in's token is the newest")
+        precondition(!GoogleCalendarAccountList.keepsExistingToken(isSignIn: false, outcome: .adoptedByLegacy))
+
+        let records = [Record(id: "me@example.com", email: "me@example.com", selectedCalendarIDs: ["a", "b"])]
+        let defaults = freshDefaults("commit-keep")
+        var calls: [String] = []
+        let keychain = GoogleCalendarTokenKeychain(save: { _, account in calls.append("save \(account)") }, delete: { account in calls.append("delete \(account)") })
+        try GoogleCalendarTokenKeychain.commit(token: nil, records: records, previousKey: "legacy", newKey: "me@example.com", defaults: defaults, keychain: keychain)
+        precondition(calls == ["delete oauth-token"], "\(calls)")
+        precondition(Record.load(from: defaults) == records)
+    }
+
     struct FetchFailure: Error {}
 
     static func result(partial: Bool = false, fails: Bool = false, needsReconnect: Bool = false) -> GoogleAccountEventsResult {
@@ -173,6 +191,15 @@ struct GoogleCalendarAccountsTests {
         precondition(adding.movingAccount(from: "legacy", to: "me@example.com") == adding, "an Add stays an Add")
         let other = PendingGoogleSignIn(replacingAccountKey: "side@example.com")
         precondition(other.movingAccount(from: "legacy", to: "me@example.com") == other)
+    }
+
+    /// Cancel stops a sign-in quietly, even when it lands during a network
+    /// read, which then fails as a cancelled request.
+    static func testCancelledSignInIsNotAnError() {
+        precondition(GoogleSignInCancellation.isCancellation(CancellationError(), taskIsCancelled: false))
+        precondition(GoogleSignInCancellation.isCancellation(URLError(.cancelled), taskIsCancelled: false))
+        precondition(GoogleSignInCancellation.isCancellation(URLError(.timedOut), taskIsCancelled: true))
+        precondition(!GoogleSignInCancellation.isCancellation(URLError(.timedOut), taskIsCancelled: false))
     }
 
     static func testKeychainAccountNames() {

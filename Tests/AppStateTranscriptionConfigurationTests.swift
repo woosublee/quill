@@ -250,6 +250,7 @@ struct AppStateTranscriptionConfigurationTests {
         await testGoogleCalendarRefreshMarksOfflineWithoutNetwork()
         await testRefreshedTokenIsNotSavedAfterDisconnect()
         await testStaleListReadDoesNotOverwriteNewSignIn()
+        await testLegacyConnectionIsFiledUnderItsAccount()
         await testGoogleCalendarSuccessClearsOffline()
         await testGoogleCalendarOfflineKeepsLastCheckedTime()
         await testCalendarTabLoadsGoogleCalendarsOnlyOnce()
@@ -3858,6 +3859,37 @@ struct AppStateTranscriptionConfigurationTests {
             AppState.googleCalendarTokenLoader = originalTokenLoader
             AppState.googleCalendarServiceFactory = originalServiceFactory
         }
+    }
+
+    /// A connection from before #929 learns its account from its first
+    /// calendar list: one row under the address, the same selection, the
+    /// token moved to the address's Keychain item and the old one deleted.
+    private static func testLegacyConnectionIsFiledUnderItsAccount() async {
+        let restore = connectGoogleForTest { request in
+            let body = Data(#"{"items":[{"id":"User@Example.com","summary":"Me","primary":true},{"id":"team-cal","summary":"Team"}]}"#.utf8)
+            return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        defer { restore() }
+        UserDefaults.standard.set(Data(#"["team-cal"]"#.utf8), forKey: "google_calendar_selected_ids")
+        let appState = makeAppState()
+        final class Calls: @unchecked Sendable { var items: [String] = [] }
+        let calls = Calls()
+        AppState.googleCalendarTokenKeychain = GoogleCalendarTokenKeychain(
+            save: { _, account in calls.items.append("save \(account)") },
+            delete: { account in calls.items.append("delete \(account)") }
+        )
+        assert(appState.googleCalendarAccounts.map(\.id) == ["legacy"])
+        await appState.loadGoogleCalendars(force: true)
+        let (ids, selected, calendars) = await MainActor.run {
+            (appState.googleCalendarAccounts.map(\.id),
+             appState.googleCalendarAccounts.first?.selectedCalendarIDs,
+             appState.availableGoogleCalendars(accountKey: "user@example.com").map(\.id))
+        }
+        assert(ids == ["user@example.com"], "\(ids)")
+        assert(selected == ["team-cal"])
+        assert(calendars == ["User@Example.com", "team-cal"])
+        assert(calls.items == ["save oauth-token.user@example.com", "delete oauth-token"], "\(calls.items)")
+        assert(GoogleCalendarAccountRecord.load(from: .standard)?.map(\.id) == ["user@example.com"])
     }
 
     /// A calendar-list read that started before a new sign-in for the same

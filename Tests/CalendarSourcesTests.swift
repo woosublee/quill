@@ -16,6 +16,7 @@ struct CalendarSourcesTests {
         try testCombineKeepsOtherAccountsWhenOneFails()
         try testCombineThrowsOnlyWhenEverySourceFails()
         try testDuplicateMeetingKeepsEarlierAccount()
+        try testSharedCalendarReadByAnotherAccountIsNotKept()
         try testAppStateCalendarWiringContract()
         testGroupsBySourceInFirstSeenOrder()
         testSharedGroupingKeepsAccountsApartAndSortsLikeFinder()
@@ -151,6 +152,9 @@ struct CalendarSourcesTests {
         precondition(adopted.contains("GoogleCalendarAccountList.applySignIn("))
         precondition(adopted.contains("GoogleCalendarTokenKeychain.commit("))
         precondition(adopted.contains("pendingGoogleSignIn = pending.movingAccount(from: movedFrom, to: newKey)"), "a pending Reconnect follows the re-key")
+        // Cancel wins over a sign-in finishing at the same moment.
+        precondition(connect.contains("guard self.pendingGoogleSignIn != nil else { throw CancellationError() }"))
+        precondition(connect.contains("GoogleSignInCancellation.isCancellation(error, taskIsCancelled: Task.isCancelled)"))
         let cancel = block(appState, from: "func cancelGoogleCalendarConnection()", to: "\n    }\n")
         precondition(cancel.contains("pendingGoogleSignIn = nil"), "cancel drops the pending row")
         precondition(appState.contains("return CalendarReminderEvents(events: combined.events, keptCalendarIDs: combined.failedGoogleCalendarIDs)"), "a failed account keeps its reminders")
@@ -202,6 +206,7 @@ struct CalendarSourcesTests {
         precondition(row.contains("account: nil"), "the email is the title, not in the status line")
         precondition(row.contains("presentation.choosesCalendarsProminently"), "Choose Calendars… stands out with nothing selected")
         precondition(row.contains(".borderedProminent"))
+        precondition(row.contains("appState.dismissGoogleSignInMessage()"), "the already-connected note can be closed")
         precondition(settings.contains("\"Add Google Account…\""))
         precondition(settings.contains("\"Finish signing in to Google in your browser\""))
         let sheet = block(settings, from: "private struct CalendarSelectionSheet: View", to: "    var body: some View")
@@ -303,6 +308,28 @@ struct CalendarSourcesTests {
         )
         precondition(combined.events.map(\.id) == ["a1", "b1"], "\(combined.events.map(\.id))")
         precondition(combined.failedGoogleCalendarIDs == ["me@example.com", "team-cal"])
+    }
+
+    /// A calendar selected in a failed account and also read in full by a
+    /// healthy one is current, so its old reminders aren't kept.
+    static func testSharedCalendarReadByAnotherAccountIsNotKept() throws {
+        let combined = try CalendarEventCollection.combine(
+            google: [
+                account("me@example.com", ["me@example.com", "holidays"], .failure(FetchFailure())),
+                account("side@example.com", ["side@example.com", "holidays"], .success([]))
+            ],
+            apple: nil
+        )
+        precondition(combined.failedGoogleCalendarIDs == ["me@example.com"], "\(combined.failedGoogleCalendarIDs)")
+        // A healthy account that missed some calendars doesn't vouch for them.
+        let partial = try CalendarEventCollection.combine(
+            google: [
+                account("me@example.com", ["holidays"], .failure(FetchFailure())),
+                account("side@example.com", ["holidays"], .success([]), partial: true)
+            ],
+            apple: nil
+        )
+        precondition(partial.failedGoogleCalendarIDs == ["holidays"])
     }
 
     static func testCombineThrowsOnlyWhenEverySourceFails() throws {

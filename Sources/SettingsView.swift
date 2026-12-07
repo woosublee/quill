@@ -915,10 +915,22 @@ struct CalendarSettingsView: View {
             }
 
             if let message = appState.googleSignInMessage, message.accountKey == account.id {
-                Text(verbatim: message.text)
-                    .font(.caption)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(verbatim: message.text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        appState.dismissGoogleSignInMessage()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                    }
+                    .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .help(localizedCatalogString("Close"))
+                    .accessibilityLabel(localizedCatalogString("Close"))
+                }
             }
         }
     }

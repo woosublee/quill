@@ -2598,6 +2598,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     throw GoogleCalendarHealthError.needsReconnect
                 }
                 try await MainActor.run {
+                    // Cancel runs on the main actor and clears the pending
+                    // sign-in, so checking here can't miss one (#929).
+                    guard self.pendingGoogleSignIn != nil else { throw CancellationError() }
+                    try Task.checkCancellation()
                     try self.adoptGoogleSignIn(
                         token: token,
                         calendars: calendars,
@@ -2607,12 +2611,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
                         isSignIn: true
                     )
                 }
-            } catch is CancellationError {
-                await MainActor.run {
-                    self.pendingGoogleSignIn = nil
-                    self.googleCalendarConnectionTask = nil
-                }
             } catch {
+                // Cancel already cleared the sign-in; a newer one may have
+                // started since, so a cancelled one leaves everything alone.
+                guard !GoogleSignInCancellation.isCancellation(error, taskIsCancelled: Task.isCancelled) else { return }
                 await MainActor.run {
                     self.googleSignInMessage = GoogleSignInMessage(accountKey: accountKey, text: error.localizedDescription)
                     self.pendingGoogleSignIn = nil
@@ -2646,7 +2648,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             ? GoogleCalendarAccountKey.legacy
             : nil
         try GoogleCalendarTokenKeychain.commit(
-            token: token,
+            token: GoogleCalendarAccountList.keepsExistingToken(isSignIn: isSignIn, outcome: outcome) ? nil : token,
             records: records,
             previousKey: movedFrom,
             newKey: newKey,

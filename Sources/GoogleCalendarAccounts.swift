@@ -135,6 +135,13 @@ enum GoogleCalendarAccountList {
         return (records, .added)
     }
 
+    /// A connection from before #929 found to be an account already listed
+    /// brings an older token than the one that account signed in with; the
+    /// account keeps its own.
+    static func keepsExistingToken(isSignIn: Bool, outcome: GoogleCalendarSignInOutcome) -> Bool {
+        !isSignIn && outcome == .refreshedExisting
+    }
+
     static func removing(_ key: String, from records: [GoogleCalendarAccountRecord]) -> [GoogleCalendarAccountRecord] {
         records.filter { $0.id != key }
     }
@@ -155,15 +162,18 @@ struct GoogleCalendarTokenKeychain {
 
     /// `previousKey` is the key the account was filed under before this
     /// sign-in (a legacy account learning its key), never another account.
+    /// A nil `token` leaves the account's saved one as it is.
     static func commit(
-        token: GoogleCalendarOAuthToken,
+        token: GoogleCalendarOAuthToken?,
         records: [GoogleCalendarAccountRecord],
         previousKey: String?,
         newKey: String,
         defaults: UserDefaults,
         keychain: GoogleCalendarTokenKeychain
     ) throws {
-        try keychain.save(token, GoogleCalendarTokenStore.keychainAccount(forAccountKey: newKey))
+        if let token {
+            try keychain.save(token, GoogleCalendarTokenStore.keychainAccount(forAccountKey: newKey))
+        }
         GoogleCalendarAccountRecord.save(records, to: defaults)
         if let previousKey, previousKey != newKey {
             keychain.delete(GoogleCalendarTokenStore.keychainAccount(forAccountKey: previousKey))
@@ -214,4 +224,14 @@ struct PendingGoogleSignIn: Equatable {
 struct GoogleSignInMessage: Equatable {
     let accountKey: String?
     let text: String
+}
+
+/// Whether a sign-in stopped because the person cancelled it. Cancel
+/// during a network read surfaces as a cancelled request, not an error to
+/// show.
+enum GoogleSignInCancellation {
+    static func isCancellation(_ error: Error, taskIsCancelled: Bool) -> Bool {
+        if taskIsCancelled || error is CancellationError { return true }
+        return (error as? URLError)?.code == .cancelled
+    }
 }

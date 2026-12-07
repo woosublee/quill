@@ -122,7 +122,7 @@ enum CalendarEventCollection {
     struct Combined {
         let events: [CalendarEvent]
         /// The selected calendars of the Google accounts that couldn't be
-        /// read.
+        /// read, less any another account read in full.
         let failedGoogleCalendarIDs: Set<String>
     }
 
@@ -133,11 +133,15 @@ enum CalendarEventCollection {
     static func combine(google: [GoogleAccountEventsResult], apple: [CalendarEvent]?) throws -> Combined {
         var groups: [[CalendarEvent]] = []
         var failedCalendarIDs = Set<String>()
+        var readCalendarIDs = Set<String>()
         var firstError: Error?
         for account in google {
             switch account.result {
             case .success(let events):
                 groups.append(events)
+                if !account.hadPartialFailure {
+                    readCalendarIDs.formUnion(account.selectedCalendarIDs)
+                }
             case .failure(let error):
                 failedCalendarIDs.formUnion(account.selectedCalendarIDs)
                 firstError = firstError ?? error
@@ -148,7 +152,10 @@ enum CalendarEventCollection {
         } else if groups.isEmpty, let firstError {
             throw firstError
         }
-        return Combined(events: CalendarEventMerger.merge(groups), failedGoogleCalendarIDs: failedCalendarIDs)
+        return Combined(
+            events: CalendarEventMerger.merge(groups),
+            failedGoogleCalendarIDs: failedCalendarIDs.subtracting(readCalendarIDs)
+        )
     }
 }
 
