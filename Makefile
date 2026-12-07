@@ -890,7 +890,7 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/CalendarEventMatcherTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/CalendarRecordingReminderPlannerTests.swift -o $(TEST_BUILD_DIR)/CalendarRecordingReminderPlannerTests
 	@$(TEST_BUILD_DIR)/CalendarRecordingReminderPlannerTests
-	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/CalendarIntegrationModels.swift Sources/AppleCalendarModels.swift Sources/SVGPath.swift Sources/GoogleLogoMark.swift Tests/CalendarSourcesTests.swift -o $(TEST_BUILD_DIR)/CalendarSourcesTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/CalendarIntegrationModels.swift Sources/AppleCalendarModels.swift Sources/GoogleCalendarTokenStore.swift Sources/GoogleCalendarAccounts.swift Sources/SVGPath.swift Sources/GoogleLogoMark.swift Tests/CalendarSourcesTests.swift -o $(TEST_BUILD_DIR)/CalendarSourcesTests
 	@$(TEST_BUILD_DIR)/CalendarSourcesTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/CalendarIntegrationModels.swift Sources/GoogleCalendarTokenStore.swift Sources/GoogleCalendarAccounts.swift Tests/GoogleCalendarAccountsTests.swift -o $(TEST_BUILD_DIR)/GoogleCalendarAccountsTests
 	@$(TEST_BUILD_DIR)/GoogleCalendarAccountsTests

@@ -169,8 +169,8 @@ struct AudioImportCalendarSection: View {
         // Reload after Calendar Settings… connects, reconnects, grants access,
         // or changes which calendars are selected.
         .onReceive(
-            appState.$googleCalendarConnection
-                .map { "\($0.isConnected)|\($0.selectedCalendarIDs.sorted())" }
+            appState.$googleCalendarAccounts
+                .map { $0.map { "\($0.id)|\($0.selectedCalendarIDs.sorted())" }.joined(separator: ";") }
                 .removeDuplicates()
                 .dropFirst()
         ) { _ in

@@ -117,7 +117,8 @@ struct AudioImportCalendarTests {
     static func testAppStateImportWiring() throws {
         let source = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
         precondition(source.contains("func calendarDayEvents(on day: Date) async -> CalendarDayEventsResult"))
-        precondition(source.contains("toleratesGoogleFailure: true"), "Apple events survive a Google failure")
+        // A failed Google account is left out of the merge, so Apple events stay (#929).
+        precondition(source.contains("(try? CalendarEventCollection.combine(google: google, apple: apple).events) ?? []"), "Apple events survive a Google failure")
         precondition(source.contains("recordingTime: AudioFileRecordingTime?,\n        calendarEvent: CalendarEvent?"))
         precondition(source.contains("timestamp: recordingTime?.end ?? startedAt"))
         precondition(source.contains("recordingStartedAt: recordingTime?.start"))
@@ -182,7 +183,7 @@ struct AudioImportCalendarTests {
         precondition(section.contains("guard !dayChosenByUser"), "a late metadata read does not move the user's date")
         precondition(section.contains("ImportCalendarSelection.next("))
         precondition(section.contains("appState.$appleCalendarAuthorization"), "reload when access changes")
-        precondition(section.contains("$0.isConnected"), "reload when Google connects")
+        precondition(section.contains("appState.$googleCalendarAccounts"), "reload when a Google account connects, goes, or changes its selection (#929)")
     }
 
     /// Google event IDs are unique only per calendar.

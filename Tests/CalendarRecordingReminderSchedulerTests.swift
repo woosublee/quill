@@ -37,6 +37,8 @@ struct CalendarRecordingReminderSchedulerTests {
         await testScheduledReminderCreatesInAppTimerAndKeepsLocalFallback()
         await testScheduledReminderDelaysLocalFallbackPastInAppFireDate()
         await testExternallyHandledReminderSuppressesSameEventInAppPresentation()
+        await testFailedCalendarsKeepTheirPendingReminders()
+        await testKeptReminderStillGetsInAppTimer()
         print("CalendarRecordingReminderSchedulerTests passed")
     }
 
@@ -534,6 +536,50 @@ struct CalendarRecordingReminderSchedulerTests {
         assert(presenter.presentedIdentifiers.isEmpty)
         assert(notificationManager.addedIdentifiers.isEmpty)
         assert(Set(notificationManager.removedIdentifiers) == [tenMinuteIdentifier, oneMinuteIdentifier])
+    }
+
+    /// A Google account that couldn't be read keeps the reminders already
+    /// scheduled for its calendars (#929). Calendar IDs may hold ":".
+    @MainActor
+    private static func testFailedCalendarsKeepTheirPendingReminders() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let holiday = calendarEvent(calendarID: "en.south_korea#holiday@group.v.calendar.google.com", id: "h1", start: start, end: start + 1_800)
+        let kept = calendarEvent(calendarID: "team:cal", id: "k1", start: start, end: start + 1_800)
+        let prefixOnly = calendarEvent(calendarID: "team", id: "p1", start: start, end: start + 1_800)
+        let ids = [holiday, kept, prefixOnly].map { CalendarRecordingReminderScheduler.notificationIdentifier(for: $0, leadMinutes: 5) }
+        let notificationManager = FakeNotificationManager(pendingIdentifiers: ids)
+        let scheduler = CalendarRecordingReminderScheduler(notificationManager: notificationManager) { _, _, _ in
+            CalendarReminderEvents(events: [], keptCalendarIDs: ["team:cal"])
+        }
+
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [5])
+
+        assert(Set(notificationManager.removedIdentifiers) == [ids[0], ids[2]], "\(notificationManager.removedIdentifiers)")
+        assert(CalendarRecordingReminderScheduler.isReminder(ids[1], inAnyOf: ["team:cal"]))
+        assert(!CalendarRecordingReminderScheduler.isReminder(ids[2], inAnyOf: ["team:cal"]))
+        // The other way round can't be told apart ("team" + "cal:k1…" reads
+        // the same); it only keeps an extra reminder, never drops one.
+    }
+
+    @MainActor
+    private static func testKeptReminderStillGetsInAppTimer() async {
+        let start = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let event = calendarEvent(calendarID: "team:cal", id: "k1", start: start, end: start + 1_800)
+        final class Box { var value = CalendarReminderEvents(events: [], keptCalendarIDs: []) }
+        let box = Box()
+        box.value = CalendarReminderEvents(events: [event], keptCalendarIDs: [])
+        let presenter = FakeInAppPresenter()
+        let scheduler = CalendarRecordingReminderScheduler(
+            notificationManager: FakeNotificationManager(),
+            inAppPresenter: presenter
+        ) { _, _, _ in box.value }
+
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        assert(scheduler.pendingInAppReminderFireDates().count == 1)
+        box.value = CalendarReminderEvents(events: [], keptCalendarIDs: ["team:cal"])
+        _ = try! await scheduler.rescheduleNow(leadMinutes: [10])
+        assert(scheduler.pendingInAppReminderFireDates().count == 1, "the kept reminder still shows in the app")
+        withExtendedLifetime(presenter) {}
     }
 
     private static func calendarEvent(

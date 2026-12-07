@@ -7,6 +7,7 @@ struct GoogleCalendarAccountsTests {
         testKeyIsTrimmedLowercasedPrimaryID()
         testMigrationMovesLegacyConnection()
         testMigrationIsANoOpWithoutLegacyConnection()
+        testMigrationDropsCorruptMetadata()
         testMigrationReadsSavedAccountsFirst()
         testSignInAddsNewAccount()
         testSignInToExistingAccountRefreshes()
@@ -15,6 +16,7 @@ struct GoogleCalendarAccountsTests {
         testReconnectToDifferentAccountAdds()
         try testCommitOrder()
         testKeychainAccountNames()
+        testCompleteness()
         print("GoogleCalendarAccountsTests passed")
     }
 
@@ -34,10 +36,11 @@ struct GoogleCalendarAccountsTests {
 
     static func testMigrationMovesLegacyConnection() {
         let defaults = freshDefaults("migrate")
-        defaults.set(Data(#"{"accountEmail":null}"#.utf8), forKey: "google_calendar_connection_metadata")
-        defaults.set(["primary-cal", "team-cal"], forKey: "google_calendar_selected_ids")
+        defaults.set(Data(#"{"accountEmail":"me@example.com"}"#.utf8), forKey: "google_calendar_connection_metadata")
+        // Saved as JSON, the way AppState.saveStringSet writes it.
+        defaults.set(Data(#"["primary-cal","team-cal"]"#.utf8), forKey: "google_calendar_selected_ids")
         let records = GoogleCalendarAccountMigration.run(defaults: defaults)
-        let expected = [Record(id: "legacy", email: nil, selectedCalendarIDs: ["primary-cal", "team-cal"])]
+        let expected = [Record(id: "legacy", email: "me@example.com", selectedCalendarIDs: ["primary-cal", "team-cal"])]
         precondition(records == expected, "\(records)")
         precondition(Record.load(from: defaults) == expected, "accounts are saved")
         precondition(defaults.object(forKey: "google_calendar_connection_metadata") == nil, "metadata removed")
@@ -48,6 +51,15 @@ struct GoogleCalendarAccountsTests {
         let defaults = freshDefaults("noop")
         precondition(GoogleCalendarAccountMigration.run(defaults: defaults) == [])
         precondition(defaults.object(forKey: Record.storageKey) == nil, "nothing written")
+    }
+
+    /// Corrupt metadata was never a connection: it is cleared, as before.
+    static func testMigrationDropsCorruptMetadata() {
+        let defaults = freshDefaults("corrupt")
+        defaults.set(Data("not-json".utf8), forKey: "google_calendar_connection_metadata")
+        precondition(GoogleCalendarAccountMigration.run(defaults: defaults) == [])
+        precondition(defaults.object(forKey: "google_calendar_connection_metadata") == nil)
+        precondition(defaults.object(forKey: Record.storageKey) == nil)
     }
 
     static func testMigrationReadsSavedAccountsFirst() {
@@ -133,6 +145,22 @@ struct GoogleCalendarAccountsTests {
         } catch is SaveFailed {}
         precondition(Record.load(from: failDefaults) == nil, "records untouched")
         precondition(failCalls.isEmpty, "old item kept")
+    }
+
+    struct FetchFailure: Error {}
+
+    static func result(partial: Bool = false, fails: Bool = false, needsReconnect: Bool = false) -> GoogleAccountEventsResult {
+        GoogleAccountEventsResult(accountKey: "me@example.com", selectedCalendarIDs: ["c1"], result: fails ? .failure(FetchFailure()) : .success([]), hadPartialFailure: partial, needsReconnect: needsReconnect)
+    }
+
+    /// An account only the person can bring back doesn't hold up note
+    /// matching for the others; a passing failure still does.
+    static func testCompleteness() {
+        precondition(GoogleCalendarMatchCompleteness.isComplete([result()]))
+        precondition(GoogleCalendarMatchCompleteness.isComplete([result(), result(fails: true, needsReconnect: true)]))
+        precondition(!GoogleCalendarMatchCompleteness.isComplete([result(), result(fails: true)]))
+        precondition(!GoogleCalendarMatchCompleteness.isComplete([result(partial: true)]))
+        precondition(GoogleCalendarMatchCompleteness.isComplete([]))
     }
 
     static func testKeychainAccountNames() {

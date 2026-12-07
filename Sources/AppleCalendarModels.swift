@@ -119,28 +119,36 @@ enum CalendarSelectionSummary {
 }
 
 enum CalendarEventCollection {
-    /// `nil` means that source is not in use. Note titles can use Apple
-    /// events alone when Google fails (`toleratesGoogleFailure`); reminder
-    /// scheduling cannot, because a partial list would remove reminders
-    /// already scheduled for Google meetings.
-    static func combine(
-        google: Result<[CalendarEvent], Error>?,
-        apple: [CalendarEvent]?,
-        toleratesGoogleFailure: Bool
-    ) throws -> [CalendarEvent] {
+    struct Combined {
+        let events: [CalendarEvent]
+        /// The selected calendars of the Google accounts that couldn't be
+        /// read.
+        let failedGoogleCalendarIDs: Set<String>
+    }
+
+    /// Every Google account's events, in account order, then Apple's, with
+    /// meetings that arrive twice kept once (the earlier source wins). An
+    /// account that failed is left out; the call throws only when no
+    /// source could be read (#929).
+    static func combine(google: [GoogleAccountEventsResult], apple: [CalendarEvent]?) throws -> Combined {
         var groups: [[CalendarEvent]] = []
-        switch google {
-        case .success(let events):
-            groups.append(events)
-        case .failure(let error):
-            if apple == nil || !toleratesGoogleFailure { throw error }
-        case nil:
-            break
+        var failedCalendarIDs = Set<String>()
+        var firstError: Error?
+        for account in google {
+            switch account.result {
+            case .success(let events):
+                groups.append(events)
+            case .failure(let error):
+                failedCalendarIDs.formUnion(account.selectedCalendarIDs)
+                firstError = firstError ?? error
+            }
         }
         if let apple {
             groups.append(apple)
+        } else if groups.isEmpty, let firstError {
+            throw firstError
         }
-        return CalendarEventMerger.merge(groups)
+        return Combined(events: CalendarEventMerger.merge(groups), failedGoogleCalendarIDs: failedCalendarIDs)
     }
 }
 
@@ -148,14 +156,12 @@ enum CalendarReminderAvailability {
     /// Reminders and title matching need at least one source with selected
     /// calendars Quill can read.
     static func isAvailable(
-        googleConnected: Bool,
         googleSelected: Int,
         appleRowState: AppleCalendarRowState,
         appleSelected: Int
     ) -> Bool {
-        let google = googleConnected && googleSelected > 0
         let apple = appleRowState == .connected(needsSelection: false) && appleSelected > 0
-        return google || apple
+        return googleSelected > 0 || apple
     }
 }
 
@@ -210,6 +216,36 @@ enum GoogleCalendarAccount {
             return email
         }
         return calendars.first(where: \.primary)?.id
+    }
+}
+
+/// How a Google account's row reads in Settings (#929): the account as its
+/// title, its selected calendars beside it, and Choose Calendars… standing
+/// out while nothing is selected, as on the Apple row.
+struct GoogleCalendarAccountRowPresentation: Equatable {
+    let title: String
+    let selectionNames: [String]
+    let choosesCalendarsProminently: Bool
+
+    init(account: GoogleCalendarAccountState, calendars: [GoogleCalendarInfo]) {
+        // Product name for a connection that hasn't named its account yet.
+        title = GoogleCalendarAccount.label(accountEmail: account.email, calendars: calendars) ?? "Google Calendar"
+        let selected = account.selectedCalendarIDs
+        selectionNames = calendars.filter { selected.contains($0.id) }.map(\.displayName)
+        choosesCalendarsProminently = selected.isEmpty
+    }
+}
+
+/// What the Google part of Calendar Connections shows (#929).
+enum GoogleCalendarSectionLayout: Equatable {
+    /// Today's single "Google Calendar · Not connected · Connect" row.
+    case notConnected
+    /// One row per account, then the signing-in row or Add Google Account….
+    case accounts(showsPending: Bool, showsAddRow: Bool)
+
+    static func make(accountCount: Int, isSigningIn: Bool) -> GoogleCalendarSectionLayout {
+        guard accountCount > 0 || isSigningIn else { return .notConnected }
+        return .accounts(showsPending: isSigningIn, showsAddRow: !isSigningIn)
     }
 }
 

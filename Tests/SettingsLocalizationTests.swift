@@ -252,7 +252,12 @@ struct SettingsLocalizationTests {
             "%@ connects as soon as it’s on.": "켜면 %@ 앱이 바로 연결돼요.",
             "More": "더 보기",
             "Last checked %@": "마지막 확인 %@",
-            "%@, %@ and %lld more": "%@, %@ 외 %lld개"
+            "%@, %@ and %lld more": "%@, %@ 외 %lld개",
+            // Several Google accounts (#929).
+            "Add Google Account…": "Google 계정 추가…",
+            "Finish signing in to Google in your browser": "브라우저에서 Google 로그인을 마쳐 주세요",
+            "%@ is already connected. Quill refreshed its sign-in.": "%@는 이미 연결돼 있어요. 로그인 정보를 새로 고쳤어요.",
+            "New account": "새 계정"
         ]
         for (key, ko) in expected {
             assert(localizedCatalogString(key, language: "en", bundle: bundle) == key, "Missing en for \(key)")
@@ -266,10 +271,10 @@ struct SettingsLocalizationTests {
         let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
         assert(settings.contains("SettingsCard(\"Calendar Connections\""))
         assert(!settings.contains("SettingsCard(\"Google Calendar\""))
-        assert(settings.contains("CalendarSelectionSheet(provider:"))
+        assert(settings.contains("CalendarSelectionSheet(\n                provider: provider,"))
         assert(settings.contains("appState.guidePermission(.calendars)"))
         assert(settings.contains("appState.connectAppleCalendar()"))
-        assert(settings.contains("checkedAt: connection.health.checkedAt"))
+        assert(settings.contains("checkedAt: account.health.checkedAt"))
         assert(!settings.contains("localizedCatalogString(\"Mac Calendar app\")"))
         assert(settings.contains("CalendarSelectionSummary.names("))
         assert(settings.contains("checkedAt: appState.appleCalendarLastCheckedAt"))
@@ -279,9 +284,10 @@ struct SettingsLocalizationTests {
         assert(!settings.contains("\"Connected · Not checked yet\""))
         assert(settings.contains("!appState.hasSelectedCalendarSource"))
         assert(!settings.contains("\"Connect Google Calendar first.\""))
-        // Google's connect/reconnect/cancel title is a String key, so it
-        // must be looked up or it shows in English in Korean.
-        assert(settings.contains("Button(localizedCatalogString(connectionControls.primaryActionTitle))"))
+        // Google's Connect and Cancel are literal keys, which SwiftUI
+        // looks up; a String title would show in English in Korean (#929).
+        assert(settings.contains("Button(\"Connect\")"))
+        assert(settings.contains("Button(\"Cancel\")"))
         assert(!settings.contains("Button(connectionControls.primaryActionTitle)"))
         assert(settings.contains("Image(systemName: \"applelogo\")"))
         assert(settings.contains("GoogleLogoMark()"))

@@ -229,62 +229,6 @@ struct GoogleCalendarHealth: Codable, Equatable {
     }
 }
 
-struct GoogleCalendarConnectionState: Codable, Equatable {
-    var isConnected: Bool
-    var accountEmail: String?
-    var selectedCalendarIDs: Set<String>
-    var lastErrorMessage: String?
-    var health: GoogleCalendarHealth
-
-    static let disconnected = GoogleCalendarConnectionState(isConnected: false, accountEmail: nil, selectedCalendarIDs: [], lastErrorMessage: nil)
-
-    init(
-        isConnected: Bool,
-        accountEmail: String?,
-        selectedCalendarIDs: Set<String>,
-        lastErrorMessage: String?,
-        health: GoogleCalendarHealth = .unknown
-    ) {
-        self.isConnected = isConnected
-        self.accountEmail = accountEmail
-        self.selectedCalendarIDs = selectedCalendarIDs
-        self.lastErrorMessage = lastErrorMessage
-        self.health = health
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case isConnected
-        case accountEmail
-        case selectedCalendarIDs
-        case lastErrorMessage
-        case health
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        isConnected = try container.decode(Bool.self, forKey: .isConnected)
-        accountEmail = try container.decodeIfPresent(String.self, forKey: .accountEmail)
-        selectedCalendarIDs = try container.decode(Set<String>.self, forKey: .selectedCalendarIDs)
-        lastErrorMessage = try container.decodeIfPresent(String.self, forKey: .lastErrorMessage)
-        health = try container.decodeIfPresent(GoogleCalendarHealth.self, forKey: .health) ?? .unknown
-    }
-}
-
-struct GoogleCalendarConnectionMetadata: Codable, Equatable {
-    static let storageKey = "google_calendar_connection_metadata"
-
-    let accountEmail: String?
-
-    func connectionState(selectedCalendarIDs: Set<String>) -> GoogleCalendarConnectionState {
-        GoogleCalendarConnectionState(
-            isConnected: true,
-            accountEmail: accountEmail,
-            selectedCalendarIDs: selectedCalendarIDs,
-            lastErrorMessage: nil
-        )
-    }
-}
-
 struct GoogleCalendarConnectionControls: Equatable {
     let isConnected: Bool
     let isBusy: Bool

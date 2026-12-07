@@ -1,4 +1,5 @@
 import Foundation
+import QuillNoteCore
 
 /// Several Google accounts for calendars (#929). Each account has its own
 /// sign-in, calendar selection, and status; this file holds the parts that
@@ -62,13 +63,29 @@ enum GoogleCalendarAccountMigration {
     static let legacyMetadataKey = "google_calendar_connection_metadata"
     static let legacySelectionKey = "google_calendar_selected_ids"
 
+    private struct LegacyMetadata: Decodable {
+        let accountEmail: String?
+    }
+
     static func run(defaults: UserDefaults) -> [GoogleCalendarAccountRecord] {
         if let saved = GoogleCalendarAccountRecord.load(from: defaults) {
             return saved
         }
-        guard defaults.object(forKey: legacyMetadataKey) != nil else { return [] }
-        let selection = Set(defaults.stringArray(forKey: legacySelectionKey) ?? [])
-        let records = [GoogleCalendarAccountRecord(id: GoogleCalendarAccountKey.legacy, email: nil, selectedCalendarIDs: selection)]
+        guard let metadataData = defaults.data(forKey: legacyMetadataKey) else { return [] }
+        guard let metadata = try? JSONDecoder().decode(LegacyMetadata.self, from: metadataData) else {
+            // Unreadable metadata was never a connection.
+            defaults.removeObject(forKey: legacyMetadataKey)
+            return []
+        }
+        let selection = defaults.data(forKey: legacySelectionKey)
+            .flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+            .map(Set.init) ?? []
+        let email = metadata.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let records = [GoogleCalendarAccountRecord(
+            id: GoogleCalendarAccountKey.legacy,
+            email: email?.isEmpty == false ? email : nil,
+            selectedCalendarIDs: selection
+        )]
         // The list is written before the old keys go, so a crash in between
         // runs the migration again.
         GoogleCalendarAccountRecord.save(records, to: defaults)
@@ -152,4 +169,43 @@ struct GoogleCalendarTokenKeychain {
             keychain.delete(GoogleCalendarTokenStore.keychainAccount(forAccountKey: previousKey))
         }
     }
+}
+
+/// One account's events for an interval.
+struct GoogleAccountEventsResult {
+    let accountKey: String
+    let selectedCalendarIDs: Set<String>
+    let result: Result<[CalendarEvent], Error>
+    /// Some selected calendars couldn't be read.
+    let hadPartialFailure: Bool
+    /// Only the person can bring the account back (Reconnect).
+    let needsReconnect: Bool
+}
+
+/// Whether Google was read well enough for note matching to act on
+/// (#929). An account that needs reconnecting is left out, as if nothing
+/// were selected in it; a passing failure makes the read incomplete, so
+/// the lookup waits and tries again.
+enum GoogleCalendarMatchCompleteness {
+    static func isComplete(_ results: [GoogleAccountEventsResult]) -> Bool {
+        results.allSatisfy { account in
+            if account.needsReconnect { return true }
+            guard case .success = account.result else { return false }
+            return !account.hadPartialFailure
+        }
+    }
+}
+
+/// A Google sign-in waiting for the browser. `replacingAccountKey` is the
+/// account whose Reconnect started it; nil when an account is being added.
+struct PendingGoogleSignIn: Equatable {
+    let replacingAccountKey: String?
+}
+
+/// Shown under a Google account row, or under the sign-in row when
+/// `accountKey` is nil: a failed sign-in, or the note that the account was
+/// already connected.
+struct GoogleSignInMessage: Equatable {
+    let accountKey: String?
+    let text: String
 }
