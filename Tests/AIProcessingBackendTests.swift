@@ -68,11 +68,13 @@ struct AIProcessingBackendTests {
         assert(atThreshold.isModelSupported(LocalAIModelCatalog.quality))
         assert(atThreshold.availableModels == [
             LocalAIModelCatalog.quality,
+            LocalAIModelCatalog.qwen25_7B,
             LocalAIModelCatalog.gemma4E4B,
             LocalAIModelCatalog.qwen3ASR06B,
             LocalAIModelCatalog.qwen3ASR17B
         ])
-        // Gemma is an additional choice; Qwen stays recommended.
+        // Gemma is an additional choice. Qwen3.5 4B replaced Qwen2.5 7B as
+        // the recommended model (#917).
         assert(atThreshold.recommendedModel == LocalAIModelCatalog.quality)
 
         let smallerFutureModel = LocalAIModel(

@@ -21,6 +21,7 @@ struct LocalAIModelStoreTests {
         try testArtifactsFromDifferentVersionsReportCorrupt()
         try testInterruptedUpdateRestoresPreviousVersion()
         try testEarlierVersionWithOtherFileNamesIsIgnored()
+        try testReplacedModelReportsUpdateAvailable()
         print("LocalAIModelStoreTests passed")
     }
 
@@ -28,7 +29,7 @@ struct LocalAIModelStoreTests {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = LocalAIModelStore(rootDirectory: root)
-        let artifacts = LocalAIModelCatalog.quality.artifacts
+        let artifacts = LocalAIModelCatalog.qwen25_7B.artifacts
 
         assert(store.modelsDirectory.path == root.appendingPathComponent("LocalAI/Models", isDirectory: true).path)
         assert(store.artifactURL(for: artifacts[0]).lastPathComponent == "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf")
@@ -387,6 +388,27 @@ struct LocalAIModelStoreTests {
         }
         assert(message.contains(filename))
         assert(message.contains(reason))
+    }
+
+    // #917: a model another one replaces still runs, and offers the update.
+    private static func testReplacedModelReportsUpdateAvailable() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalAIModelStore(rootDirectory: root)
+        let data = [Data(repeating: 1, count: 16), Data(repeating: 2, count: 20)]
+        let base = testModel(id: "replaced", data: data)
+        let model = LocalAIModel(
+            id: base.id,
+            displayName: base.displayName,
+            description: base.description,
+            artifacts: base.artifacts,
+            approximateResidentRAMBytes: base.approximateResidentRAMBytes,
+            replacedByModelID: "successor"
+        )
+        assert(store.installStatus(for: model) == .notInstalled)
+        try writeFinalArtifacts(data, for: model, to: store)
+        assert(store.installStatus(for: model) == .updateAvailable, "got \(store.installStatus(for: model))")
+        assert(store.installStatus(for: base) == .ready)
     }
 
     private static func testModel(

@@ -3644,6 +3644,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published private(set) var localAIInstallStates: [String: LocalAIModelInstallViewState] = [:]
     @Published private(set) var contextModelCapabilityWarning: String?
     @Published private var pendingLocalAISelections: [AIProcessingFeature: String] = [:]
+    /// Updates of a replaced model still downloading its replacement (#917):
+    /// the replacement's ID to the replaced model's. Only an update retires
+    /// the old model; downloading the new one on its own leaves it.
+    private var localAIReplacementsInProgress: [String: String] = [:]
 
     @Published var postProcessingBackendChoice: AIProcessingBackendChoice {
         didSet {
@@ -4814,6 +4818,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 applyReadyLocalAIModelToWaitingFeatures(model)
             case .succeededButUnavailable, .cancelled, .failed:
                 clearPendingLocalAISelections(forModelID: model.id)
+                // The replaced model stays, still offering the update.
+                localAIReplacementsInProgress.removeValue(forKey: model.id)
             }
 
         case .deletionOutcome:
@@ -5268,7 +5274,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 )
             case .postProcessing, .meetingSummary:
                 unavailableReason = localizedCatalogString(
-                    "The previously selected on-device model is no longer available. Explicitly select Qwen2.5 7B to continue locally."
+                    "The previously selected on-device model is no longer available. Explicitly select Qwen3.5 4B to continue locally."
                 )
             }
         }
@@ -5319,6 +5325,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let choice = AIProcessingBackendChoice.localAI(modelID: model.id)
             guard isAIProcessingChoiceCompatible(choice, for: feature),
                   availability.isModelSupported(model) else {
+                return nil
+            }
+            // A replaced model is offered only where it is installed (#917).
+            if model.replacedByModelID != nil,
+               !localAIInstallState(for: model).status.isUsable,
+               currentAIProcessingChoice(for: feature) != choice {
                 return nil
             }
             return AIProcessingChoiceDisplay(
@@ -5634,6 +5646,19 @@ final class AppState: ObservableObject, @unchecked Sendable {
               !localAIWorkflow.isDeletionRequested(model.id) else {
             return
         }
+        // #917: a replaced model updates by installing its replacement; once
+        // that is ready, the settings move to it and the old files go.
+        if let replacement = LocalAIModelCatalog.replacement(for: canonicalModel) {
+            // Only an update whose replacement can start is remembered.
+            guard let canonicalReplacement = localAIWorkflow.canonicalModel(for: replacement),
+                  localAIWorkflow.isModelAvailable(canonicalReplacement),
+                  !localAIWorkflow.isDeletionRequested(replacement.id) else {
+                return
+            }
+            localAIReplacementsInProgress[replacement.id] = canonicalModel.id
+            installLocalAIModel(replacement, autoSelectFor: feature)
+            return
+        }
         if let feature {
             let choice = AIProcessingBackendChoice.localAI(modelID: canonicalModel.id)
             if isAIProcessingChoiceCompatible(choice, for: feature) {
@@ -5646,6 +5671,98 @@ final class AppState: ObservableObject, @unchecked Sendable {
         localAIWorkflow.startInstall(canonicalModel)
     }
 
+    /// The replacement an update of `model` is downloading right now, if any.
+    @MainActor
+    func localAIReplacementInProgress(for model: LocalAIModel) -> LocalAIModel? {
+        guard let replacement = LocalAIModelCatalog.replacement(for: model),
+              localAIReplacementsInProgress[replacement.id] == model.id else {
+            return nil
+        }
+        return replacement
+    }
+
+    /// Finishes an update of a replaced model once its replacement is ready
+    /// (#917): its settings move over, then its files are deleted.
+    @MainActor
+    private func completeLocalAIReplacement(to replacement: LocalAIModel) {
+        guard let replacedID = localAIReplacementsInProgress.removeValue(forKey: replacement.id),
+              let replaced = LocalAIModelCatalog.model(id: replacedID),
+              localAIInstallState(for: replacement).status.isUsable else {
+            return
+        }
+        moveLocalAISettings(from: replaced, to: replacement)
+        deleteLocalAIModel(replaced)
+    }
+
+    /// Points every setting that names `replaced` at `replacement`: the
+    /// features, their fallbacks (still the person's pick if they were), and
+    /// selections waiting for a download.
+    @MainActor
+    private func moveLocalAISettings(
+        from replaced: LocalAIModel,
+        to replacement: LocalAIModel
+    ) {
+        // Fallbacks first, so a cloud fallback agreed to for the replaced
+        // model carries over before the primary changes and reconciles it.
+        postProcessingFallbackState = movedFallbackState(
+            postProcessingFallbackState, from: replaced, to: replacement
+        )
+        meetingSummaryFallbackState = movedFallbackState(
+            meetingSummaryFallbackState, from: replaced, to: replacement
+        )
+        let replacedChoice = AIProcessingBackendChoice.localAI(modelID: replaced.id)
+        let replacementChoice = AIProcessingBackendChoice.localAI(modelID: replacement.id)
+        for feature in AIProcessingFeature.allCases {
+            if currentAIProcessingChoice(for: feature) == replacedChoice,
+               isAIProcessingChoiceCompatible(replacementChoice, for: feature) {
+                applyAIProcessingChoice(replacementChoice, for: feature)
+            }
+            if pendingLocalAISelections[feature] == replaced.id {
+                setPendingLocalAIModelID(replacement.id, for: feature)
+            }
+        }
+        // A fallback now equal to its primary, or the like, settles here.
+        reconcileFallbackState(for: .postProcessing)
+        reconcileFallbackState(for: .meetingSummary)
+        if replacement.supportsTranscription,
+           currentNoteBrowserTranscriptionChoice == .localAI(modelID: replaced.id) {
+            setNoteBrowserTranscriptionChoice(.localAI(modelID: replacement.id))
+        }
+    }
+
+    private func movedFallbackState(
+        _ state: AIProcessingFallbackState,
+        from replaced: LocalAIModel,
+        to replacement: LocalAIModel
+    ) -> AIProcessingFallbackState {
+        var moved = state
+        if moved.choice == .localAI(modelID: replaced.id) {
+            moved.choice = .localAI(modelID: replacement.id)
+        }
+        if let consent = moved.cloudConsent, consent.localModelID == replaced.id {
+            moved.cloudConsent = AIProcessingCloudConsent(
+                localModelID: replacement.id,
+                apiBaseURL: consent.apiBaseURL
+            )
+        }
+        return moved
+    }
+
+    /// A saved choice of a replaced model that isn't on this Mac points at
+    /// its replacement (#917); an installed one keeps running until updated.
+    @MainActor
+    private func moveSettingsOffMissingReplacedLocalAIModels() {
+        for model in LocalAIModelCatalog.all {
+            guard let replacement = LocalAIModelCatalog.replacement(for: model),
+                  localAIWorkflow.isModelAvailable(replacement),
+                  localAIInstallState(for: model).status == .notInstalled,
+                  !localAIWorkflow.isDeletionRequested(model.id) else {
+                continue
+            }
+            moveLocalAISettings(from: model, to: replacement)
+        }
+    }
+
     @MainActor
     private func applyReadyLocalAIModelToWaitingFeatures(_ model: LocalAIModel) {
         guard isLocalAIModelAvailable(model),
@@ -5654,6 +5771,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
             localAIWorkflow.markUnavailable(model)
             return
         }
+        // An update of a replaced model moves its settings, consents, and
+        // waiting picks before any pick below changes a primary (#917).
+        completeLocalAIReplacement(to: model)
         if pendingLocalAITranscriptionModelID == model.id {
             // Like Native Whisper auto-selection, apply the model but leave
             // the transcription on/off setting as the user last set it.
@@ -5685,6 +5805,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     func cancelLocalAIInstall(_ model: LocalAIModel) {
         guard localAIWorkflow.cancelInstall(model) else { return }
         clearPendingLocalAISelections(forModelID: model.id)
+        // A cancelled update of a replaced model is forgotten (#917).
+        localAIReplacementsInProgress.removeValue(forKey: model.id)
     }
 
     @MainActor
@@ -5717,6 +5839,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @MainActor
     private func normalizeAIProcessingChoices() {
         guard localAIWorkflow.state.hasCompletedInitialStatusRefresh else { return }
+        moveSettingsOffMissingReplacedLocalAIModels()
         for feature in AIProcessingFeature.allCases {
             let current = currentAIProcessingChoice(for: feature)
             guard isAIProcessingChoiceCompatible(current, for: feature) else {

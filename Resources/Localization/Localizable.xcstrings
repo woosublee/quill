@@ -16515,18 +16515,18 @@
         }
       }
     },
-    "The previously selected on-device model is no longer available. Explicitly select Qwen2.5 7B to continue locally.": {
+    "The previously selected on-device model is no longer available. Explicitly select Qwen3.5 4B to continue locally.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The previously selected on-device model is no longer available. Explicitly select Qwen2.5 7B to continue locally."
+            "value": "The previously selected on-device model is no longer available. Explicitly select Qwen3.5 4B to continue locally."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이전에 선택한 온디바이스 모델을 더 이상 사용할 수 없어요. 로컬에서 계속하려면 Qwen2.5 7B를 직접 선택하세요."
+            "value": "이전에 선택한 온디바이스 모델을 더 이상 사용할 수 없어요. 로컬에서 계속하려면 Qwen3.5 4B를 직접 선택하세요."
           }
         }
       }
@@ -22015,6 +22015,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "글 정리 품질이 가장 좋지만 메모리를 더 많이 써요."
+          }
+        }
+      }
+    },
+    "Good text quality in less memory.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good text quality in less memory."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "적은 메모리로 좋은 글 정리 품질을 내요."
+          }
+        }
+      }
+    },
+    "Updating replaces it with %@ (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updating replaces it with %@ (%@)."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "업데이트하면 %@ 모델로 바뀌어요(%@)."
           }
         }
       }

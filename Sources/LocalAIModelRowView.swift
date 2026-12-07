@@ -91,8 +91,19 @@ struct LocalAIModelRowView: View {
         self.selectsOnDownload = selectsOnDownload
     }
 
+    /// The model whose download this row shows: the replacement while an
+    /// update of this replaced model downloads it (#917), else this model.
+    private var installingModel: LocalAIModel {
+        appState.localAIReplacementInProgress(for: model) ?? model
+    }
+
     private var state: LocalAIModelInstallViewState {
-        appState.localAIInstallState(for: model)
+        let installing = installingModel
+        if installing.id != model.id {
+            let replacementState = appState.localAIInstallState(for: installing)
+            if replacementState.isInstalling { return replacementState }
+        }
+        return appState.localAIInstallState(for: model)
     }
 
     var body: some View {
@@ -115,6 +126,19 @@ struct LocalAIModelRowView: View {
                 Text("Update failed")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+            }
+
+            // #917: the update of a replaced model installs another model.
+            if state.status == .updateAvailable, presentation != .cleanupOnly,
+               let replacement = LocalAIModelCatalog.replacement(for: model) {
+                Text(String(
+                    format: localizedCatalogString("Updating replaces it with %@ (%@)."),
+                    replacement.displayName,
+                    ByteCountFormatter.string(fromByteCount: replacement.approximateBytes, countStyle: .file)
+                ))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
 
             if presentation == .cleanupOnly {
@@ -309,7 +333,7 @@ struct LocalAIModelRowView: View {
                         .opacity((isHoveringProgress || isCancelFocused) ? 0.25 : 1)
                 }
                 Button {
-                    appState.cancelLocalAIInstall(model)
+                    appState.cancelLocalAIInstall(installingModel)
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 8, weight: .bold))
