@@ -1410,19 +1410,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
         currentNoteBrowserTranscriptionChoice.mode
     }
 
-    /// Predefined Standard API model IDs, plus the current custom model ID if
-    /// it isn't already one of them. Shared by Settings and the Note Browser
-    /// so both list the same Cloud Standard models.
+    /// The Cloud Standard models Settings, the Note Browser, and the choice
+    /// sheets list: Groq's models on Groq's address, and the model the app
+    /// sends (the saved one, or the default when none is saved) (#910).
     var standardAPIModelIDs: [String] {
-        var modelIDs: [String] = []
-        for modelID in ModelConfiguration.transcriptionModels where !modelIDs.contains(modelID) {
-            modelIDs.append(modelID)
-        }
-        let currentModelID = transcriptionModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !currentModelID.isEmpty && !modelIDs.contains(currentModelID) {
-            modelIDs.append(currentModelID)
-        }
-        return modelIDs
+        ModelConfiguration.transcriptionModelIDs(
+            baseURL: resolvedTranscriptionBaseURL,
+            savedModelID: resolvedStandardTranscriptionModelID
+        )
     }
 
     @MainActor

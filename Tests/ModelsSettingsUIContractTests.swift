@@ -127,7 +127,7 @@ struct ModelsSettingsUIContractTests {
             "@Published var showLegacyMlxWhisperOptions: Bool",
             "func setNoteBrowserTranscriptionChoice(_ choice: TranscriptionBackendChoice)",
             "var standardAPIModelIDs: [String]",
-            "ModelConfiguration.transcriptionModels"
+            "ModelConfiguration.transcriptionModelIDs("
         ] {
             precondition(appState.contains(existing), "Missing existing state/action: \(existing)")
         }

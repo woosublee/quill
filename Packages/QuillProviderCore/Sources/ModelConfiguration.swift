@@ -88,6 +88,19 @@ public struct ModelConfiguration: Sendable {
         "whisper-large-v3-turbo"
     ]
 
+    /// The cloud transcription models to offer for a transcription address
+    /// (#910). `transcriptionModels` are Groq's, so they show only on Groq's
+    /// address; any other provider lists just the saved model, because Quill
+    /// doesn't know that provider's models.
+    public static func transcriptionModelIDs(baseURL: String, savedModelID: String) -> [String] {
+        var modelIDs = isGroqBaseURL(baseURL) ? transcriptionModels : []
+        let saved = savedModelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !saved.isEmpty, !modelIDs.contains(saved) {
+            modelIDs.append(saved)
+        }
+        return modelIDs
+    }
+
     public static func config(for model: String) -> ModelConfig {
         let cleanModel = AIModelIDNormalizer.normalizedCloudModelID(model)
 
