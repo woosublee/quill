@@ -1,11 +1,18 @@
 name: labeler
 
 on:
-  pull_request_target:
+  # GitHub blocks pull_request_target on public repositories by default
+  # (since 2026-12-03). PRs here come from this repository's branches, so
+  # pull_request gets the write token it needs. Fork and Dependabot PRs get
+  # a read-only token, so the job skips them instead of failing.
+  pull_request:
     types: [opened, synchronize, reopened]
 
 jobs:
   labeler:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
     permissions:
       pull-requests: write
       contents: read
