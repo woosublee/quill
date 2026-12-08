@@ -116,6 +116,7 @@ struct AppStateTranscriptionConfigurationTests {
         try testMakeTranscriptionServiceUsesOriginatingNativeWhisperExecution()
         try testExecutionSnapshotKeepsCloudServiceConfigurationImmutable()
         try testExecutionSnapshotKeepsLocalServiceConfigurationImmutable()
+        await testCloudModelListFollowsTheTranscriptionAddress()
         await testLocalAIChoiceRoundTripsThroughSettings()
         await testLocalAIListsOnlyTranscriptionCapableModels()
         await testUninstalledLocalAIChoiceIsUnavailableNotSwitched()
@@ -354,6 +355,43 @@ struct AppStateTranscriptionConfigurationTests {
         let appState = makeAppState()
 
         precondition(appState.apiKey == "suite-key")
+    }
+
+    /// #910: Groq's Whisper models are listed only on Groq's address. Another
+    /// transcription address lists just the saved model, in Settings, the
+    /// Note Browser menu, and the choice sheet alike. Synthetic host.
+    @MainActor
+    private static func testCloudModelListFollowsTheTranscriptionAddress() async {
+        let appState = makeAppState()
+        let previous = (appState.apiBaseURL, appState.transcriptionAPIURL, appState.transcriptionModel)
+        defer {
+            appState.apiBaseURL = previous.0
+            appState.transcriptionAPIURL = previous.1
+            appState.transcriptionModel = previous.2
+        }
+        appState.apiBaseURL = CloudProviderURL.defaultBaseURL
+        appState.transcriptionAPIURL = ""
+        appState.transcriptionModel = "whisper-large-v3"
+        precondition(appState.standardAPIModelIDs == ["whisper-large-v3", "whisper-large-v3-turbo"])
+
+        appState.transcriptionAPIURL = "https://api.example-asr.test/v1"
+        appState.transcriptionModel = "synthetic-asr-1"
+        precondition(
+            appState.standardAPIModelIDs == ["synthetic-asr-1"],
+            "another address lists only the saved model"
+        )
+        let cloudChoices = appState.noteBrowserTranscriptionChoiceDisplays
+            .map(\.choice)
+            .filter { if case .apiStandard = $0 { return true } else { return false } }
+        precondition(cloudChoices == [.apiStandard(modelID: "synthetic-asr-1")])
+
+        // No saved model: the default the app sends is still listed, so the
+        // Cloud row keeps a choice that matches the current selection.
+        appState.transcriptionModel = "  "
+        precondition(
+            appState.standardAPIModelIDs == [AppState.defaultTranscriptionModel],
+            "an empty saved model lists the default it resolves to"
+        )
     }
 
     /// #753: a cloud import copies its keys and URLs before it saves its
@@ -4748,7 +4786,9 @@ struct AppStateTranscriptionConfigurationTests {
             }
             await MainActor.run {
                 appState.transcriptionAPIKey = "transcription-key"
-                appState.transcriptionAPIURL = "https://api.example.com/openai/v1"
+                // Groq's models are listed only on its address (#910); the
+                // transport is stubbed, so nothing is sent.
+                appState.transcriptionAPIURL = CloudProviderURL.defaultBaseURL
                 appState.disablePostProcessing = true
                 appState.setNoteBrowserTranscriptionChoice(
                     .apiStandard(modelID: "whisper-large-v3")
@@ -4899,7 +4939,9 @@ struct AppStateTranscriptionConfigurationTests {
             }
             await MainActor.run {
                 appState.transcriptionAPIKey = "transcription-key"
-                appState.transcriptionAPIURL = "https://api.example.com/openai/v1"
+                // Groq's models are listed only on its address (#910); the
+                // transport is stubbed, so nothing is sent.
+                appState.transcriptionAPIURL = CloudProviderURL.defaultBaseURL
                 appState.disablePostProcessing = true
                 appState.setNoteBrowserTranscriptionChoice(
                     .apiStandard(modelID: "whisper-large-v3")

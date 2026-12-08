@@ -8,6 +8,7 @@ struct ModelConfigurationTests {
         testKnownModelSettingsRemainStable()
         testModelListsAreConsistent()
         testThinkTagStripping()
+        testTranscriptionModelIDsFollowTheBaseURL()
         print("ModelConfigurationTests passed")
     }
 
@@ -45,6 +46,32 @@ struct ModelConfigurationTests {
         expect(
             Set(ModelConfiguration.visionModels).isSubset(of: Set(ModelConfiguration.llmModels)),
             "Every vision model must also be selectable as an LLM"
+        )
+    }
+
+    /// #910: Groq's Whisper models are offered only on Groq's address.
+    private static func testTranscriptionModelIDsFollowTheBaseURL() {
+        let groq = "https://api.groq.com/openai/v1"
+        expectEqual(
+            ModelConfiguration.transcriptionModelIDs(baseURL: groq, savedModelID: "whisper-large-v3"),
+            ["whisper-large-v3", "whisper-large-v3-turbo"]
+        )
+        expectEqual(
+            ModelConfiguration.transcriptionModelIDs(baseURL: groq + "/", savedModelID: " custom-asr "),
+            ["whisper-large-v3", "whisper-large-v3-turbo", "custom-asr"]
+        )
+        let openAI = "https://api.openai.com/v1"
+        expectEqual(
+            ModelConfiguration.transcriptionModelIDs(baseURL: openAI, savedModelID: " gpt-4o-transcribe "),
+            ["gpt-4o-transcribe"]
+        )
+        expectEqual(
+            ModelConfiguration.transcriptionModelIDs(baseURL: openAI, savedModelID: "whisper-large-v3"),
+            ["whisper-large-v3"]
+        )
+        expectEqual(
+            ModelConfiguration.transcriptionModelIDs(baseURL: "http://localhost:8080/v1", savedModelID: "  "),
+            []
         )
     }
 
