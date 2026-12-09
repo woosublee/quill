@@ -8,6 +8,14 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.6.1] - 2026-12-09
+
+### Fixed
+
+- **Imported recordings get the right time.** A file's embedded date is read as the time the recording ended, so the note and its suggested calendar event no longer land one recording length too late. Voice Memos files, which date the start, are still read as the start. Notes imported before this update keep their time. Importing the file again makes a new note with the right time and leaves the old note as it is.
+- **The Cloud transcription list no longer offers Groq's models on another provider.** Groq's two Whisper models show only when the transcription address is Groq's. With another provider, the list shows only the model set in Settings. If you switched providers, check that this model is one your new provider serves.
+
+
 ## [1.6.0] - 2026-12-08
 
 ### Added
