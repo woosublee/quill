@@ -62,8 +62,13 @@ recording time of the file in the note list and note header.
 - New `AudioFileRecordingTime` reads, without decoding audio:
   `AVURLAsset.creationDate` (the QuickTime/MP4 creation date written by Voice
   Memos and recorders) and the duration.
-- Result: `start` and `end = start + duration`, or `nil` when the file has no
-  embedded creation date. Filesystem creation/modification dates are never
+- Result: `end` is the creation date and `start = end - duration`, or `nil`
+  when the file has no embedded creation date. (Changed 2026-12-09: recorders
+  such as Galaxy's write the date when they finish the file, so reading it as
+  the start put notes a recording's length late. Voice Memos, whose `©too` tag
+  starts with `com.apple.VoiceMemos`, dates the start, the same time as its
+  file name, so for it `start` is the creation date and `end = start +
+  duration`.) Filesystem creation/modification dates are never
   used.
 - Read when the import sheet opens (async; the sheet shows the file name first
   and adds the time when ready).

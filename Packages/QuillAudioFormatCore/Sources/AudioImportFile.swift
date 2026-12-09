@@ -50,10 +50,24 @@ public struct AudioFileRecordingTime: Equatable, Sendable {
         self.end = end
     }
 
-    public static func make(creationDate: Date?, duration: TimeInterval) -> AudioFileRecordingTime? {
+    /// Recorders date the file at different moments. Galaxy's recorder
+    /// writes the date when it finishes the file, so it is the end and the
+    /// start is that minus the length. Voice Memos (its encoder tag starts
+    /// with `com.apple.VoiceMemos`, in any case) writes it when recording
+    /// starts; its file name holds the same time.
+    public static func make(
+        creationDate: Date?,
+        duration: TimeInterval,
+        software: String? = nil
+    ) -> AudioFileRecordingTime? {
         guard let creationDate, duration.isFinite, duration > 0 else { return nil }
-        return AudioFileRecordingTime(start: creationDate, end: creationDate.addingTimeInterval(duration))
+        if software?.lowercased().hasPrefix(voiceMemosSoftware) == true {
+            return AudioFileRecordingTime(start: creationDate, end: creationDate.addingTimeInterval(duration))
+        }
+        return AudioFileRecordingTime(start: creationDate.addingTimeInterval(-duration), end: creationDate)
     }
+
+    static let voiceMemosSoftware = "com.apple.voicememos"
 
     /// Reads metadata only; the audio is not decoded.
     public static func read(from url: URL) async -> AudioFileRecordingTime? {
@@ -63,7 +77,27 @@ public struct AudioFileRecordingTime: Equatable, Sendable {
               let duration = try? await asset.load(.duration) else {
             return nil
         }
-        return make(creationDate: date, duration: duration.seconds)
+        return make(creationDate: date, duration: duration.seconds, software: await software(of: asset))
+    }
+
+    /// The tag naming the app that wrote the file: iTunes `©too`, where
+    /// Voice Memos names itself in its `.m4a`, or the QuickTime software tags.
+    /// A Voice Memos name in any of them wins over the others.
+    private static func software(of asset: AVURLAsset) async -> String? {
+        guard let items = try? await asset.load(.metadata) else { return nil }
+        let identifiers: [AVMetadataIdentifier] = [
+            .iTunesMetadataEncodingTool,
+            .quickTimeUserDataSoftware,
+            .quickTimeMetadataSoftware,
+            .commonIdentifierSoftware,
+        ]
+        var names: [String] = []
+        for identifier in identifiers {
+            for item in AVMetadataItem.metadataItems(from: items, filteredByIdentifier: identifier) {
+                if let value = try? await item.load(.stringValue), !value.isEmpty { names.append(value) }
+            }
+        }
+        return names.first { $0.lowercased().hasPrefix(voiceMemosSoftware) } ?? names.first
     }
 }
 

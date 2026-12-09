@@ -9,6 +9,7 @@ struct AudioImportFileConversionTests {
     static func main() async throws {
         try testImportTypes()
         try testRecordingTimeNeedsEmbeddedDateAndLength()
+        try await testVoiceMemosTagIsReadFromTheFile()
         try testStereoFloatWAVBecomesCanonicalRecording()
         try testAACM4ABecomesCanonicalRecording()
         try testInspectEstimatesTheCanonicalSize()
@@ -39,8 +40,87 @@ struct AudioImportFileConversionTests {
         try expect(AudioFileRecordingTime.make(creationDate: nil, duration: 60) == nil, "no date, no time")
         try expect(AudioFileRecordingTime.make(creationDate: base, duration: 0) == nil, "no length, no time")
         try expect(AudioFileRecordingTime.make(creationDate: base, duration: .nan) == nil, "bad length, no time")
+        // The embedded date is when the recorder finished the file, so it is
+        // the end; the start is that minus the length.
         try expect(AudioFileRecordingTime.make(creationDate: base, duration: 90)
-                   == AudioFileRecordingTime(start: base, end: base.addingTimeInterval(90)), "date and length")
+                   == AudioFileRecordingTime(start: base.addingTimeInterval(-90), end: base), "date is the end")
+        // Voice Memos dates the file when recording starts.
+        try expect(AudioFileRecordingTime.make(
+            creationDate: base, duration: 90,
+            software: "com.apple.VoiceMemos (iPhone Version 27.3 (Build 24C5037i))"
+        ) == AudioFileRecordingTime(start: base, end: base.addingTimeInterval(90)), "Voice Memos date is the start")
+        try expect(AudioFileRecordingTime.make(creationDate: base, duration: 90, software: "Samsung Voice Recorder")
+                   == AudioFileRecordingTime(start: base.addingTimeInterval(-90), end: base), "other recorders date the end")
+    }
+
+    /// Voice Memos names itself in the iTunes `©too` tag of its `.m4a`; a
+    /// QuickTime file carries the same name in `udta`'s `©swr`. The case of
+    /// the name doesn't matter.
+    private static func testVoiceMemosTagIsReadFromTheFile() async throws {
+        let voiceMemos = "com.apple.VoiceMemos (iPhone Version 27.3)"
+        let cases: [(tags: [(AVMetadataIdentifier, String)], fileExtension: String, startDated: Bool)] = [
+            ([(.iTunesMetadataEncodingTool, voiceMemos)], "m4a", true),
+            ([(.iTunesMetadataEncodingTool, "com.apple.voicememos")], "m4a", true),
+            ([(.quickTimeUserDataSoftware, voiceMemos)], "mov", true),
+            // Another software tag ahead of the Voice Memos one.
+            ([(.quickTimeUserDataSoftware, "Synthetic Encoder"), (.quickTimeMetadataSoftware, voiceMemos)], "mov", true),
+            ([(.iTunesMetadataEncodingTool, "Samsung Voice Recorder")], "m4a", false),
+            ([], "m4a", false),
+        ]
+        for item in cases {
+            let url = try await writeTaggedAAC(tags: item.tags, fileExtension: item.fileExtension)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let created = try await AVURLAsset(url: url).load(.creationDate)?.load(.dateValue)
+            let time = await AudioFileRecordingTime.read(from: url)
+            let label = "\(item.tags.map(\.1).joined(separator: " + ").isEmpty ? "no tag" : item.tags.map(\.1).joined(separator: " + ")) .\(item.fileExtension)"
+            try expect(created != nil && time != nil, "\(label): has a date and length")
+            try expect((item.startDated ? time?.start : time?.end) == created, "\(label): date read as \(item.startDated ? "start" : "end")")
+        }
+    }
+
+    /// Two seconds of AAC with the given tags; AVAssetWriter writes the
+    /// creation date.
+    private static func writeTaggedAAC(tags: [(AVMetadataIdentifier, String)], fileExtension: String) async throws -> URL {
+        let url = temporaryURL(fileExtension)
+        let writer = try AVAssetWriter(outputURL: url, fileType: fileExtension == "mov" ? .mov : .m4a)
+        writer.metadata = tags.map { identifier, value in
+            let item = AVMutableMetadataItem()
+            item.identifier = identifier
+            item.value = value as NSString
+            return item
+        }
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1,
+        ])
+        writer.add(input)
+        guard writer.startWriting() else { throw TestFailure("writer didn't start") }
+        writer.startSession(atSourceTime: .zero)
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 44_100, channels: 1, interleaved: false)!
+        let frames = 44_100 * 2
+        var samples = [Float](repeating: 0, count: frames)
+        for index in 0..<frames { samples[index] = 0.3 * sin(Float(index) * 0.06) }
+        var block: CMBlockBuffer?
+        CMBlockBufferCreateWithMemoryBlock(
+            allocator: nil, memoryBlock: nil, blockLength: frames * 4, blockAllocator: nil,
+            customBlockSource: nil, offsetToData: 0, dataLength: frames * 4, flags: 0, blockBufferOut: &block
+        )
+        samples.withUnsafeBytes {
+            _ = CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block!, offsetIntoDestination: 0, dataLength: frames * 4)
+        }
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 44_100), presentationTimeStamp: .zero, decodeTimeStamp: .invalid)
+        var sampleSize = 4
+        var sample: CMSampleBuffer?
+        CMSampleBufferCreate(
+            allocator: nil, dataBuffer: block, dataReady: true, makeDataReadyCallback: nil, refcon: nil,
+            formatDescription: format.formatDescription, sampleCount: frames, sampleTimingEntryCount: 1,
+            sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize, sampleBufferOut: &sample
+        )
+        while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+        guard let sample, input.append(sample) else { throw TestFailure("writer didn't take the audio") }
+        input.markAsFinished()
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw TestFailure("writer didn't finish") }
+        return url
     }
 
     private static func testStereoFloatWAVBecomesCanonicalRecording() throws {
