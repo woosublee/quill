@@ -38,7 +38,12 @@ struct AudioImportCalendarTests {
     static func testRecordingTimeNeedsEmbeddedDate() {
         precondition(AudioFileRecordingTime.make(creationDate: nil, duration: 60) == nil)
         let time = AudioFileRecordingTime.make(creationDate: base, duration: 2_679.1)
-        precondition(time?.start == base && time?.end == base.addingTimeInterval(2_679.1))
+        precondition(time?.start == base.addingTimeInterval(-2_679.1) && time?.end == base)
+        // Back-to-back recordings, each file dated when it was finished, sit
+        // one after another instead of overlapping.
+        let first = AudioFileRecordingTime.make(creationDate: base.addingTimeInterval(4_560), duration: 4_560)!
+        let second = AudioFileRecordingTime.make(creationDate: base.addingTimeInterval(10_434), duration: 5_874)!
+        precondition(first.start == base && first.end == second.start)
         precondition(AudioFileRecordingTime.make(creationDate: base, duration: 0) == nil)
     }
 

@@ -10578,7 +10578,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         importAudioFile(fileURL, choice: choice, recordingTime: nil, calendarEvent: nil, calendarDay: nil)
     }
 
-    /// `recordingTime` comes from the file's embedded creation date; with it
+    /// `recordingTime` comes from the file's embedded creation date, read as
+    /// the time the recording ended; with it
     /// the note sits at its real recording time. `calendarEvent` is the event
     /// chosen in the import sheet. `onNoteAdded` runs once the imported note
     /// is in the list and linked to its transcription job.

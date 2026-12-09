@@ -39,8 +39,10 @@ struct AudioImportFileConversionTests {
         try expect(AudioFileRecordingTime.make(creationDate: nil, duration: 60) == nil, "no date, no time")
         try expect(AudioFileRecordingTime.make(creationDate: base, duration: 0) == nil, "no length, no time")
         try expect(AudioFileRecordingTime.make(creationDate: base, duration: .nan) == nil, "bad length, no time")
+        // The embedded date is when the recorder finished the file, so it is
+        // the end; the start is that minus the length.
         try expect(AudioFileRecordingTime.make(creationDate: base, duration: 90)
-                   == AudioFileRecordingTime(start: base, end: base.addingTimeInterval(90)), "date and length")
+                   == AudioFileRecordingTime(start: base.addingTimeInterval(-90), end: base), "date is the end")
     }
 
     private static func testStereoFloatWAVBecomesCanonicalRecording() throws {

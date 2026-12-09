@@ -50,9 +50,13 @@ public struct AudioFileRecordingTime: Equatable, Sendable {
         self.end = end
     }
 
+    /// The embedded creation date is when the recorder finished the file
+    /// (Galaxy's recorder writes it on stop), so it is the end and the start
+    /// is that minus the length. Recorders that date the start can be
+    /// handled when one turns up.
     public static func make(creationDate: Date?, duration: TimeInterval) -> AudioFileRecordingTime? {
         guard let creationDate, duration.isFinite, duration > 0 else { return nil }
-        return AudioFileRecordingTime(start: creationDate, end: creationDate.addingTimeInterval(duration))
+        return AudioFileRecordingTime(start: creationDate.addingTimeInterval(-duration), end: creationDate)
     }
 
     /// Reads metadata only; the audio is not decoded.

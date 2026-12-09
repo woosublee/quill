@@ -149,7 +149,7 @@ otherwise.
   much of a cut-off recording can be read. It also holds the audio import
   rules (#308 on the iPhone): the import file types
   (`AudioImportFileTypes`), an imported file's recording time
-  (`AudioFileRecordingTime`), and the AVFoundation decoder that turns any
+  (`AudioFileRecordingTime`: its embedded date read as the end), and the AVFoundation decoder that turns any
   file the system reads into the canonical recording
   (`CanonicalAudioFileConversion`; the Mac uses it for on-device
   transcription of an import). Recording, journaling, recovery, chunking,
