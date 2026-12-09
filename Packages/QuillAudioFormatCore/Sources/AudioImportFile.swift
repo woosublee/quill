@@ -52,22 +52,22 @@ public struct AudioFileRecordingTime: Equatable, Sendable {
 
     /// Recorders date the file at different moments. Galaxy's recorder
     /// writes the date when it finishes the file, so it is the end and the
-    /// start is that minus the length. Voice Memos (its `©too` tag starts
-    /// with `com.apple.VoiceMemos`) writes it when recording starts; its file
-    /// name holds the same time.
+    /// start is that minus the length. Voice Memos (its encoder tag starts
+    /// with `com.apple.VoiceMemos`, in any case) writes it when recording
+    /// starts; its file name holds the same time.
     public static func make(
         creationDate: Date?,
         duration: TimeInterval,
         software: String? = nil
     ) -> AudioFileRecordingTime? {
         guard let creationDate, duration.isFinite, duration > 0 else { return nil }
-        if software?.hasPrefix(voiceMemosSoftware) == true {
+        if software?.lowercased().hasPrefix(voiceMemosSoftware) == true {
             return AudioFileRecordingTime(start: creationDate, end: creationDate.addingTimeInterval(duration))
         }
         return AudioFileRecordingTime(start: creationDate.addingTimeInterval(-duration), end: creationDate)
     }
 
-    static let voiceMemosSoftware = "com.apple.VoiceMemos"
+    static let voiceMemosSoftware = "com.apple.voicememos"
 
     /// Reads metadata only; the audio is not decoded.
     public static func read(from url: URL) async -> AudioFileRecordingTime? {
@@ -80,11 +80,22 @@ public struct AudioFileRecordingTime: Equatable, Sendable {
         return make(creationDate: date, duration: duration.seconds, software: await software(of: asset))
     }
 
-    /// The iTunes `©too` (encoding tool) tag, where Voice Memos names itself.
+    /// The tag naming the app that wrote the file: iTunes `©too`, where
+    /// Voice Memos names itself in its `.m4a`, or the QuickTime software tags.
     private static func software(of asset: AVURLAsset) async -> String? {
-        guard let items = try? await asset.loadMetadata(for: .iTunesMetadata) else { return nil }
-        let tool = AVMetadataItem.metadataItems(from: items, filteredByIdentifier: .iTunesMetadataEncodingTool).first
-        return try? await tool?.load(.stringValue)
+        guard let items = try? await asset.load(.metadata) else { return nil }
+        let identifiers: [AVMetadataIdentifier] = [
+            .iTunesMetadataEncodingTool,
+            .quickTimeUserDataSoftware,
+            .quickTimeMetadataSoftware,
+            .commonIdentifierSoftware,
+        ]
+        for identifier in identifiers {
+            for item in AVMetadataItem.metadataItems(from: items, filteredByIdentifier: identifier) {
+                if let value = try? await item.load(.stringValue), !value.isEmpty { return value }
+            }
+        }
+        return nil
     }
 }
 
