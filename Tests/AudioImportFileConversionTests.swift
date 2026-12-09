@@ -57,34 +57,37 @@ struct AudioImportFileConversionTests {
     /// QuickTime file carries the same name in `udta`'s `©swr`. The case of
     /// the name doesn't matter.
     private static func testVoiceMemosTagIsReadFromTheFile() async throws {
-        let cases: [(tool: String?, fileExtension: String, startDated: Bool)] = [
-            ("com.apple.VoiceMemos (iPhone Version 27.3)", "m4a", true),
-            ("com.apple.voicememos", "m4a", true),
-            ("com.apple.VoiceMemos (iPhone Version 27.3)", "mov", true),
-            ("Samsung Voice Recorder", "m4a", false),
-            (nil, "m4a", false),
+        let voiceMemos = "com.apple.VoiceMemos (iPhone Version 27.3)"
+        let cases: [(tags: [(AVMetadataIdentifier, String)], fileExtension: String, startDated: Bool)] = [
+            ([(.iTunesMetadataEncodingTool, voiceMemos)], "m4a", true),
+            ([(.iTunesMetadataEncodingTool, "com.apple.voicememos")], "m4a", true),
+            ([(.quickTimeUserDataSoftware, voiceMemos)], "mov", true),
+            // Another software tag ahead of the Voice Memos one.
+            ([(.quickTimeUserDataSoftware, "Synthetic Encoder"), (.quickTimeMetadataSoftware, voiceMemos)], "mov", true),
+            ([(.iTunesMetadataEncodingTool, "Samsung Voice Recorder")], "m4a", false),
+            ([], "m4a", false),
         ]
         for item in cases {
-            let url = try await writeTaggedAAC(tool: item.tool, fileExtension: item.fileExtension)
+            let url = try await writeTaggedAAC(tags: item.tags, fileExtension: item.fileExtension)
             defer { try? FileManager.default.removeItem(at: url) }
             let created = try await AVURLAsset(url: url).load(.creationDate)?.load(.dateValue)
             let time = await AudioFileRecordingTime.read(from: url)
-            let label = "\(item.tool ?? "no tag") .\(item.fileExtension)"
+            let label = "\(item.tags.map(\.1).joined(separator: " + ").isEmpty ? "no tag" : item.tags.map(\.1).joined(separator: " + ")) .\(item.fileExtension)"
             try expect(created != nil && time != nil, "\(label): has a date and length")
             try expect((item.startDated ? time?.start : time?.end) == created, "\(label): date read as \(item.startDated ? "start" : "end")")
         }
     }
 
-    /// Two seconds of AAC with an optional encoder tag (`©too` in `.m4a`,
-    /// `©swr` in `.mov`); AVAssetWriter writes the creation date.
-    private static func writeTaggedAAC(tool: String?, fileExtension: String) async throws -> URL {
+    /// Two seconds of AAC with the given tags; AVAssetWriter writes the
+    /// creation date.
+    private static func writeTaggedAAC(tags: [(AVMetadataIdentifier, String)], fileExtension: String) async throws -> URL {
         let url = temporaryURL(fileExtension)
         let writer = try AVAssetWriter(outputURL: url, fileType: fileExtension == "mov" ? .mov : .m4a)
-        if let tool {
+        writer.metadata = tags.map { identifier, value in
             let item = AVMutableMetadataItem()
-            item.identifier = fileExtension == "mov" ? .quickTimeUserDataSoftware : .iTunesMetadataEncodingTool
-            item.value = tool as NSString
-            writer.metadata = [item]
+            item.identifier = identifier
+            item.value = value as NSString
+            return item
         }
         let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1,

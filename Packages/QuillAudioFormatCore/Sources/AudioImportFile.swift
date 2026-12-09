@@ -82,6 +82,7 @@ public struct AudioFileRecordingTime: Equatable, Sendable {
 
     /// The tag naming the app that wrote the file: iTunes `©too`, where
     /// Voice Memos names itself in its `.m4a`, or the QuickTime software tags.
+    /// A Voice Memos name in any of them wins over the others.
     private static func software(of asset: AVURLAsset) async -> String? {
         guard let items = try? await asset.load(.metadata) else { return nil }
         let identifiers: [AVMetadataIdentifier] = [
@@ -90,12 +91,13 @@ public struct AudioFileRecordingTime: Equatable, Sendable {
             .quickTimeMetadataSoftware,
             .commonIdentifierSoftware,
         ]
+        var names: [String] = []
         for identifier in identifiers {
             for item in AVMetadataItem.metadataItems(from: items, filteredByIdentifier: identifier) {
-                if let value = try? await item.load(.stringValue), !value.isEmpty { return value }
+                if let value = try? await item.load(.stringValue), !value.isEmpty { names.append(value) }
             }
         }
-        return nil
+        return names.first { $0.lowercased().hasPrefix(voiceMemosSoftware) } ?? names.first
     }
 }
 
