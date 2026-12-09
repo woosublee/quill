@@ -78,7 +78,8 @@ struct AudioImportCalendarTests {
     }
 
     static func testRecommendationPicksLargestOverlapOnly() {
-        let recording = AudioFileRecordingTime.make(creationDate: base.addingTimeInterval(7_320), duration: 2_640)
+        // Recorded 7_320-9_960: overlaps "a" by 2_640 and "b" by 960.
+        let recording = AudioFileRecordingTime.make(creationDate: base.addingTimeInterval(9_960), duration: 2_640)
         let events = [event("a", "Planning", 7_200, 10_800), event("b", "Review", 9_000, 10_800), event("c", "Lunch", 0, 3_600)]
         precondition(CalendarDayEvents.recommendation(in: events, recording: recording, day: recording!.start)?.id == "a")
         precondition(CalendarDayEvents.recommendation(in: [event("c", "Lunch", 0, 3_600)], recording: recording, day: recording!.start) == nil)

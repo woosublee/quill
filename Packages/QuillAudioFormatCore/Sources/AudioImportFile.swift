@@ -50,14 +50,24 @@ public struct AudioFileRecordingTime: Equatable, Sendable {
         self.end = end
     }
 
-    /// The embedded creation date is when the recorder finished the file
-    /// (Galaxy's recorder writes it on stop), so it is the end and the start
-    /// is that minus the length. Recorders that date the start can be
-    /// handled when one turns up.
-    public static func make(creationDate: Date?, duration: TimeInterval) -> AudioFileRecordingTime? {
+    /// Recorders date the file at different moments. Galaxy's recorder
+    /// writes the date when it finishes the file, so it is the end and the
+    /// start is that minus the length. Voice Memos (its `©too` tag starts
+    /// with `com.apple.VoiceMemos`) writes it when recording starts; its file
+    /// name holds the same time.
+    public static func make(
+        creationDate: Date?,
+        duration: TimeInterval,
+        software: String? = nil
+    ) -> AudioFileRecordingTime? {
         guard let creationDate, duration.isFinite, duration > 0 else { return nil }
+        if software?.hasPrefix(voiceMemosSoftware) == true {
+            return AudioFileRecordingTime(start: creationDate, end: creationDate.addingTimeInterval(duration))
+        }
         return AudioFileRecordingTime(start: creationDate.addingTimeInterval(-duration), end: creationDate)
     }
+
+    static let voiceMemosSoftware = "com.apple.VoiceMemos"
 
     /// Reads metadata only; the audio is not decoded.
     public static func read(from url: URL) async -> AudioFileRecordingTime? {
@@ -67,7 +77,14 @@ public struct AudioFileRecordingTime: Equatable, Sendable {
               let duration = try? await asset.load(.duration) else {
             return nil
         }
-        return make(creationDate: date, duration: duration.seconds)
+        return make(creationDate: date, duration: duration.seconds, software: await software(of: asset))
+    }
+
+    /// The iTunes `©too` (encoding tool) tag, where Voice Memos names itself.
+    private static func software(of asset: AVURLAsset) async -> String? {
+        guard let items = try? await asset.loadMetadata(for: .iTunesMetadata) else { return nil }
+        let tool = AVMetadataItem.metadataItems(from: items, filteredByIdentifier: .iTunesMetadataEncodingTool).first
+        return try? await tool?.load(.stringValue)
     }
 }
 

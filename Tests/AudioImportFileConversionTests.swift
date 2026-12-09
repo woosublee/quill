@@ -43,6 +43,13 @@ struct AudioImportFileConversionTests {
         // the end; the start is that minus the length.
         try expect(AudioFileRecordingTime.make(creationDate: base, duration: 90)
                    == AudioFileRecordingTime(start: base.addingTimeInterval(-90), end: base), "date is the end")
+        // Voice Memos dates the file when recording starts.
+        try expect(AudioFileRecordingTime.make(
+            creationDate: base, duration: 90,
+            software: "com.apple.VoiceMemos (iPhone Version 27.3 (Build 24C5037i))"
+        ) == AudioFileRecordingTime(start: base, end: base.addingTimeInterval(90)), "Voice Memos date is the start")
+        try expect(AudioFileRecordingTime.make(creationDate: base, duration: 90, software: "Samsung Voice Recorder")
+                   == AudioFileRecordingTime(start: base.addingTimeInterval(-90), end: base), "other recorders date the end")
     }
 
     private static func testStereoFloatWAVBecomesCanonicalRecording() throws {

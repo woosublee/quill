@@ -10579,7 +10579,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     /// `recordingTime` comes from the file's embedded creation date, read as
-    /// the time the recording ended; with it
+    /// the time the recording ended (started, for Voice Memos); with it
     /// the note sits at its real recording time. `calendarEvent` is the event
     /// chosen in the import sheet. `onNoteAdded` runs once the imported note
     /// is in the list and linked to its transcription job.
