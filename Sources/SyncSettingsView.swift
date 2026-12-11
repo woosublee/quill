@@ -11,9 +11,6 @@ struct SyncSettingsView: View {
     var body: some View {
         SettingsPageScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("iCloud Sync")
-                    .font(.largeTitle.bold())
-
                 if let controller = appState.noteSyncController {
                     NoteSyncSettingsCard(
                         controller: controller,

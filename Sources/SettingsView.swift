@@ -243,9 +243,6 @@ struct DebugSettingsView: View {
     var body: some View {
         SettingsPageScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Debug")
-                    .font(.largeTitle.bold())
-
                 SettingsCard("Overlay", icon: "wrench.and.screwdriver") {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Show the recording overlay with simulated audio levels.")
@@ -595,9 +592,6 @@ struct CalendarSettingsView: View {
     var body: some View {
         SettingsPageScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Calendar")
-                    .font(.largeTitle.bold())
-
                 SettingsCard("Calendar Connections", icon: "calendar") {
                     calendarConnectionsSection
                 }
