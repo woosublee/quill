@@ -1,6 +1,11 @@
 import SwiftUI
 import QuillDesignTokens
 
+/// The update banners keep a fixed system blue fill instead of the accent
+/// color (#624): their text is white, and some accents (yellow, graphite in
+/// light mode) are too light for white text to stay readable.
+private let updateBannerFill = Color(nsColor: .systemBlue)
+
 struct MenuBarView: View {
     @EnvironmentObject var appState: AppState
     @ObservedObject private var updateManager = UpdateManager.shared
@@ -461,7 +466,7 @@ struct MenuBarView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(Color.blue)
+                    .background(updateBannerFill)
 
                 case .readyToInstall:
                     Button {
@@ -475,7 +480,7 @@ struct MenuBarView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(Color.blue)
+                    .background(updateBannerFill)
 
                 case .installing, .readyToRelaunch:
                     HStack(spacing: 6) {
@@ -488,7 +493,7 @@ struct MenuBarView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(Color.blue)
+                    .background(updateBannerFill)
 
                 case .error(let message):
                     Button {
@@ -516,7 +521,7 @@ struct MenuBarView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(Color.blue)
+                    .background(updateBannerFill)
                 }
             }
 

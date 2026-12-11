@@ -38,9 +38,9 @@ public struct NoteCalendarTitleSuggestionRow: View {
             Image(systemName: "calendar")
                 // The Mac row's literal sizes; they have no token yet (#736).
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.blue)
+                .foregroundStyle(Color.accentColor)
                 .frame(width: 24, height: 24)
-                .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
                 .accessibilityHidden(true)
 
             HStack(alignment: .firstTextBaseline, spacing: QuillSpacing.space8) {
@@ -66,12 +66,12 @@ public struct NoteCalendarTitleSuggestionRow: View {
         .padding(.horizontal, QuillSpacing.space10)
         .padding(.vertical, QuillSpacing.space8)
         .background(
-            Color.blue.opacity(colorScheme == .dark ? 0.12 : 0.06),
+            Color.accentColor.opacity(colorScheme == .dark ? 0.12 : 0.06),
             in: RoundedRectangle(cornerRadius: QuillRadius.radius10)
         )
         .overlay(
             RoundedRectangle(cornerRadius: QuillRadius.radius10)
-                .stroke(Color.blue.opacity(0.16), lineWidth: 1)
+                .stroke(Color.accentColor.opacity(0.16), lineWidth: 1)
         )
     }
 }

@@ -419,7 +419,7 @@ struct OverlayLayoutOptionRow: View {
             HStack(alignment: .center, spacing: 14) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20))
-                    .foregroundStyle(isSelected ? Color.blue : Color.secondary)
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
 
                 OverlayLayoutPreview(layout: layout)
 
@@ -441,7 +441,7 @@ struct OverlayLayoutOptionRow: View {
                     .fill(Color(nsColor: .controlBackgroundColor))
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
-                            .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 2)
+                            .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
                     )
             )
         }
@@ -469,7 +469,7 @@ struct OverlayWaveformModeOptionRow: View {
             HStack(alignment: .center, spacing: 14) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20))
-                    .foregroundStyle(isSelected ? Color.blue : Color.secondary)
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
@@ -489,7 +489,7 @@ struct OverlayWaveformModeOptionRow: View {
                     .fill(Color(nsColor: .controlBackgroundColor))
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
-                            .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 2)
+                            .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
                     )
             )
         }
@@ -1588,7 +1588,7 @@ struct GeneralSettingsView: View {
                     case .readyToInstall:
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.down.circle.fill")
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(Color.accentColor)
                             Group {
                                 if updateManager.latestReleaseVersion.isEmpty {
                                     Text("A new version of \(appDisplayName) is ready to install.")
@@ -1637,7 +1637,7 @@ struct GeneralSettingsView: View {
                     case .idle:
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.down.circle.fill")
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(Color.accentColor)
                             Group {
                                 if updateManager.latestReleaseVersion.isEmpty {
                                     Text("A new version of \(appDisplayName) is available!")
@@ -1659,7 +1659,7 @@ struct GeneralSettingsView: View {
                     }
                 }
                 .padding(10)
-                .background(Color.blue.opacity(0.1))
+                .background(Color.accentColor.opacity(0.1))
                 .cornerRadius(6)
             }
         }
@@ -1723,7 +1723,7 @@ struct GeneralSettingsView: View {
         HStack {
             Image(systemName: icon)
                 .frame(width: 20)
-                .foregroundStyle(.blue)
+                .foregroundStyle(Color.accentColor)
             Text(title)
             Spacer()
             if granted {
@@ -3350,7 +3350,7 @@ struct ModelsSettingsView: View {
                 } else {
                     Label("Using custom value", systemImage: "pencil")
                         .font(.caption)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color.accentColor)
                 }
                 Spacer()
                 if appState.contextScreenshotMaxDimension != AppState.defaultContextScreenshotMaxDimension {
@@ -4280,7 +4280,7 @@ struct PromptsSettingsView: View {
             if hasNewerDefault {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.triangle.2.circlepath")
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color.accentColor)
                     Text("A newer default prompt is available.")
                         .font(.caption.weight(.semibold))
                     Spacer()
@@ -4294,7 +4294,7 @@ struct PromptsSettingsView: View {
                     .font(.caption)
                 }
                 .padding(10)
-                .background(Color.blue.opacity(0.1))
+                .background(Color.accentColor.opacity(0.1))
                 .cornerRadius(6)
             }
 
@@ -4329,7 +4329,7 @@ struct PromptsSettingsView: View {
                 if isCustom {
                     Label("Using custom prompt", systemImage: "pencil")
                         .font(.caption)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color.accentColor)
                 } else {
                     Label("Using default", systemImage: "checkmark.circle")
                         .font(.caption)
@@ -4483,7 +4483,7 @@ struct PromptsSettingsView: View {
             if hasNewerDefault {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.triangle.2.circlepath")
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color.accentColor)
                     Text("A newer default prompt is available.")
                         .font(.caption.weight(.semibold))
                     Spacer()
@@ -4497,7 +4497,7 @@ struct PromptsSettingsView: View {
                     .font(.caption)
                 }
                 .padding(10)
-                .background(Color.blue.opacity(0.1))
+                .background(Color.accentColor.opacity(0.1))
                 .cornerRadius(6)
             }
 
@@ -4532,7 +4532,7 @@ struct PromptsSettingsView: View {
                 if isCustom {
                     Label("Using custom prompt", systemImage: "pencil")
                         .font(.caption)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color.accentColor)
                 } else {
                     Label("Using default", systemImage: "checkmark.circle")
                         .font(.caption)
@@ -5266,7 +5266,7 @@ struct MicrophoneOptionRow: View {
         Button(action: action) {
             HStack {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? .blue : .secondary)
+                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
                     .accessibilityHidden(true)
                 if let title {
                     Text(title)
@@ -5281,11 +5281,11 @@ struct MicrophoneOptionRow: View {
                 Spacer()
             }
             .padding(12)
-            .background(isSelected ? Color.blue.opacity(0.1) : Color(nsColor: .controlBackgroundColor))
+            .background(isSelected ? Color.accentColor.opacity(0.1) : Color(nsColor: .controlBackgroundColor))
             .cornerRadius(8)
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 1.5)
+                    .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
             )
         }
         .buttonStyle(.plain)
@@ -5479,8 +5479,8 @@ struct RunLogEntryView: View {
                                         .font(.caption2)
                                         .padding(.horizontal, 5)
                                         .padding(.vertical, 2)
-                                        .background(Color.blue.opacity(0.15))
-                                        .foregroundStyle(.blue)
+                                        .background(Color.accentColor.opacity(0.15))
+                                        .foregroundStyle(Color.accentColor)
                                         .cornerRadius(4)
                                 }
                                 if !item.usedContextCapture {

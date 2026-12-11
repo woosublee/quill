@@ -3962,11 +3962,11 @@ private struct NoteDetailView: View {
             } else if isAudioOnly {
                 ZStack {
                     Circle()
-                        .fill(Color.blue.opacity(QuillOpacity.statusDisc))
+                        .fill(Color.accentColor.opacity(QuillOpacity.statusDisc))
                         .frame(width: QuillControlSize.emptyDisc, height: QuillControlSize.emptyDisc)
                     Image(systemName: "waveform")
                         .font(.system(size: 30, weight: .ultraLight))
-                        .foregroundStyle(.blue.opacity(QuillOpacity.statusGlyph))
+                        .foregroundStyle(Color.accentColor.opacity(QuillOpacity.statusGlyph))
                 }
                 Text("Audio recording")
                     .quillTextStyle(.emptyTitle)
