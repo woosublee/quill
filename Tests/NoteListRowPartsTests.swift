@@ -13,6 +13,7 @@ struct NoteListRowPartsTests {
         testMacTemplateMeasuresTheNoteRowToken()
         testMetaStrutHoldsTheTallestMetaItem()
         testWorkIndicatorShowsTheRingOnlyWithProgress()
+        testSpinnerAngleFollowsTheClock()
         print("NoteListRowPartsTests passed")
     }
 
@@ -64,5 +65,16 @@ struct NoteListRowPartsTests {
         precondition(height(NoteRowWorkIndicator(fraction: 0.4, color: .orange)) == slot, "progress shows the ring")
         precondition(height(NoteRowWorkIndicator(fraction: nil, color: .orange)) == 8, "no progress shows the arc")
         precondition(height(NoteRowWorkIndicator(fraction: 0, color: .orange)) == 8, "zero progress shows the arc")
+    }
+
+    /// Catches: a looping animation restarted in `onAppear` leaving a still
+    /// arc after a list row scrolls away and back. The angle is the clock's.
+    @MainActor
+    private static func testSpinnerAngleFollowsTheClock() {
+        let period = QuillCurve.spinnerRow.duration
+        let start = Date(timeIntervalSinceReferenceDate: 1_000 * period)
+        precondition(abs(NoteRowSpinner.angle(at: start)) < 0.001)
+        precondition(abs(NoteRowSpinner.angle(at: start.addingTimeInterval(period / 4)) - 90) < 0.001)
+        precondition(abs(NoteRowSpinner.angle(at: start.addingTimeInterval(period)) ) < 0.001)
     }
 }
