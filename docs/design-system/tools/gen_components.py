@@ -594,7 +594,7 @@ pad_set = f'''<div class="q-stage" style="padding:28px;background:var(--surface-
 C["PadSettings"] = (680, "두 열 설정 (제안)", 920, pad_set,
 """# PadSettings
 
-iPad 설정 제안입니다(정적 재현). 왼쪽 탭 목록(macOS 사이드바와 같은 순서·아이콘, Mac 전용인 AI 도구는 제외)과 오른쪽 해당 페이지의 insetGrouped 섹션(최대 폭 560 가운데). iPhone처럼 네 묶음으로 줄일지는 iPad 작업 때 정합니다. 별도 창으로 열지 시트로 열지는 결정할 것 3번.
+iPad 설정의 처음 제안입니다(정적 재현, 결정 전). 왼쪽 탭 목록(macOS 사이드바와 같은 순서·아이콘, Mac 전용인 AI 도구는 제외)과 오른쪽 해당 페이지의 insetGrouped 섹션(최대 폭 560 가운데). 실제로는 노트 화면 위 시트로 열고(quill-universal-private#294), 사이드바는 모델 · 캘린더 · iCloud 동기화 · 최근 삭제 · 정보 다섯 페이지입니다(quill-universal-private#303).
 """)
 
 ORDER = {'1 · 원자': ['Badge', 'StatusIndicator', 'SelectionCheckbox', 'Waveform', 'CapsuleButton', 'IconButton', 'CloseButton', 'ToolbarButton', 'RecordButton'], '2 · 분자': ['InputPicker', 'ModelPicker', 'SearchField', 'NoteListRow', 'StatusBanner', 'InfoNotice', 'Toast', 'NoticeToast', 'DeletionCapsule', 'AudioPlayer', 'OptionRow', 'ModelRow'], '3 · 유기체': ['RecordingOverlay', 'MeetingReminder', 'NoteToolbar', 'IssueEmptyState', 'SettingsCard', 'SettingsSidebar'], '4 · 화면 · macOS': ['MacNoteBrowser', 'MacSettings'], '5 · 화면 · iPhone': ['PhoneNotes', 'PhoneSettings'], '6 · 화면 · iPad': ['PadNotes', 'PadSettings']}
