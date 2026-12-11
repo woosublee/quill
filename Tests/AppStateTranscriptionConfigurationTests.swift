@@ -2255,6 +2255,10 @@ struct AppStateTranscriptionConfigurationTests {
         precondition(prepare.contains("if !readsSelection {\n            resolvedSelectionSnapshot = Self.inAppStartSelectionSnapshot"))
         precondition(prepare.contains("} else {\n            sessionIntent = .dictation\n        }"))
         precondition(prepare.contains("if readsSelection {\n            sessionIntent = resolveSessionIntent("))
+        let snapshotRead = prepare.range(of: "}.value\n        }")!.upperBound
+        let cancellationCheck = prepare.range(of: "guard !Task.isCancelled else { return false }")!.lowerBound
+        let intentWrite = prepare.range(of: "currentSessionIntent = resolvedIntent")!.lowerBound
+        precondition(snapshotRead <= cancellationCheck && cancellationCheck < intentWrite)
         let microphonePrompt = sourceBlock(
             in: source,
             from: "prepareForMicrophonePermissionPrompt(\n                startRequestID: startRequestID,",

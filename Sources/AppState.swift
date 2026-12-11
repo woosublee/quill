@@ -13186,6 +13186,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 contextService.collectSelectionSnapshot(captureInsertionTarget: captureInsertionTarget)
             }.value
         }
+        // A start cancelled while its snapshot was read must not write over
+        // the recording that started meanwhile.
+        guard !Task.isCancelled else { return false }
         // The insertion mode and target are fixed for this recording now, so
         // changing the setting later doesn't redirect it.
         activeOriginalFieldInsertionEnabled = resolvedSelectionSnapshot.usesOriginalFieldInsertion
