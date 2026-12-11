@@ -2184,33 +2184,23 @@ private struct NoteListRow: View {
     private var increasesContrast: Bool { colorSchemeContrast == .increased }
 
     var body: some View {
-        HStack(alignment: .top, spacing: QuillSpacing.space10) {
+        HStack(alignment: .top, spacing: NoteListRowLayout.checkboxSpacing) {
             if let selectionMark {
                 NoteSelectionCheckbox(mark: selectionMark)
                     .frame(maxHeight: .infinity, alignment: .center)
             }
             // Content
-            VStack(alignment: .leading, spacing: QuillSpacing.space3) {
-                HStack(spacing: QuillSpacing.space4) {
+            VStack(alignment: .leading, spacing: NoteListRowLayout.lineSpacing) {
+                HStack(spacing: NoteListRowLayout.metaSpacing) {
                     Text(displayData.rowDate)
                         .quillTextStyle(.metaLabel)
                         .foregroundStyle(selectedMetaColor)
                         .textCase(.uppercase)
                     if displayData.rowState.showsAudioOnlyBadge {
-                        Text(localizedCatalogString("Audio only"))
-                            .quillTextStyle(.badgeLabel)
-                            .foregroundStyle(selectedMetaColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(badgeFill, in: Capsule())
+                        NoteRowBadge(localizedCatalogString("Audio only"), foreground: selectedMetaColor)
                     }
                     if displayData.hasMeetingSummary {
-                        Text(localizedCatalogString("Summary"))
-                            .quillTextStyle(.badgeLabel)
-                            .foregroundStyle(selectedMetaColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(badgeFill, in: Capsule())
+                        NoteRowBadge(localizedCatalogString("Summary"), foreground: selectedMetaColor)
                     }
                     Spacer()
                     statusIndicator
@@ -2219,62 +2209,31 @@ private struct NoteListRow: View {
                 Text(displayData.displayTitle)
                 .quillTextStyle(.rowTitle)
                 .foregroundStyle(selectedTitleColor)
-                .lineLimit(1)
+                .lineLimit(NoteListRowLayout.titleLineLimit)
 
                 Text(displayData.preview.isEmpty ? " " : displayData.preview)
                     .quillTextStyle(.rowPreview)
                     .foregroundStyle(selectedPreviewColor)
-                    .lineLimit(2)
+                    .lineLimit(NoteListRowLayout.previewLineLimit)
                     .multilineTextAlignment(.leading)
                     .opacity(displayData.preview.isEmpty ? 0 : 1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(.horizontal, QuillSpacing.space12)
-        .padding(.vertical, QuillSpacing.space9)
+        .padding(.horizontal, NoteListRowLayout.horizontalPadding)
+        .padding(.vertical, NoteListRowLayout.verticalPadding)
         .frame(
             maxWidth: .infinity,
             minHeight: QuillControlSize.noteRow,
             maxHeight: QuillControlSize.noteRow,
             alignment: .topLeading
         )
-        .background {
-            RoundedRectangle(cornerRadius: QuillRadius.radius8)
-                .fill(
-                    isKeyboardHighlighted
-                        ? QuillColor.accentHighlight.color(for: colorScheme)
-                        : isSelected
-                        ? QuillColor.fillSelected.color(for: colorScheme)
-                        : (isHovered ? QuillColor.fillHover.color(for: colorScheme) : Color.clear)
-                )
-                .overlay {
-                    // Only on a plain row, so it never reads as a selection state.
-                    if isJustArrived && !isSelected && selectionMark == nil {
-                        RoundedRectangle(cornerRadius: QuillRadius.radius8)
-                            .fill(QuillColor.accentTintArrived.color(for: colorScheme))
-                            .transition(.opacity)
-                    }
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: QuillRadius.radius8)
-                        .strokeBorder(
-                            isKeyboardHighlighted
-                                ? Color.accentColor
-                                : isSelected
-                                ? QuillColor.strokeSelected.color(for: colorScheme)
-                                // Hidden by opacity, not `.clear`, so the edge keeps its
-                                // color while it fades in.
-                                : QuillColor.strokeHover.color(for: colorScheme).opacity(isHovered ? 1 : 0),
-                            lineWidth: isSelected ? 0.6 : 0.5
-                        )
-                }
-        }
-        // Always applied (clear when not selected), as before.
-        .shadow(
-            color: isSelected ? .black.opacity(selectedShadow.opacity) : .clear,
-            radius: selectedShadow.radius,
-            x: selectedShadow.x,
-            y: selectedShadow.y
+        .noteListRowCard(
+            isSelected: isSelected,
+            isKeyboardHighlighted: isKeyboardHighlighted,
+            isHovered: isHovered,
+            // Only on a plain row, so it never reads as a selection state.
+            showsArrivalTint: isJustArrived && !isSelected && selectionMark == nil
         )
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
@@ -2296,16 +2255,6 @@ private struct NoteListRow: View {
             workStageKey: displayData.workStageKey
         )))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private var selectedShadow: QuillShadow {
-        QuillShadow.rowSelected.shadow(for: colorScheme)
-    }
-
-    /// A badge's capsule; stronger under Increase Contrast.
-    private var badgeFill: Color {
-        let tint = QuillColor.fillBadge.tint(for: colorScheme)
-        return tint.withOpacity(QuillContrast.fillOpacity(tint.opacity, increased: increasesContrast)).color
     }
 
     /// Row date and badges; stronger under Increase Contrast.
