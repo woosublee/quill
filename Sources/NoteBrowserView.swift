@@ -2188,10 +2188,10 @@ private struct NoteListRow: View {
     private var increasesContrast: Bool { colorSchemeContrast == .increased }
 
     var body: some View {
-        HStack(alignment: .top, spacing: NoteListRowLayout.checkboxSpacing) {
+        // Centered: the checkbox sits in the middle of the template's height.
+        HStack(alignment: .center, spacing: NoteListRowLayout.checkboxSpacing) {
             if let selectionMark {
                 NoteSelectionCheckbox(mark: selectionMark)
-                    .frame(maxHeight: .infinity, alignment: .center)
             }
             // The hidden template sets the height on both apps (#736 step 9
             // decision 4; 80 pt here, `size-note-row`). The text draws over

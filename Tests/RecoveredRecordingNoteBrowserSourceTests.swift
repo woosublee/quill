@@ -484,14 +484,14 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         for token in [
             "NoteRowBadge(", ".noteListRowCard(", "NoteListRowLayout.horizontalPadding",
             "NoteListRowLayout.previewLineLimit", "NoteListRowHeightTemplate(fonts: .mac)",
-            "NoteListRowMetaStrut(fonts: .mac)", "noteWorkBoard.work(for: displayData.id.uuidString).status?.progress?.fraction",
+            "NoteListRowMetaStrut(fonts: .mac)",
+            // Caught in review: with the fixed frame gone, a top-aligned row
+            // put the selection checkbox at the top instead of the middle.
+            "HStack(alignment: .center, spacing: NoteListRowLayout.checkboxSpacing)", "noteWorkBoard.work(for: displayData.id.uuidString).status?.progress?.fraction",
             ".quillTextStyle(.metaLabel)", ".quillTextStyle(.rowTitle)", ".quillTextStyle(.rowPreview)",
             "showsArrivalTint: isJustArrived && !isSelected && selectionMark == nil",
         ] {
             precondition(rowOnly.contains(token), "NoteListRow should use \(token)")
-        }
-        guard let parts = try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteListRowParts.swift", encoding: .utf8) else {
-            preconditionFailure("NoteListRowParts.swift not found")
         }
         for token in [
             "QuillColor.fillBadge", "QuillColor.fillHover", "QuillColor.strokeHover",
