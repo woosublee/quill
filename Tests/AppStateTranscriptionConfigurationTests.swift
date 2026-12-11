@@ -2253,7 +2253,8 @@ struct AppStateTranscriptionConfigurationTests {
             to: "\n    static func currentSpeechRecognitionAuthorizationStatus()"
         )
         precondition(prepare.contains("if !readsSelection {\n            resolvedSelectionSnapshot = Self.inAppStartSelectionSnapshot"))
-        precondition(prepare.contains("let manualCommandRequested = readsSelection && (manualCommandRequested"))
+        precondition(prepare.contains("} else {\n            sessionIntent = .dictation\n        }"))
+        precondition(prepare.contains("if readsSelection {\n            sessionIntent = resolveSessionIntent("))
         let microphonePrompt = sourceBlock(
             in: source,
             from: "prepareForMicrophonePermissionPrompt(\n                startRequestID: startRequestID,",

@@ -13191,13 +13191,21 @@ final class AppState: ObservableObject, @unchecked Sendable {
         activeOriginalFieldInsertionEnabled = resolvedSelectionSnapshot.usesOriginalFieldInsertion
         activeTextInsertionTarget = activeOriginalFieldInsertionEnabled ? resolvedSelectionSnapshot.textInsertionTarget : nil
         textInsertionTargetID = activeTextInsertionTarget?.identifier
-        let manualCommandRequested = readsSelection && (manualCommandRequested
-            ?? hotkeyManager.currentPressedModifiers.contains(commandModeManualModifier.shortcutModifier))
-        guard let resolvedIntent = resolveSessionIntent(
-            triggerMode: triggerMode,
-            selectionSnapshot: resolvedSelectionSnapshot,
-            manualCommandRequested: manualCommandRequested
-        ) else { return false }
+        let manualCommandRequested = manualCommandRequested
+            ?? hotkeyManager.currentPressedModifiers.contains(commandModeManualModifier.shortcutModifier)
+        // An in-app start skips Edit Mode's checks too, so a manual-modifier
+        // collision can't refuse it.
+        let sessionIntent: SessionIntent?
+        if readsSelection {
+            sessionIntent = resolveSessionIntent(
+                triggerMode: triggerMode,
+                selectionSnapshot: resolvedSelectionSnapshot,
+                manualCommandRequested: manualCommandRequested
+            )
+        } else {
+            sessionIntent = .dictation
+        }
+        guard let resolvedIntent = sessionIntent else { return false }
 
         if resolvedIntent.isCommandMode {
             guard ensureScreenCaptureAccess() else { return false }
