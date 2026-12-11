@@ -295,7 +295,7 @@ struct AudioImportCalendarSection: View {
                     }
                     Text(verbatim: detail)
                         .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }

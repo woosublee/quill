@@ -360,6 +360,6 @@ struct NoteToolbarButtonStyle: ButtonStyle {
     }
 
     private var hoverStrokeColor: Color {
-        colorScheme == .dark ? Color.white.opacity(0.16) : Color.primary.opacity(0.12)
+        QuillColor.strokeToolbarHover.color(for: colorScheme)
     }
 }

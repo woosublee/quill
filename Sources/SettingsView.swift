@@ -31,12 +31,28 @@ struct SettingsCard<Content: View>: View {
         }
         .padding(QuillSpacing.space16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(QuillOpacity.surfaceCard))
-        .cornerRadius(QuillRadius.radius10)
-        .overlay(
-            RoundedRectangle(cornerRadius: QuillRadius.radius10)
-                .stroke(QuillColor.hairline.color(for: colorScheme), lineWidth: 1)
+        .quillCardSurface(
+            Color(nsColor: .controlBackgroundColor).opacity(QuillOpacity.surfaceCard),
+            radius: QuillRadius.radius10,
+            stroke: QuillColor.hairline.color(for: colorScheme)
         )
+    }
+}
+
+extension View {
+    /// A card: its fill and a 1 pt edge drawn in the same rounded shape
+    /// (#628), in place of `.cornerRadius` plus a separate stroke overlay.
+    func quillCardSurface(
+        _ fill: some ShapeStyle,
+        radius: CGFloat,
+        stroke: some ShapeStyle,
+        lineWidth: CGFloat = 1
+    ) -> some View {
+        background(fill, in: RoundedRectangle(cornerRadius: radius))
+            .overlay(
+                RoundedRectangle(cornerRadius: radius)
+                    .strokeBorder(stroke, lineWidth: lineWidth)
+            )
     }
 }
 
@@ -4897,7 +4913,7 @@ struct ShortcutsSettingsView: View {
                         .foregroundStyle(.secondary)
                     Text("Click 'Add Macro' to define your first voice macro.")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
@@ -5265,7 +5281,7 @@ struct RunLogView: View {
                         .font(.headline)
                     Text("Stored locally. Only the \(appState.maxPipelineHistoryCount) most recent runs are kept.")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Clear History") {

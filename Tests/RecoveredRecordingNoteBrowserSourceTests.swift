@@ -12,6 +12,7 @@ struct RecoveredRecordingNoteBrowserSourceTests {
             encoding: .utf8
         )
 
+        try testDesignCleanup628(source)
         precondition(source.contains("private var isRecoveredRecording: Bool"))
         precondition(source.contains("private var recoveredRecordingContext: RecoveredRecordingContext"))
         precondition(source.contains("item.recoveredRecordingContext"))
@@ -452,7 +453,7 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         precondition(source.contains("rotation = 0\n                withAnimation(.linear(duration: 0.75).repeatForever(autoreverses: false))"))
 
         // Reduce Motion: the list spinner stops looping.
-        let spinner = block(source, from: "private struct YellowSpinner: View {", to: "private struct RecordingElapsedTitle")
+        let spinner = block(source, from: "private struct ProcessingSpinner: View {", to: "private struct RecordingElapsedTitle")
         precondition(spinner.contains("@Environment(\\.accessibilityReduceMotion) private var reduceMotion"))
         precondition(spinner.contains("if reduceMotion {"))
         precondition(spinner.contains("Image(systemName: \"hourglass\")"))
@@ -543,6 +544,37 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         }
         return String(source[start.lowerBound..<end.lowerBound])
     }
+    /// #628: the processing spinner is named for what it shows, Settings
+    /// cards draw their fill and edge in one shape, and explanatory text
+    /// uses `.secondary` (tertiary is below 4.5:1, kept for decoration).
+    private static func testDesignCleanup628(_ noteBrowser: String) throws {
+        precondition(!noteBrowser.contains("YellowSpinner"))
+        precondition(noteBrowser.contains("private struct ProcessingSpinner: View {"))
+        let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
+        let card = block(settings, from: "struct SettingsCard<Content: View>: View {", to: "private let iso8601DayFormatter")
+        precondition(card.contains(".quillCardSurface("))
+        precondition(!card.contains(".cornerRadius("))
+        // Light and dark row text and the toolbar hover edge come from tokens.
+        precondition(!noteBrowser.contains("colorScheme == .dark ?"))
+        let toolbar = try String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteFloatingToolbar.swift", encoding: .utf8)
+        precondition(!toolbar.contains("colorScheme == .dark ?"))
+        let explanatory: [(file: String, text: String)] = [
+            ("Sources/SettingsView.swift", "Text(\"Click 'Add Macro' to define your first voice macro.\")\n                        .font(.caption)\n                        .foregroundStyle(.secondary)"),
+            ("Sources/SettingsView.swift", "most recent runs are kept.\")\n                        .font(.caption)\n                        .foregroundStyle(.secondary)"),
+            ("Sources/RecentlyDeletedNotesSection.swift", "Text(\"No recently deleted notes\")\n                    .font(.caption)\n                    .foregroundStyle(.secondary)"),
+            ("Sources/AudioImportCalendarSection.swift", "Text(verbatim: detail)\n                        .font(.system(size: 10))\n                        .foregroundStyle(.secondary)"),
+            ("Sources/QuillUserIssueView.swift", "Text(presentation.body)\n                .quillTextStyle(.emptyDetail)\n                .foregroundStyle(.secondary)"),
+            ("Sources/NoteBrowserView.swift", "Text(verbatim: localizedCatalogString(NoteEmptyStateCopy.noRecordingsListLine))\n                .quillTextStyle(.emptyDetail)\n                .foregroundStyle(.secondary)"),
+            ("Sources/NoteBrowserView.swift", "Text(verbatim: appState.activeRecordingNoteHint)\n                    .quillTextStyle(.emptyDetail)\n                    .foregroundStyle(.secondary)"),
+            ("Sources/NoteBrowserView.swift", "Text(\"Saved without transcription. You can transcribe it later.\")\n                    .quillTextStyle(.emptyDetail)\n                    .foregroundStyle(.secondary)"),
+            ("Packages/QuillNoteUI/Sources/NoteEmptyState.swift", "// Explanatory text: tertiary is below 4.5:1 (#628).\n                    .foregroundStyle(.secondary)"),
+        ]
+        for item in explanatory {
+            let source = try String(contentsOfFile: item.file, encoding: .utf8)
+            precondition(source.contains(item.text), "\(item.file) explanatory text should be secondary")
+        }
+    }
+
 }
 
 private struct NoteBrowserSourceTestFailure: Error, CustomStringConvertible {
@@ -551,4 +583,5 @@ private struct NoteBrowserSourceTestFailure: Error, CustomStringConvertible {
     init(_ description: String) {
         self.description = description
     }
+
 }

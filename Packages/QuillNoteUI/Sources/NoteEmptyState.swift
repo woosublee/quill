@@ -67,7 +67,8 @@ public struct NoteEmptyState: View {
             if let detail, !detail.isEmpty {
                 Text(detail)
                     .quillTextStyle(style == .hero ? .emptyHeroDetail : .emptyDetail)
-                    .foregroundStyle(.tertiary)
+                    // Explanatory text: tertiary is below 4.5:1 (#628).
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: style == .standard ? QuillControlSize.emptyDetailWidth : nil)
             }

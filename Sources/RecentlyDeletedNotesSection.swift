@@ -42,7 +42,7 @@ struct RecentlyDeletedNotesSection: View {
             if appState.recentlyDeletedNotes.isEmpty && visibleRestoredNotes.isEmpty {
                 Text("No recently deleted notes")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .padding(.vertical, 6)
             } else {
                 VStack(spacing: 0) {
