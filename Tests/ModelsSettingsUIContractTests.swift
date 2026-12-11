@@ -3,6 +3,7 @@ import Foundation
 @main
 struct ModelsSettingsUIContractTests {
     static func main() throws {
+        try testSettingsSwitchesFollowTheRule()
         let settings = try source("Sources/SettingsView.swift")
         let appDelegate = try source("Sources/AppDelegate.swift")
         let appState = try source("Sources/AppState.swift")
@@ -1339,4 +1340,29 @@ struct ModelsSettingsUIContractTests {
         }
         return String(source[startRange.lowerBound..<endRange.lowerBound])
     }
+
+    /// #631: in Settings, switches turn whole features on or off; any other
+    /// on/off option is a checkbox. A new switch must be added here on
+    /// purpose.
+    private static func testSettingsSwitchesFollowTheRule() throws {
+        let expected: [(file: String, count: Int)] = [
+            // Transcription, Post-processing, Context and Meeting Summary
+            // headers, and Instruction Guard.
+            ("Sources/SettingsView.swift", 5),
+            // iCloud Sync, and the Optimize Storage exception.
+            ("Sources/SyncSettingsView.swift", 2),
+            // AI Tool Connection.
+            ("Sources/AIToolsSettingsView.swift", 1),
+        ]
+        for entry in expected {
+            let text = try source(entry.file)
+            let switches = text.components(separatedBy: ".toggleStyle(.switch)").count - 1
+            precondition(switches == entry.count, "\(entry.file) has \(switches) switches, expected \(entry.count): follow the SettingsCard rule")
+        }
+        let settings = try source("Sources/SettingsView.swift")
+        precondition(settings.contains("/// - Checkbox (the default `Toggle` style): one option inside a card."), "the rule is written on SettingsCard")
+        let sync = try source("Sources/SyncSettingsView.swift")
+        precondition(sync.contains("It stays a switch on purpose"), "the Optimize Storage exception says why")
+    }
+
 }

@@ -10,6 +10,16 @@ import QuillNoteCore
 
 // MARK: - Shared Helpers
 
+/// A Settings card. On/off controls inside cards follow one rule (#631):
+///
+/// - Checkbox (the default `Toggle` style): one option inside a card.
+/// - Switch at the card's top right: turns on or off the whole feature the
+///   card configures (Transcription, Post-processing, Context, Meeting
+///   Summary).
+/// - Switch on its own row: a single feature whose card has nothing else to
+///   configure (Instruction Guard, iCloud Sync, AI Tool Connection).
+///
+/// Optimize Storage is the one exception; its row says why.
 struct SettingsCard<Content: View>: View {
     let title: LocalizedStringKey
     let icon: String
