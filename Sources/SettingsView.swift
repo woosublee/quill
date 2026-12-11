@@ -416,11 +416,7 @@ struct OverlayLayoutOptionRow: View {
         Button {
             selection = layout
         } label: {
-            HStack(alignment: .center, spacing: 14) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-
+            OptionRowLabel(isSelected: isSelected, hasDetail: true) {
                 OverlayLayoutPreview(layout: layout)
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -432,23 +428,11 @@ struct OverlayLayoutOptionRow: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-
-                Spacer(minLength: 0)
             }
-            .padding(14)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color(nsColor: .controlBackgroundColor))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
-                    )
-            )
         }
         .buttonStyle(.plain)
-        // Combine so VoiceOver reads the subtitle too, not just the title.
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(localizedCatalogString(isSelected ? "Selected" : "Not selected"))
+        // Combined, so VoiceOver reads the subtitle too, not just the title.
+        .optionRowAccessibility(isSelected: isSelected)
     }
 }
 
@@ -466,11 +450,7 @@ struct OverlayWaveformModeOptionRow: View {
         Button {
             selection = mode
         } label: {
-            HStack(alignment: .center, spacing: 14) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-
+            OptionRowLabel(isSelected: isSelected, hasDetail: true) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(.headline)
@@ -480,23 +460,11 @@ struct OverlayWaveformModeOptionRow: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-
-                Spacer(minLength: 0)
             }
-            .padding(14)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color(nsColor: .controlBackgroundColor))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
-                    )
-            )
         }
         .buttonStyle(.plain)
-        // Combine so VoiceOver reads the subtitle too, not just the title.
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(localizedCatalogString(isSelected ? "Selected" : "Not selected"))
+        // Combined, so VoiceOver reads the subtitle too, not just the title.
+        .optionRowAccessibility(isSelected: isSelected)
     }
 }
 
@@ -5264,10 +5232,7 @@ struct MicrophoneOptionRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                    .accessibilityHidden(true)
+            OptionRowLabel(isSelected: isSelected) {
                 if let title {
                     Text(title)
                         .foregroundStyle(.primary)
@@ -5278,19 +5243,10 @@ struct MicrophoneOptionRow: View {
                     Text(verbatim: verbatimName)
                         .foregroundStyle(.primary)
                 }
-                Spacer()
             }
-            .padding(12)
-            .background(isSelected ? Color.accentColor.opacity(0.1) : Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(8)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
-            )
         }
         .buttonStyle(.plain)
-        .accessibilityValue(localizedCatalogString(isSelected ? "Selected" : "Not selected"))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .optionRowAccessibility(isSelected: isSelected)
     }
 }
 

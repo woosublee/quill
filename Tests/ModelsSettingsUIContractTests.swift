@@ -73,14 +73,21 @@ struct ModelsSettingsUIContractTests {
         precondition(reminders.contains(".accessibilityValue(localizedCatalogString(isSelected ? \"Selected\" : \"Not selected\"))"))
         precondition(reminders.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
 
+        // Single-choice rows read their state through OptionRowLabel (#625):
+        // the check is hidden from VoiceOver, and the row exposes its value
+        // and the selected trait.
+        let optionRow = try source("Sources/OptionRow.swift")
+        precondition(optionRow.contains(".accessibilityHidden(true)"))
+        precondition(optionRow.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
+        precondition(optionRow.contains(".accessibilityValue(localizedCatalogString(isSelected ? \"Selected\" : \"Not selected\"))"))
         let microphoneRow = block(in: settings, from: "struct MicrophoneOptionRow: View {", to: "// MARK: - Run Log")
-        precondition(microphoneRow.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
+        precondition(microphoneRow.contains(".optionRowAccessibility(isSelected: isSelected)"))
 
         let presetRow = block(in: shortcuts, from: "private struct ShortcutPresetRow: View {", to: "private struct ShortcutCaptureRow: View {")
-        precondition(presetRow.contains(".accessibilityHidden(true)"))
-        precondition(presetRow.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
+        precondition(presetRow.contains("OptionRowLabel(isSelected: isSelected)"))
+        precondition(presetRow.contains(".optionRowAccessibility(isSelected: isSelected)"))
         let captureRow = block(in: shortcuts, from: "private struct ShortcutCaptureRow: View {", to: "private func startCapture")
-        precondition(captureRow.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
+        precondition(captureRow.contains(".optionRowAccessibility(isSelected: isSelected)"))
         precondition(
             captureRow.contains(".onChange(of: captureHintKey)") && captureRow.contains(".announcementRequested"),
             "Starting shortcut capture must announce the instruction"
