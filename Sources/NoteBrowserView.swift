@@ -1575,7 +1575,7 @@ struct NoteBrowserView: View {
                         .foregroundStyle(.tertiary)
                     Text(verbatim: localizedCatalogString(NoteEmptyStateCopy.noSearchResults))
                         .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                     Spacer()
                 }
                 // Fill the sidebar: the header overlays this view at its
@@ -2382,7 +2382,7 @@ private struct NoteListRow: View {
             // White on the keyboard-highlighted row's accent fill, like the
             // failed note's icon: the darker light-mode orange is hard to see
             // on blue.
-            YellowSpinner(color: isKeyboardHighlighted ? Color.white : QuillColor.statusProcessing)
+            ProcessingSpinner(color: isKeyboardHighlighted ? Color.white : QuillColor.statusProcessing)
         case .recovered:
             Image(systemName: "arrow.clockwise.circle")
                 .font(.system(size: 9, weight: .medium))
@@ -5460,7 +5460,7 @@ private struct NoteTextView: NSViewRepresentable {
 
 // MARK: - Shared Indicators
 
-private struct YellowSpinner: View {
+private struct ProcessingSpinner: View {
     var color: Color = .yellow
     @State private var rotation: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -66,7 +66,7 @@ struct QuillUserIssueView: View {
 
             Text(presentation.body)
                 .quillTextStyle(.emptyDetail)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
