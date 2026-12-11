@@ -27,6 +27,7 @@ struct ShortcutCoreTests {
         testShortcutPostProcessingPreferenceDefaultsToTheSwitch()
         testShortcutPostProcessingPreferenceRoundTrips()
         testShortcutPostProcessingOverrideFollowsTheStartingShortcut()
+        testOnlyAShortcutStartReadsTheSelectionAndDeliversItsTranscript()
         print("ShortcutCoreTests passed")
     }
 
@@ -534,6 +535,24 @@ struct ShortcutCoreTests {
             ),
             .inherit
         )
+    }
+
+    /// #556, #557: a recording started inside the app (the menu bar, the
+    /// Note Browser, a calendar reminder, MCP) never reads the front app's
+    /// selection, so it can't become Edit Mode, and never pastes or copies
+    /// its transcript. A dictation shortcut press still does both.
+    private static func testOnlyAShortcutStartReadsTheSelectionAndDeliversItsTranscript() {
+        let inApp = RecordingStartSource(shortcut: nil)
+        expectEqual(inApp, .inApp)
+        expect(!inApp.readsFrontmostSelection, "an in-app start must not read the selection")
+        expect(!inApp.deliversTranscriptToCursor, "an in-app start must not paste or copy")
+
+        for mode in [RecordingTriggerMode.hold, .toggle] {
+            let shortcut = RecordingStartSource(shortcut: mode)
+            expectEqual(shortcut, .shortcut(mode))
+            expect(shortcut.readsFrontmostSelection, "a shortcut start reads the selection")
+            expect(shortcut.deliversTranscriptToCursor, "a shortcut start pastes or copies")
+        }
     }
 
     private static func testShortcutPostProcessingPreferenceRoundTrips() {

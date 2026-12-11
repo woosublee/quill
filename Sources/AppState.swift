@@ -3986,6 +3986,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var activeOriginalFieldInsertionEnabled = false
     private var textInsertionTargetID: UUID?
     private var textInsertionPlans: [UUID: TextInsertionPlan] = [:]
+    /// How the current recording was started (#556, #557). Set by every
+    /// start, so a recording started inside the app never reads the front
+    /// app's selection.
+    private var activeRecordingStartSource: RecordingStartSource = .inApp
+    /// Transcription jobs from recordings started inside the app: they end
+    /// in their note, never at the cursor or on the clipboard (#557).
+    private var inAppRecordingJobIDs: Set<UUID> = []
     private var insertionAccessibilityCancellable: AnyCancellable?
     private let insertionAccessibilityQueue = DispatchQueue(label: "Quill.insertion-accessibility", qos: .utility)
     private var currentSessionIntent: SessionIntent = .dictation
@@ -8010,6 +8017,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @MainActor
     private func finishTranscriptionJob(_ id: UUID) {
         textInsertionPlans.removeValue(forKey: id)
+        inAppRecordingJobIDs.remove(id)
         let workNoteID = activeTranscriptionJobs[id].map(Self.noteWorkKey(of:))
         if let noteID = activeTranscriptionJobs[id]?.liveNoteID {
             removeUnfinishedRecordingNote(id: noteID)
@@ -12997,6 +13005,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             return false
         }
         commitSettingsDraftsBeforeRecordingStart()
+        activeRecordingStartSource = RecordingStartSource(shortcut: shortcut)
         activeRecordingPostProcessingOverride = ShortcutPostProcessingPreference.override(
             startedBy: shortcut,
             hold: holdShortcutPostProcessingPreference,
@@ -13108,6 +13117,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
         transcriptionEnabled && (!disableAutoPaste || isCommandModeEnabled)
     }
 
+    /// What an in-app start uses in place of the front app's selection.
+    private static let inAppStartSelectionSnapshot = AppSelectionSnapshot(
+        appName: nil,
+        bundleIdentifier: nil,
+        windowTitle: nil,
+        selectedText: nil
+    )
+
     @MainActor
     private func prepareRecordingStart(
         triggerMode: RecordingTriggerMode,
@@ -13153,8 +13170,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
             os_log(.info, log: recordingLog, "accessibility check passed: %.3fms", (CFAbsoluteTimeGetCurrent() - startedAt) * 1000)
         }
 
+        // A recording started inside the app never reads the front app's
+        // selection, so it always records normally (#556).
+        let readsSelection = activeRecordingStartSource.readsFrontmostSelection
         let resolvedSelectionSnapshot: AppSelectionSnapshot
-        if let selectionSnapshot {
+        if !readsSelection {
+            resolvedSelectionSnapshot = Self.inAppStartSelectionSnapshot
+        } else if let selectionSnapshot {
             resolvedSelectionSnapshot = selectionSnapshot
         } else if let selectionSnapshotTask {
             resolvedSelectionSnapshot = await selectionSnapshotTask.value
@@ -13164,6 +13186,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 contextService.collectSelectionSnapshot(captureInsertionTarget: captureInsertionTarget)
             }.value
         }
+        // A start cancelled while its snapshot was read must not write over
+        // the recording that started meanwhile.
+        guard !Task.isCancelled else { return false }
         // The insertion mode and target are fixed for this recording now, so
         // changing the setting later doesn't redirect it.
         activeOriginalFieldInsertionEnabled = resolvedSelectionSnapshot.usesOriginalFieldInsertion
@@ -13171,11 +13196,19 @@ final class AppState: ObservableObject, @unchecked Sendable {
         textInsertionTargetID = activeTextInsertionTarget?.identifier
         let manualCommandRequested = manualCommandRequested
             ?? hotkeyManager.currentPressedModifiers.contains(commandModeManualModifier.shortcutModifier)
-        guard let resolvedIntent = resolveSessionIntent(
-            triggerMode: triggerMode,
-            selectionSnapshot: resolvedSelectionSnapshot,
-            manualCommandRequested: manualCommandRequested
-        ) else { return false }
+        // An in-app start skips Edit Mode's checks too, so a manual-modifier
+        // collision can't refuse it.
+        let sessionIntent: SessionIntent?
+        if readsSelection {
+            sessionIntent = resolveSessionIntent(
+                triggerMode: triggerMode,
+                selectionSnapshot: resolvedSelectionSnapshot,
+                manualCommandRequested: manualCommandRequested
+            )
+        } else {
+            sessionIntent = .dictation
+        }
+        guard let resolvedIntent = sessionIntent else { return false }
 
         if resolvedIntent.isCommandMode {
             guard ensureScreenCaptureAccess() else { return false }
@@ -13392,9 +13425,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
             prepareForMicrophonePermissionPrompt(
                 startRequestID: startRequestID,
                 triggerMode: triggerMode,
-                selectionSnapshot: pendingSelectionSnapshot ?? contextService.collectSelectionSnapshot(
-                    captureInsertionTarget: capturesInsertionTarget
-                ),
+                selectionSnapshot: activeRecordingStartSource.readsFrontmostSelection
+                    ? pendingSelectionSnapshot ?? contextService.collectSelectionSnapshot(
+                        captureInsertionTarget: capturesInsertionTarget
+                    )
+                    : Self.inAppStartSelectionSnapshot,
                 manualCommandRequested: currentSessionIntent.isManualCommand,
                 onStarted: onStarted
             )
@@ -14593,14 +14628,18 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 )
             }
             cleanupActiveAudioRecordersIfIdle()
-            let completionStatusText = disableAutoPaste || !preserveClipboard ? "Copied to clipboard!" : "Pasted at cursor!"
+            let deliversToCursor = !inAppRecordingJobIDs.contains(jobID)
+            let completionStatusText = !deliversToCursor
+                ? "Done"
+                : disableAutoPaste || !preserveClipboard ? "Copied to clipboard!" : "Pasted at cursor!"
             updateForegroundUIForStoppedTranscriptionCompletion(
                 overlayID: overlayID,
                 completion: completion,
                 context: context,
                 completionStatusText: completionStatusText,
                 enterOnlyStatusText: "Pressed Enter",
-                textInsertion: textInsertionPlans.removeValue(forKey: jobID)
+                textInsertion: textInsertionPlans.removeValue(forKey: jobID),
+                deliversToCursor: deliversToCursor
             )
             finishTranscriptionJob(jobID, overlayID: overlayID)
         }
@@ -14613,7 +14652,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         context: AppContext,
         completionStatusText: String,
         enterOnlyStatusText: String,
-        textInsertion: TextInsertionPlan? = nil
+        textInsertion: TextInsertionPlan? = nil,
+        deliversToCursor: Bool = true
     ) {
         guard overlayTranscriptionID == overlayID else { return }
         lastContextSummary = context.contextSummary
@@ -14634,9 +14674,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         statusText = completionStatusText
         if completion.finalTranscript.isEmpty {
             mcpLastRecordingFailed = true
-            statusText = completion.shouldPressEnterAfterPaste ? enterOnlyStatusText : "Nothing to transcribe"
+            let pressesEnter = completion.shouldPressEnterAfterPaste && deliversToCursor
+            statusText = pressesEnter ? enterOnlyStatusText : "Nothing to transcribe"
             dismissTranscribingOverlay()
-            if completion.shouldPressEnterAfterPaste {
+            if pressesEnter {
                 if let textInsertion {
                     if let target = textInsertion.target {
                         pressEnterWhenShortcutReleased(target: target)
@@ -14653,6 +14694,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
             // transcript itself.
             dismissTranscribingOverlay()
             OverlayAccessibilityAnnouncer.announce(.done)
+            // A recording started inside the app ends in its note: no paste
+            // and no clipboard write (#557).
+            guard deliversToCursor else {
+                scheduleReadyStatusReset(after: 3, matching: [completionStatusText, "Nothing to transcribe", enterOnlyStatusText])
+                return
+            }
             if let textInsertion, !disableAutoPaste {
                 insertTranscriptWhenShortcutReleased(
                     completion.finalTranscript,
@@ -14728,6 +14775,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let jobID = currentRecordingLiveNoteID ?? activeRecordingID ?? UUID()
         if activeOriginalFieldInsertionEnabled {
             textInsertionPlans[jobID] = TextInsertionPlan(target: activeTextInsertionTarget)
+        }
+        if !activeRecordingStartSource.deliversTranscriptToCursor {
+            inAppRecordingJobIDs.insert(jobID)
         }
         activeOriginalFieldInsertionEnabled = false
         activeTextInsertionTarget = nil
