@@ -2306,7 +2306,7 @@ struct UpdateAvailableOverlayView: View {
 
     var body: some View {
         Button(action: onPress) {
-            HStack(spacing: 7) {
+            HStack(spacing: QuillSpacing.space6) {
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)

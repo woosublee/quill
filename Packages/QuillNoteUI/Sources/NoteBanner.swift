@@ -254,8 +254,7 @@ public struct NoteBanner: View {
         }
         .padding(.leading, QuillSpacing.space10)
         .padding(.trailing, hasSmallControl ? QuillSpacing.space6 : QuillSpacing.space10)
-        // 7 is off the spacing scale (#736); it stays a literal for now.
-        .padding(.vertical, hasSmallControl ? QuillSpacing.space6 : 7)
+        .padding(.vertical, hasSmallControl ? QuillSpacing.space6 : QuillSpacing.space7)
         .noteBannerBackground()
         // The title can be cut off in a narrow column; a banner without a
         // detail shows the whole title instead.
@@ -422,10 +421,10 @@ public struct NoteBanner: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: layout == .detailBeside ? spokenText : title))
             }
-            // Without buttons, 7 pt above and below like the Mac (off the
-            // spacing scale, #736). With one, its 44 pt touch area sets the
-            // height, and the text keeps 3 pt above and below.
-            .padding(.vertical, hasRowButtons(details: rowDetails) ? QuillSpacing.space3 : 7)
+            // Without buttons, space-7 above and below like the Mac. With
+            // one, its 44 pt touch area sets the height, and the text keeps
+            // 3 pt above and below.
+            .padding(.vertical, hasRowButtons(details: rowDetails) ? QuillSpacing.space3 : QuillSpacing.space7)
             .layoutPriority(1)
             if let rowDetails {
                 let detailsAction = layout == .actionInDetails ? action : nil
@@ -513,8 +512,8 @@ public struct NoteBannerExpansionButton: View {
             .fixedSize()
             #endif
             .foregroundStyle(.secondary)
-            // 7 and the primary 8% fill have no token yet (#736).
-            .padding(.horizontal, 7)
+            // The primary 8% fill has no token yet (#736).
+            .padding(.horizontal, QuillSpacing.space8)
             .padding(.vertical, QuillSpacing.space2)
             .background(Capsule().fill(Color.primary.opacity(0.08)))
             #if os(macOS)

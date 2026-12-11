@@ -66,7 +66,7 @@ struct NoteFileExportView: View {
             Text("Choose what to save and where.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .padding(.bottom, 18)
+                .padding(.bottom, QuillSpacing.space16)
 
             ScrollView(.vertical) {
                 exportFields

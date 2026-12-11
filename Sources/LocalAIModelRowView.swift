@@ -388,7 +388,7 @@ struct ModelRowDescription: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .fixedSize()
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, QuillSpacing.space8)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(Color.primary.opacity(0.08)))
                 }

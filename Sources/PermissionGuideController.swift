@@ -346,11 +346,11 @@ private struct PermissionGuideView: View {
         .padding(.vertical, 12)
         .frame(width: 460, height: 104)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: QuillRadius.radius16, style: .continuous)
                 .fill(.regularMaterial)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: QuillRadius.radius16, style: .continuous)
                 .stroke(Color.primary.opacity(0.12), lineWidth: 1)
         )
     }

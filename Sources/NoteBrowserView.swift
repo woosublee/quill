@@ -206,7 +206,7 @@ struct TranscriptionChoiceSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: QuillSpacing.space16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title)
                     .font(.system(size: 18, weight: .semibold))
@@ -1156,7 +1156,7 @@ struct NoteBrowserView: View {
                 .foregroundStyle(.secondary)
         }
         .foregroundStyle(.primary)
-        .padding(.horizontal, 7)
+        .padding(.horizontal, QuillSpacing.space8)
         .frame(width: 66, height: 26)
         .background(
             Color.primary.opacity(QuillContrast.fillOpacity(0.06, increased: increasesContrast)),
