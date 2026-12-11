@@ -1605,7 +1605,8 @@ struct NoteBrowserView: View {
                                         && !selection.showsSelectionUI
                                         && selectedItemID == item.id,
                                     selectionMark: selectionMark(for: item.id, isSelectable: isSelectable),
-                                    isJustArrived: isJustArrived
+                                    isJustArrived: isJustArrived,
+                                    noteWorkBoard: appState.noteWorkBoard
                                 )
                                 .id(item.id)
                                 .onTapGesture { handleRowClick(item.id) }
@@ -2175,6 +2176,9 @@ private struct NoteListRow: View {
     var selectionMark: SelectionMark? = nil
     /// Tinted for a moment after the note arrives (#542).
     var isJustArrived: Bool = false
+    /// Where the note's running work has got, for the progress ring (#736
+    /// step 9 decision 1).
+    @ObservedObject var noteWorkBoard: NoteWorkBoard
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
@@ -2189,45 +2193,19 @@ private struct NoteListRow: View {
                 NoteSelectionCheckbox(mark: selectionMark)
                     .frame(maxHeight: .infinity, alignment: .center)
             }
-            // Content
-            VStack(alignment: .leading, spacing: NoteListRowLayout.lineSpacing) {
-                HStack(spacing: NoteListRowLayout.metaSpacing) {
-                    Text(displayData.rowDate)
-                        .quillTextStyle(.metaLabel)
-                        .foregroundStyle(selectedMetaColor)
-                        .textCase(.uppercase)
-                    if displayData.rowState.showsAudioOnlyBadge {
-                        NoteRowBadge(localizedCatalogString("Audio only"), foreground: selectedMetaColor)
-                    }
-                    if displayData.hasMeetingSummary {
-                        NoteRowBadge(localizedCatalogString("Summary"), foreground: selectedMetaColor)
-                    }
-                    Spacer()
-                    statusIndicator
+            // The hidden template sets the height on both apps (#736 step 9
+            // decision 4; 80 pt here, `size-note-row`). The text draws over
+            // it, so a short preview or a long title never changes it.
+            NoteListRowHeightTemplate(fonts: .mac)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .overlay(alignment: .topLeading) {
+                    rowText
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-
-                Text(displayData.displayTitle)
-                .quillTextStyle(.rowTitle)
-                .foregroundStyle(selectedTitleColor)
-                .lineLimit(NoteListRowLayout.titleLineLimit)
-
-                Text(displayData.preview.isEmpty ? " " : displayData.preview)
-                    .quillTextStyle(.rowPreview)
-                    .foregroundStyle(selectedPreviewColor)
-                    .lineLimit(NoteListRowLayout.previewLineLimit)
-                    .multilineTextAlignment(.leading)
-                    .opacity(displayData.preview.isEmpty ? 0 : 1)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(.horizontal, NoteListRowLayout.horizontalPadding)
         .padding(.vertical, NoteListRowLayout.verticalPadding)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: QuillControlSize.noteRow,
-            maxHeight: QuillControlSize.noteRow,
-            alignment: .topLeading
-        )
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .noteListRowCard(
             isSelected: isSelected,
             isKeyboardHighlighted: isKeyboardHighlighted,
@@ -2255,6 +2233,41 @@ private struct NoteListRow: View {
             workStageKey: displayData.workStageKey
         )))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var rowText: some View {
+        VStack(alignment: .leading, spacing: NoteListRowLayout.lineSpacing) {
+            // The meta line keeps the strut's height with or without badges.
+            ZStack(alignment: .leading) {
+                NoteListRowMetaStrut(fonts: .mac)
+                HStack(spacing: NoteListRowLayout.metaSpacing) {
+                    Text(displayData.rowDate)
+                        .quillTextStyle(.metaLabel)
+                        .foregroundStyle(selectedMetaColor)
+                        .textCase(.uppercase)
+                    if displayData.rowState.showsAudioOnlyBadge {
+                        NoteRowBadge(localizedCatalogString("Audio only"), foreground: selectedMetaColor)
+                    }
+                    if displayData.hasMeetingSummary {
+                        NoteRowBadge(localizedCatalogString("Summary"), foreground: selectedMetaColor)
+                    }
+                    Spacer()
+                    statusIndicator
+                }
+            }
+
+            Text(displayData.displayTitle)
+                .quillTextStyle(.rowTitle)
+                .foregroundStyle(selectedTitleColor)
+                .lineLimit(NoteListRowLayout.titleLineLimit)
+
+            Text(displayData.preview.isEmpty ? " " : displayData.preview)
+                .quillTextStyle(.rowPreview)
+                .foregroundStyle(selectedPreviewColor)
+                .lineLimit(NoteListRowLayout.previewLineLimit)
+                .multilineTextAlignment(.leading)
+                .opacity(displayData.preview.isEmpty ? 0 : 1)
+        }
     }
 
     /// Row date and badges; stronger under Increase Contrast.
@@ -2339,7 +2352,12 @@ private struct NoteListRow: View {
             // White on the keyboard-highlighted row's accent fill, like the
             // failed note's icon: the darker light-mode orange is hard to see
             // on blue.
-            ProcessingSpinner(color: isKeyboardHighlighted ? Color.white : QuillColor.statusProcessing)
+            // A ring while the progress is known, otherwise the arc (#736
+            // step 9 decision 1).
+            NoteRowWorkIndicator(
+                fraction: noteWorkBoard.work(for: displayData.id.uuidString).status?.progress?.fraction,
+                color: isKeyboardHighlighted ? Color.white : QuillColor.statusProcessing
+            )
         case .recovered:
             Image(systemName: "arrow.clockwise.circle")
                 .font(.system(size: 9, weight: .medium))
@@ -5416,40 +5434,6 @@ private struct NoteTextView: NSViewRepresentable {
 }
 
 // MARK: - Shared Indicators
-
-private struct ProcessingSpinner: View {
-    var color: Color = .yellow
-    @State private var rotation: Double = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if reduceMotion {
-            // Reduce Motion: a still hourglass instead of a spinning ring.
-            Image(systemName: "hourglass")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(color)
-                .frame(width: 8, height: 8)
-        } else {
-            spinner
-        }
-    }
-
-    private var spinner: some View {
-        Circle()
-            .trim(from: 0, to: 0.65)
-            .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-            .frame(width: 8, height: 8)
-            .rotationEffect(.degrees(rotation))
-            .onAppear {
-                // Start from 0 each time: after Reduce Motion is turned off
-                // again, the ring reappears with rotation still at 360.
-                rotation = 0
-                withAnimation(QuillCurve.spinnerRow.animation.repeatForever(autoreverses: false)) {
-                    rotation = 360
-                }
-            }
-    }
-}
 
 /// "Recording · 3:12", updated every second.
 private struct RecordingElapsedTitle: View {

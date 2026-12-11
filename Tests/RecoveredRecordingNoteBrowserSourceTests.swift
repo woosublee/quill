@@ -448,12 +448,14 @@ struct RecoveredRecordingNoteBrowserSourceTests {
     /// #395: Reduce Motion, Increase Contrast, Differentiate Without Color,
     /// and Reduce Transparency each change the Note Browser only when on.
     private static func testNoteBrowserRespectsDisplayPreferences(_ source: String) {
-        // The spinner restarts from 0 when it reappears after Reduce Motion
-        // is turned off, so it can't stay frozen at 360.
-        precondition(source.contains("rotation = 0\n                withAnimation(QuillCurve.spinnerRow.animation.repeatForever(autoreverses: false))"))
-
-        // Reduce Motion: the list spinner stops looping.
-        let spinner = block(source, from: "private struct ProcessingSpinner: View {", to: "private struct RecordingElapsedTitle")
+        // Reduce Motion: the list spinner stops looping, and it restarts
+        // from 0 when it reappears, so it can't stay frozen at 360. It is
+        // shared with the iPhone row now (#736 step 9).
+        guard let parts = try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteListRowParts.swift", encoding: .utf8) else {
+            preconditionFailure("NoteListRowParts.swift not found")
+        }
+        let spinner = block(parts, from: "public struct NoteRowSpinner: View {", to: "\n}\n")
+        precondition(spinner.contains("rotation = 0\n                    withAnimation(QuillCurve.spinnerRow.animation.repeatForever(autoreverses: false))"))
         precondition(spinner.contains("@Environment(\\.accessibilityReduceMotion) private var reduceMotion"))
         precondition(spinner.contains("if reduceMotion {"))
         precondition(spinner.contains("Image(systemName: \"hourglass\")"))
@@ -481,7 +483,8 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         let rowOnly = block(source, from: "private struct NoteListRow: View {", to: "/// Neutral capsule matching the sidebar")
         for token in [
             "NoteRowBadge(", ".noteListRowCard(", "NoteListRowLayout.horizontalPadding",
-            "NoteListRowLayout.previewLineLimit", "QuillControlSize.noteRow",
+            "NoteListRowLayout.previewLineLimit", "NoteListRowHeightTemplate(fonts: .mac)",
+            "NoteListRowMetaStrut(fonts: .mac)", "noteWorkBoard.work(for: displayData.id.uuidString).status?.progress?.fraction",
             ".quillTextStyle(.metaLabel)", ".quillTextStyle(.rowTitle)", ".quillTextStyle(.rowPreview)",
             "showsArrivalTint: isJustArrived && !isSelected && selectionMark == nil",
         ] {
@@ -560,7 +563,8 @@ struct RecoveredRecordingNoteBrowserSourceTests {
     /// uses `.secondary` (tertiary is below 4.5:1, kept for decoration).
     private static func testDesignCleanup628(_ noteBrowser: String) throws {
         precondition(!noteBrowser.contains("YellowSpinner"))
-        precondition(noteBrowser.contains("private struct ProcessingSpinner: View {"))
+        precondition(!noteBrowser.contains("ProcessingSpinner"), "the spinner is QuillNoteUI's NoteRowSpinner (#736 step 9)")
+        precondition(noteBrowser.contains("NoteRowWorkIndicator("))
         let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
         let card = block(settings, from: "struct SettingsCard<Content: View>: View {", to: "private let iso8601DayFormatter")
         precondition(card.contains(".quillCardSurface("))

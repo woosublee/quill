@@ -67,11 +67,14 @@ struct MeetingSummaryUIContractTests {
     }
 
     private static func testNoteListRowSummaryBadgeOrder(_ noteBrowser: String) {
-        guard let audioOnlyBadge = noteBrowser.range(
-            of: "displayData.rowState.showsAudioOnlyBadge"
-        ), let summaryBadge = noteBrowser.range(
-            of: "displayData.hasMeetingSummary"
-        ) else {
+        // The row's text lives in `rowText` (#736 step 9); its body above
+        // only names the summary for VoiceOver.
+        guard let rowText = noteBrowser.range(of: "private var rowText: some View {"),
+              let audioOnlyBadge = noteBrowser.range(
+                of: "displayData.rowState.showsAudioOnlyBadge", range: rowText.upperBound..<noteBrowser.endIndex
+              ), let summaryBadge = noteBrowser.range(
+                of: "displayData.hasMeetingSummary", range: rowText.upperBound..<noteBrowser.endIndex
+              ) else {
             preconditionFailure("Missing Note List row badge condition")
         }
         precondition(

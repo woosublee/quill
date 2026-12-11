@@ -515,8 +515,10 @@ public enum QuillControlSize {
     /// (Apple's 44 pt). Controls that grow with Dynamic Type start here.
     public static let touchMin: CGFloat = 44
 
-    /// `size-note-row`: a note list row's fixed height on the Mac. The iPhone
-    /// row grows with its text instead.
+    /// `size-note-row`: a note list row's height on the Mac. Both apps
+    /// measure it from `NoteListRowHeightTemplate` (meta line, one title
+    /// line, two preview lines) in QuillNoteUI; the Mac's fixed sizes give
+    /// this value, and the iPhone's row grows with its text.
     public static let noteRow: CGFloat = 80
 
     /// `size-checkbox`: the round multi-selection checkbox. On the iPhone it
