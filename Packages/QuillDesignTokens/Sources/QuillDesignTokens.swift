@@ -332,6 +332,28 @@ public enum QuillColor {
         light: Tint(base: .primary, opacity: 0.08),
         dark: Tint(base: .white, opacity: 0.07)
     )
+    /// `text-row-selected-title`: the selected note row's title (#628).
+    public static let textRowSelectedTitle = SchemeTint(
+        light: Tint(base: .primary, opacity: 1),
+        dark: Tint(base: .white, opacity: 1)
+    )
+    /// `text-row-selected-meta`: the selected note row's date and badges;
+    /// stronger under Increase Contrast (#628).
+    public static let textRowSelectedMeta = SchemeTint(
+        light: Tint(base: .primary, opacity: 0.55),
+        dark: Tint(base: .white, opacity: 0.72)
+    )
+    /// `text-row-selected-preview`: the selected note row's preview (#628).
+    public static let textRowSelectedPreview = SchemeTint(
+        light: Tint(base: .primary, opacity: 0.72),
+        dark: Tint(base: .white, opacity: 0.78)
+    )
+    /// `stroke-toolbar-hover`: a round note toolbar button's edge under the
+    /// pointer (#628).
+    public static let strokeToolbarHover = SchemeTint(
+        light: Tint(base: .primary, opacity: 0.12),
+        dark: Tint(base: .white, opacity: 0.16)
+    )
     /// `fill-badge`: a note list row's badge ("Summary", "Audio only").
     public static let fillBadge = SchemeTint(
         light: Tint(base: .primary, opacity: 0.08),
@@ -392,6 +414,10 @@ public enum QuillColor {
         ("fill-selected", fillSelected),
         ("stroke-selected", strokeSelected),
         ("stroke-hover", strokeHover),
+        ("text-row-selected-title", textRowSelectedTitle),
+        ("text-row-selected-meta", textRowSelectedMeta),
+        ("text-row-selected-preview", textRowSelectedPreview),
+        ("stroke-toolbar-hover", strokeToolbarHover),
         ("fill-badge", fillBadge),
         ("fill-empty-disc", fillEmptyDisc),
         ("record-ring", recordRing),

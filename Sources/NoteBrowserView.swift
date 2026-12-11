@@ -1770,7 +1770,7 @@ struct NoteBrowserView: View {
         VStack {
             Text(verbatim: localizedCatalogString(NoteEmptyStateCopy.noRecordingsListLine))
                 .quillTextStyle(.emptyDetail)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .padding(.top, QuillSpacing.space24)
             Spacer()
         }
@@ -2312,8 +2312,16 @@ private struct NoteListRow: View {
     private var selectedMetaColor: Color {
         if isKeyboardHighlighted { return Color.white.opacity(metaOpacity(0.85)) }
         return isSelected
-            ? (colorScheme == .dark ? Color.white.opacity(metaOpacity(0.72)) : Color.primary.opacity(metaOpacity(0.55)))
+            ? selectedTint(QuillColor.textRowSelectedMeta, strengthened: true)
             : Color.secondary.opacity(metaOpacity(0.7))
+    }
+
+    /// A selected row's text color for this appearance; the meta line also
+    /// strengthens under Increase Contrast.
+    private func selectedTint(_ token: QuillColor.SchemeTint, strengthened: Bool) -> Color {
+        let tint = token.tint(for: colorScheme)
+        guard strengthened else { return tint.color }
+        return tint.withOpacity(metaOpacity(tint.opacity)).color
     }
 
     private func metaOpacity(_ normal: Double) -> Double {
@@ -2323,14 +2331,14 @@ private struct NoteListRow: View {
     private var selectedTitleColor: Color {
         if isKeyboardHighlighted { return .white }
         return isSelected
-            ? (colorScheme == .dark ? .white : .primary)
+            ? selectedTint(QuillColor.textRowSelectedTitle, strengthened: false)
             : .primary
     }
 
     private var selectedPreviewColor: Color {
         if isKeyboardHighlighted { return Color.white.opacity(0.85) }
         return isSelected
-            ? (colorScheme == .dark ? Color.white.opacity(0.78) : Color.primary.opacity(0.72))
+            ? selectedTint(QuillColor.textRowSelectedPreview, strengthened: false)
             : .secondary
     }
 
@@ -3927,7 +3935,7 @@ private struct NoteDetailView: View {
                 .foregroundStyle(.secondary)
                 Text(verbatim: appState.activeRecordingNoteHint)
                     .quillTextStyle(.emptyDetail)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, QuillSpacing.space60)
             } else if isCloudTranscriptionStopped {
@@ -3973,7 +3981,7 @@ private struct NoteDetailView: View {
                     .foregroundStyle(.secondary)
                 Text("Saved without transcription. You can transcribe it later.")
                     .quillTextStyle(.emptyDetail)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             } else if isError {
                 if let issuePresentation {

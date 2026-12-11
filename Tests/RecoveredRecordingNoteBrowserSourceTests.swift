@@ -554,12 +554,20 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         let card = block(settings, from: "struct SettingsCard<Content: View>: View {", to: "private let iso8601DayFormatter")
         precondition(card.contains(".quillCardSurface("))
         precondition(!card.contains(".cornerRadius("))
+        // Light and dark row text and the toolbar hover edge come from tokens.
+        precondition(!noteBrowser.contains("colorScheme == .dark ?"))
+        let toolbar = try String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteFloatingToolbar.swift", encoding: .utf8)
+        precondition(!toolbar.contains("colorScheme == .dark ?"))
         let explanatory: [(file: String, text: String)] = [
             ("Sources/SettingsView.swift", "Text(\"Click 'Add Macro' to define your first voice macro.\")\n                        .font(.caption)\n                        .foregroundStyle(.secondary)"),
             ("Sources/SettingsView.swift", "most recent runs are kept.\")\n                        .font(.caption)\n                        .foregroundStyle(.secondary)"),
             ("Sources/RecentlyDeletedNotesSection.swift", "Text(\"No recently deleted notes\")\n                    .font(.caption)\n                    .foregroundStyle(.secondary)"),
             ("Sources/AudioImportCalendarSection.swift", "Text(verbatim: detail)\n                        .font(.system(size: 10))\n                        .foregroundStyle(.secondary)"),
             ("Sources/QuillUserIssueView.swift", "Text(presentation.body)\n                .quillTextStyle(.emptyDetail)\n                .foregroundStyle(.secondary)"),
+            ("Sources/NoteBrowserView.swift", "Text(verbatim: localizedCatalogString(NoteEmptyStateCopy.noRecordingsListLine))\n                .quillTextStyle(.emptyDetail)\n                .foregroundStyle(.secondary)"),
+            ("Sources/NoteBrowserView.swift", "Text(verbatim: appState.activeRecordingNoteHint)\n                    .quillTextStyle(.emptyDetail)\n                    .foregroundStyle(.secondary)"),
+            ("Sources/NoteBrowserView.swift", "Text(\"Saved without transcription. You can transcribe it later.\")\n                    .quillTextStyle(.emptyDetail)\n                    .foregroundStyle(.secondary)"),
+            ("Packages/QuillNoteUI/Sources/NoteEmptyState.swift", "// Explanatory text: tertiary is below 4.5:1 (#628).\n                    .foregroundStyle(.secondary)"),
         ]
         for item in explanatory {
             let source = try String(contentsOfFile: item.file, encoding: .utf8)
