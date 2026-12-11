@@ -1347,8 +1347,9 @@ struct ModelsSettingsUIContractTests {
     private static func testSettingsSwitchesFollowTheRule() throws {
         let expected: [(file: String, count: Int)] = [
             // Transcription, Post-processing, Context and Meeting Summary
-            // headers, and Instruction Guard.
-            ("Sources/SettingsView.swift", 5),
+            // headers; Instruction Guard, Audio During Dictation, Edit Mode
+            // and Meeting Recording Reminders.
+            ("Sources/SettingsView.swift", 8),
             // iCloud Sync, and the Optimize Storage exception.
             ("Sources/SyncSettingsView.swift", 2),
             // AI Tool Connection.
@@ -1363,6 +1364,12 @@ struct ModelsSettingsUIContractTests {
         precondition(settings.contains("/// - Checkbox (the default `Toggle` style): one option inside a card."), "the rule is written on SettingsCard")
         let sync = try source("Sources/SyncSettingsView.swift")
         precondition(sync.contains("It stays a switch on purpose"), "the Optimize Storage exception says why")
+        // Each whole-feature toggle is one of the switches.
+        for label in ["\"Remind me before meetings to record\"", "\"Mute audio when dictation starts\"", "Toggle(\"Enable Edit Mode\""] {
+            guard let start = settings.range(of: label) else { preconditionFailure("\(label) not found") }
+            let after = settings[start.upperBound...].prefix(260)
+            precondition(after.contains(".toggleStyle(.switch)"), "\(label) turns a whole feature on, so it is a switch")
+        }
     }
 
 }
