@@ -513,8 +513,8 @@ public struct NoteBannerExpansionButton: View {
             .fixedSize()
             #endif
             .foregroundStyle(.secondary)
-            // 7 and the primary 8% fill have no token yet (#736).
-            .padding(.horizontal, 7)
+            // The primary 8% fill has no token yet (#736).
+            .padding(.horizontal, QuillSpacing.space8)
             .padding(.vertical, QuillSpacing.space2)
             .background(Capsule().fill(Color.primary.opacity(0.08)))
             #if os(macOS)

@@ -124,8 +124,8 @@ struct SetupView: View {
                     .disabled(!canContinueFromCurrentStep)
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 18)
+            .padding(.horizontal, QuillSpacing.space24)
+            .padding(.vertical, QuillSpacing.space16)
             .background(Color(nsColor: .windowBackgroundColor))
         }
         .frame(minWidth: 560, minHeight: 600)
@@ -638,7 +638,7 @@ struct SetupView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(18)
+            .padding(QuillSpacing.space16)
             .background(Color(nsColor: .controlBackgroundColor).opacity(0.65))
             .cornerRadius(12)
 

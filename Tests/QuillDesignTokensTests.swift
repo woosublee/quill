@@ -16,6 +16,7 @@ struct QuillDesignTokensTests {
         let tokens = loadTokens()
         testNoHardCodedBlueInAppViews()
         testSingleChoiceRowsUseOptionRow()
+        testNoRetiredOffScaleValuesInViews()
         testSpacingMatchesTokensFile(tokens)
         testRadiusMatchesTokensFile(tokens)
         testIssueColorsMatchTokensFile(tokens)
@@ -534,6 +535,37 @@ struct QuillDesignTokensTests {
             precondition(body.contains(".optionRowAccessibility(isSelected: isSelected)"), "\(row.type) should read its state to VoiceOver")
             precondition(!body.contains("\"checkmark.circle.fill\""), "\(row.type) draws its own check")
         }
+    }
+
+    /// #627: spacing 7 and 18 and radius 14 left the scale; views use the
+    /// nearest step. Intentional exceptions are listed in the README.
+    private static func testNoRetiredOffScaleValuesInViews() {
+        let fileManager = FileManager.default
+        let roots = ["Sources"] + ((try? fileManager.contentsOfDirectory(atPath: "Packages")) ?? [])
+            .map { "Packages/\($0)/Sources" }
+        var patterns: [String] = []
+        for value in [7, 18] {
+            patterns += [
+                "spacing: \(value))", "spacing: \(value),",
+                ".padding(\(value))", ".padding(.horizontal, \(value))",
+                ".padding(.vertical, \(value))", ".padding(.top, \(value))",
+                ".padding(.bottom, \(value))", ".padding(.leading, \(value))",
+                ".padding(.trailing, \(value))",
+            ]
+        }
+        patterns += ["cornerRadius: 14)", "cornerRadius: 14,", "cornerRadius(14)"]
+        var offenders: [String] = []
+        for root in roots {
+            guard let files = fileManager.enumerator(atPath: root) else { continue }
+            for case let file as String in files where file.hasSuffix(".swift") {
+                let path = "\(root)/\(file)"
+                guard let source = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+                for pattern in patterns where source.contains(pattern) {
+                    offenders.append("\(path): \(pattern)")
+                }
+            }
+        }
+        precondition(offenders.isEmpty, "Off-scale value; use the nearest QuillSpacing/QuillRadius step: \(offenders)")
     }
 
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import QuillDesignTokens
 
 enum ConnectionsChoices {
     /// Set once setup finishes or an existing user closes "New settings".
@@ -194,8 +195,8 @@ struct NewSettingsView: View {
                 }
                 .keyboardShortcut(.defaultAction)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 18)
+            .padding(.horizontal, QuillSpacing.space24)
+            .padding(.vertical, QuillSpacing.space16)
             .background(Color(nsColor: .windowBackgroundColor))
         }
         .frame(minWidth: 560, minHeight: 520)

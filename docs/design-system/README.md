@@ -38,14 +38,15 @@ Quill은 말로 쓰는 노트 앱입니다. 화면은 조용하고, 녹음 중�
 
 ## 간격과 배치
 
-- 간격 단계: `space-2` `space-3` `space-4` `space-6` `space-8` `space-10` `space-12` `space-14` `space-16` `space-20` `space-24` `space-32` `space-40`. `space-32`는 노트 상세 머리 위 여백과 iPhone `Spacing.xl`의 값입니다(#736). 이 밖의 값(5, 7, 18, 22 등)은 새로 쓰지 않습니다. 노트 행의 위아래 9만 예외로 둡니다(80pt 행 높이에 맞춘 값).
+- 간격 단계: `space-2` `space-3` `space-4` `space-5` `space-6` `space-8` `space-9` `space-10` `space-12` `space-14` `space-16` `space-20` `space-22` `space-24` `space-32` `space-40` `space-60`. 각 값의 역할은 `tokens.json`에 있습니다. `space-32`는 노트 상세 머리 위 여백과 iPhone `Spacing.xl`의 값입니다(#736). 이 밖의 값(7, 18 등)은 새로 쓰지 않습니다(#627).
+- 단계 밖에 일부러 남긴 값(#627): 파형 막대 사이 2.5, 작은 배지 위아래 여백 1, 배너·토스트 안 작은 버튼 글자 11.5pt, 회의 알림 시작 시각 10.5pt, 파형 모드 미리보기 막대 반경 1.5, 앱 아이콘 반경은 아이콘 크기에 비례(18pt는 5, 22pt는 `radius-6`).
 - 설정 페이지: 바깥 `space-24`, 카드 사이 `space-20`, 카드 안 `space-16`, 카드 제목과 내용 `space-12`, 컨트롤 사이 `space-10`.
 - 노트 행: 좌우 `space-12`, 위아래 9, 높이 `size-note-row`(80).
 - 창: 노트 브라우저 최소 800×520, 사이드바 `size-sidebar-notes`(iPad wide 창의 목록 열은 `size-sidebar-notes-iphone`). 설정 최소 680×520, 사이드바 `size-sidebar-settings`(iPad 설정 시트는 `size-sidebar-settings-iphone`), 피커 280~`size-settings-control`. 온보딩 최소 560×600.
 
 ## 모양: 반경, 표면, 그림자
 
-- 반경 단계: `radius-3`(정지 사각형·요약 하이라이트) → `radius-6`(작은 컨트롤) → `radius-8`(행·선택 카드) → `radius-9`(배너·토스트) → `radius-10`(설정 카드·오버레이 토스트) → `radius-12`(녹음 오버레이 아래 모서리·오디오 카드) → `radius-16`(iPhone 카드·패널) → `radius-18`(유리 캡슐) → `radius-20`(iPhone 녹음 선반) → `radius-26`(회의 알림). 알약·배지는 `radius-capsule`. 오버레이처럼 화면 위에 뜨는 것은 연속 곡률(`.continuous`)을 씁니다.
+- 반경 단계: `radius-3`(정지 사각형·요약 하이라이트) → `radius-6`(작은 컨트롤) → `radius-7`(Mac 노트 목록의 26pt 컨트롤: 검색창, 소스·모델 선택) → `radius-8`(행·선택 카드) → `radius-9`(배너·토스트) → `radius-10`(설정 카드·오버레이 토스트) → `radius-12`(녹음 오버레이 아래 모서리·오디오 카드) → `radius-16`(iPhone 카드·패널, Mac 권한 안내 창) → `radius-18`(유리 캡슐) → `radius-20`(iPhone 녹음 선반) → `radius-26`(회의 알림). 알약·배지는 `radius-capsule`. 오버레이처럼 화면 위에 뜨는 것은 연속 곡률(`.continuous`)을 씁니다.
 - 카드 스타일은 역할이 있을 때만: 설정 카드, 선택 카드, 배너, 토스트. 노트 본문에는 카드 없음.
 - 유리(재질)는 노트 사이드바(`.ultraThinMaterial`), 삭제 알림 캡슐, 노트 툴바 캡슐에만. macOS 26 이상은 `glassEffect`, 투명도 줄이기에서는 `surface-window`로 불투명하게.
 - 그림자는 다섯 가지뿐: `shadow-banner`, `shadow-row-selected`, `shadow-toast`, `shadow-glass`, `shadow-record`.
