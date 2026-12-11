@@ -52,6 +52,33 @@ enum RecordingTriggerMode: String, Codable {
     }
 }
 
+/// How a recording was started, and what that start allows (#556, #557).
+/// Only a dictation shortcut press reads the front app's selection, so only
+/// it can become Edit Mode, and only it pastes or copies the transcript when
+/// it stops. A recording started inside the app (the menu bar, the Note
+/// Browser, a calendar reminder, MCP) records normally and ends in its note.
+enum RecordingStartSource: Equatable {
+    case shortcut(RecordingTriggerMode)
+    case inApp
+
+    init(shortcut: RecordingTriggerMode?) {
+        if let shortcut {
+            self = .shortcut(shortcut)
+        } else {
+            self = .inApp
+        }
+    }
+
+    var readsFrontmostSelection: Bool {
+        if case .shortcut = self { return true }
+        return false
+    }
+
+    var deliversTranscriptToCursor: Bool {
+        readsFrontmostSelection
+    }
+}
+
 enum ShortcutRole {
     case hold
     case toggle

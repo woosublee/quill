@@ -187,6 +187,7 @@ struct AppStateTranscriptionConfigurationTests {
         testCommandModeManualModifierReportsCancelOverlap()
         testStoppedTranscriptionCompletionSummaryTrimsFinalTranscript()
         try testStoppedTranscriptionRawFallbackEndsAsDone()
+        try testInAppRecordingNeitherReadsTheSelectionNorPastes()
         testStoppedTranscriptionCompletionSummaryKeepsEmptyTranscriptEmpty()
         testTimeoutFailureReasonOverridesCommandFallback()
         testStoppedTranscriptionSettingsSnapshotCapturesHistoryMetadata()
@@ -2233,6 +2234,55 @@ struct AppStateTranscriptionConfigurationTests {
         precondition(foregroundUI.contains("OverlayAccessibilityAnnouncer.announce(.done)"))
         precondition(!overlay.contains("FailureIndicatorView"))
         precondition(!overlay.contains("Recording failed"))
+    }
+
+    // #556, #557: a recording started inside the app (no shortcut) doesn't
+    // read the front app's selection, so it can't become Edit Mode, and its
+    // transcript isn't pasted, copied, or followed by Enter when it stops.
+    private static func testInAppRecordingNeitherReadsTheSelectionNorPastes() throws {
+        let source = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
+        let start = sourceBlock(
+            in: source,
+            from: "private func startRecording(\n        triggerMode: RecordingTriggerMode,",
+            to: "\n        let t0 = CFAbsoluteTimeGetCurrent()"
+        )
+        precondition(start.contains("activeRecordingStartSource = RecordingStartSource(shortcut: shortcut)"))
+        let prepare = sourceBlock(
+            in: source,
+            from: "private func prepareRecordingStart(",
+            to: "\n    static func currentSpeechRecognitionAuthorizationStatus()"
+        )
+        precondition(prepare.contains("if !readsSelection {\n            resolvedSelectionSnapshot = Self.inAppStartSelectionSnapshot"))
+        precondition(prepare.contains("let manualCommandRequested = readsSelection && (manualCommandRequested"))
+        let microphonePrompt = sourceBlock(
+            in: source,
+            from: "prepareForMicrophonePermissionPrompt(\n                startRequestID: startRequestID,",
+            to: "AVCaptureDevice.requestAccess(for: .audio)"
+        )
+        precondition(microphonePrompt.contains(": Self.inAppStartSelectionSnapshot"))
+        let stop = sourceBlock(
+            in: source,
+            from: "private func stopAndTranscribe() {",
+            to: "\n        let liveNoteID = currentRecordingLiveNoteID"
+        )
+        precondition(stop.contains("if !activeRecordingStartSource.deliversTranscriptToCursor {\n            inAppRecordingJobIDs.insert(jobID)"))
+        let stoppedRecording = sourceBlock(
+            in: source,
+            from: "private func runSuccessfulStoppedTranscriptionCompletionPipeline(",
+            to: "\n    @MainActor\n    private func updateForegroundUIForStoppedTranscriptionCompletion"
+        )
+        precondition(stoppedRecording.contains("let deliversToCursor = !inAppRecordingJobIDs.contains(jobID)"))
+        precondition(stoppedRecording.contains("deliversToCursor: deliversToCursor"))
+        let foregroundUI = sourceBlock(
+            in: source,
+            from: "private func updateForegroundUIForStoppedTranscriptionCompletion(",
+            to: "\n    @MainActor\n    private func finishTranscriptionJob(_ id: UUID, overlayID: UUID)"
+        )
+        let guardIndex = foregroundUI.range(of: "guard deliversToCursor else {")!.lowerBound
+        let pasteIndex = foregroundUI.range(of: "writeTranscriptToPasteboard(")!.lowerBound
+        let insertIndex = foregroundUI.range(of: "insertTranscriptWhenShortcutReleased(")!.lowerBound
+        precondition(guardIndex < pasteIndex && guardIndex < insertIndex)
+        precondition(foregroundUI.contains("let pressesEnter = completion.shouldPressEnterAfterPaste && deliversToCursor"))
     }
 
     private static func testStoppedTranscriptionCompletionSummaryKeepsEmptyTranscriptEmpty() {
