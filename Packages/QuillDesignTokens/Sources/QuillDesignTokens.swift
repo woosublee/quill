@@ -1063,3 +1063,117 @@ public enum QuillBreakpoint {
         ("breakpoint-wide", wide),
     ]
 }
+
+/// A named animation curve (#736 step 10): one name per kind of
+/// transition, at today's value. Reduce Motion is applied by each app
+/// (the Mac's `QuillMotion.animation(_:reduceMotion:)`).
+public struct QuillCurve: Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        case easeInOut
+        case easeOut
+        case easeIn
+        case linear
+        /// A spring; `duration` is its response.
+        case spring(dampingFraction: Double, blendDuration: Double)
+        /// A cubic Bézier timing curve through (x1, y1) and (x2, y2).
+        case timingCurve(Double, Double, Double, Double)
+    }
+
+    public let kind: Kind
+    /// Seconds; a spring's response.
+    public let duration: Double
+
+    public init(_ kind: Kind, duration: Double) {
+        self.kind = kind
+        self.duration = duration
+    }
+
+    public var animation: Animation {
+        switch kind {
+        case .easeInOut: return .easeInOut(duration: duration)
+        case .easeOut: return .easeOut(duration: duration)
+        case .easeIn: return .easeIn(duration: duration)
+        case .linear: return .linear(duration: duration)
+        case let .spring(damping, blend):
+            return .spring(response: duration, dampingFraction: damping, blendDuration: blend)
+        case let .timingCurve(x1, y1, x2, y2):
+            return .timingCurve(x1, y1, x2, y2, duration: duration)
+        }
+    }
+
+    /// `motion-press`: a button pressed or hovered, and a label swapping in
+    /// place (the overlay's elapsed time).
+    public static let press = QuillCurve(.easeInOut, duration: 0.12)
+    /// `motion-standard`: a settings or setup state change, the menu-bar
+    /// checkmark.
+    public static let standard = QuillCurve(.easeInOut, duration: 0.2)
+    /// `motion-reveal`: something appearing in a note: a toast, folded
+    /// notices opening, the summary deletion capsule, the work status over
+    /// the text.
+    public static let reveal = QuillCurve(.easeOut, duration: 0.16)
+    /// `motion-conceal`: a toast going away.
+    public static let conceal = QuillCurve(.easeIn, duration: 0.16)
+    /// `motion-hover-reveal`: a control that shows while the pointer is over
+    /// it (the overlay's degraded-capture notice).
+    public static let hoverReveal = QuillCurve(.easeOut, duration: 0.14)
+    /// `motion-scroll-to-row`: the note list scrolling the next row into
+    /// view.
+    public static let scrollToRow = QuillCurve(.easeOut, duration: 0.12)
+    /// `motion-arrival`: a new note row sliding into the list.
+    public static let arrival = QuillCurve(.easeOut, duration: 0.28)
+    /// `motion-arrival-fade`: a new row's highlight fading after it lands.
+    public static let arrivalFade = QuillCurve(.easeOut, duration: 0.6)
+    /// `motion-overlay-state`: the recording overlay changing state.
+    public static let overlayState = QuillCurve(.spring(dampingFraction: 0.8, blendDuration: 0), duration: 0.28)
+    /// `motion-overlay-spinner-in`: the overlay's longer-wait spinner
+    /// appearing.
+    public static let overlaySpinnerIn = QuillCurve(.easeInOut, duration: 0.18)
+    /// `motion-initializing-dots`: the overlay's three dots taking turns.
+    public static let initializingDots = QuillCurve(.easeInOut, duration: 0.4)
+    /// `motion-waveform-bar`: a waveform bar following the level. Its
+    /// response runs from 0.18 at the center to 0.24 at the edges
+    /// (`waveformBar(response:)`), each bar 0.01 s later than the one inside.
+    public static let waveformBarDamping = 0.88
+    public static func waveformBar(response: Double) -> QuillCurve {
+        QuillCurve(.spring(dampingFraction: waveformBarDamping, blendDuration: 0), duration: response)
+    }
+    /// `motion-meeting-reminder`: the meeting reminder resizing between
+    /// its phases.
+    public static let meetingReminder = QuillCurve(.spring(dampingFraction: 0.88, blendDuration: 0.08), duration: 0.28)
+    /// `motion-setup-choice`: the setup screen's processing choice
+    /// changing.
+    public static let setupChoice = QuillCurve(.spring(dampingFraction: 1, blendDuration: 0), duration: 0.35)
+    /// `motion-comparison-push`: a Keep/Use choice pushing the other side
+    /// away.
+    public static let comparisonPush = QuillCurve(.timingCurve(0.2, 0.8, 0.2, 1), duration: 0.55)
+    /// `motion-comparison-settle`: the Keep/Use choice under Reduce Motion,
+    /// a short fade in place of the push.
+    public static let comparisonSettle = QuillCurve(.easeOut, duration: 0.2)
+    /// `motion-spinner-row`: one turn of a note row's processing ring
+    /// (repeats).
+    public static let spinnerRow = QuillCurve(.linear, duration: 0.75)
+    /// `motion-spinner-overlay`: one turn of the overlay's ring (repeats).
+    public static let spinnerOverlay = QuillCurve(.linear, duration: 0.8)
+
+    /// Every fixed curve with its tokens.json name. The waveform bar's
+    /// response depends on the bar, so only its damping is listed there.
+    public static let all: [(name: String, curve: QuillCurve)] = [
+        ("motion-press", press),
+        ("motion-standard", standard),
+        ("motion-reveal", reveal),
+        ("motion-conceal", conceal),
+        ("motion-hover-reveal", hoverReveal),
+        ("motion-scroll-to-row", scrollToRow),
+        ("motion-arrival", arrival),
+        ("motion-arrival-fade", arrivalFade),
+        ("motion-overlay-state", overlayState),
+        ("motion-overlay-spinner-in", overlaySpinnerIn),
+        ("motion-initializing-dots", initializingDots),
+        ("motion-meeting-reminder", meetingReminder),
+        ("motion-setup-choice", setupChoice),
+        ("motion-comparison-push", comparisonPush),
+        ("motion-comparison-settle", comparisonSettle),
+        ("motion-spinner-row", spinnerRow),
+        ("motion-spinner-overlay", spinnerOverlay),
+    ]
+}

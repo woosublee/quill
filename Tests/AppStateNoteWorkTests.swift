@@ -221,7 +221,7 @@ enum AppStateNoteWorkTests {
         let chain = try sourceBlock(browser, from: "                contentArea\n", to: "\n            }")
         let overlay = try sourceBlock(chain, from: ".overlay {\n", to: "\n                    }")
         try expect(overlay.contains("workOverlay"), "the capsule sits in its own overlay view")
-        try expect(overlay.contains(".animation(.easeOut(duration: 0.16), value: showsWorkOverText)"), "the animation is on the capsule")
+        try expect(overlay.contains(".animation(QuillCurve.reveal.animation, value: showsWorkOverText)"), "the animation is on the capsule")
         try expect(chain.components(separatedBy: ".animation(").count == 2, "the transcript doesn't animate with it")
     }
 

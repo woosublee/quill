@@ -450,7 +450,7 @@ struct RecoveredRecordingNoteBrowserSourceTests {
     private static func testNoteBrowserRespectsDisplayPreferences(_ source: String) {
         // The spinner restarts from 0 when it reappears after Reduce Motion
         // is turned off, so it can't stay frozen at 360.
-        precondition(source.contains("rotation = 0\n                withAnimation(.linear(duration: 0.75).repeatForever(autoreverses: false))"))
+        precondition(source.contains("rotation = 0\n                withAnimation(QuillCurve.spinnerRow.animation.repeatForever(autoreverses: false))"))
 
         // Reduce Motion: the list spinner stops looping.
         let spinner = block(source, from: "private struct ProcessingSpinner: View {", to: "private struct RecordingElapsedTitle")

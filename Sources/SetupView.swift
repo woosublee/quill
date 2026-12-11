@@ -108,7 +108,7 @@ struct SetupView: View {
                     if currentStep != .welcome {
                         Button("Back") {
                             keyValidationError = nil
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            withAnimation(QuillCurve.standard.animation) {
                                 currentStep = previousStep(currentStep)
                             }
                         }
@@ -286,7 +286,7 @@ struct SetupView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 1.0), value: processingLocation)
+        .animation(QuillCurve.setupChoice.animation, value: processingLocation)
     }
 
     private var recordOnlySourceSelection: some View {
@@ -1018,7 +1018,7 @@ struct SetupView: View {
         }
         permissionsChangedBeforeCompletion = false
 
-        withAnimation(.easeInOut(duration: 0.2)) {
+        withAnimation(QuillCurve.standard.animation) {
             currentStep = nextStep(currentStep)
         }
     }

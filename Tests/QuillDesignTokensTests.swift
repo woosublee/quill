@@ -28,6 +28,8 @@ struct QuillDesignTokensTests {
         testControlSizesMatchTokensFile(tokens)
         testBreakpointsMatchTokensFile(tokens)
         testOpacitiesMatchTokensFile(tokens)
+        testMotionMatchesTokensFile(tokens)
+        testNoAnimationLiteralsInViews()
         testTypeStylesMatchTokensFile(tokens)
         testLayoutSizesMatchTokensFile(tokens)
         print("QuillDesignTokensTests passed")
@@ -588,6 +590,62 @@ struct QuillDesignTokensTests {
             preconditionFailure("HistoryRecoveryView.swift not found")
         }
         precondition(!recovery.contains("Text(\"Recently Deleted\")\n                    .font(.title2"), "Recently Deleted shows a page title")
+    }
+
+
+    /// #736 step 10: every named curve matches tokens.json, written as
+    /// "<kind> <numbers…>" (a spring: response, damping, blend; a timing
+    /// curve: x1 y1 x2 y2 duration).
+    private static func testMotionMatchesTokensFile(_ tokens: [String: Any]) {
+        let entries = (tokens["motion"] as? [String: Any])?["tokens"] as? [[String: Any]] ?? []
+        func expected(_ curve: QuillCurve) -> String {
+            func n(_ value: Double) -> String {
+                value == value.rounded() ? String(Int(value)) : String(value)
+            }
+            switch curve.kind {
+            case .easeInOut: return "easeInOut \(n(curve.duration))"
+            case .easeOut: return "easeOut \(n(curve.duration))"
+            case .easeIn: return "easeIn \(n(curve.duration))"
+            case .linear: return "linear \(n(curve.duration))"
+            case let .spring(damping, blend): return "spring \(n(curve.duration)) \(n(damping)) \(n(blend))"
+            case let .timingCurve(x1, y1, x2, y2): return "timingCurve \(n(x1)) \(n(y1)) \(n(x2)) \(n(y2)) \(n(curve.duration))"
+            }
+        }
+        for (name, curve) in QuillCurve.all {
+            guard let value = entries.first(where: { $0["name"] as? String == name })?["value"] as? String else {
+                preconditionFailure("tokens.json has no motion value for \(name)")
+            }
+            precondition(value == expected(curve), "\(name) is \(expected(curve)) in Swift but \(value) in tokens.json")
+        }
+        guard let bar = entries.first(where: { $0["name"] as? String == "motion-waveform-bar" })?["value"] as? String else {
+            preconditionFailure("tokens.json has no motion-waveform-bar")
+        }
+        precondition(bar == "spring * \(QuillCurve.waveformBarDamping) 0", "motion-waveform-bar damping differs: \(bar)")
+        let names = Set(QuillCurve.all.map(\.name) + ["motion-waveform-bar"])
+        for name in entries.compactMap({ $0["name"] as? String }) {
+            precondition(names.contains(name), "tokens.json motion \(name) is missing from QuillCurve")
+        }
+    }
+
+    /// #736 step 10: views take their curves from QuillCurve, so a new
+    /// transition gets a name instead of a literal.
+    private static func testNoAnimationLiteralsInViews() {
+        let fileManager = FileManager.default
+        let roots = ["Sources"] + ((try? fileManager.contentsOfDirectory(atPath: "Packages")) ?? [])
+            .map { "Packages/\($0)/Sources" }
+        let patterns = [".easeInOut(duration:", ".easeOut(duration:", ".easeIn(duration:", ".linear(duration:", ".spring(response:", ".timingCurve("]
+        var offenders: [String] = []
+        for root in roots {
+            guard let files = fileManager.enumerator(atPath: root) else { continue }
+            for case let file as String in files where file.hasSuffix(".swift") && !file.hasSuffix("QuillDesignTokens.swift") {
+                let path = "\(root)/\(file)"
+                guard let source = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+                for pattern in patterns where source.contains(pattern) {
+                    offenders.append("\(path): \(pattern)")
+                }
+            }
+        }
+        precondition(offenders.isEmpty, "Name the curve in QuillCurve instead: \(offenders)")
     }
 
 }

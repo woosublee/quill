@@ -62,7 +62,7 @@ struct SideBySideChoiceView<Side: View, ChosenHeader: View>: View {
 
     private static var cardGap: CGFloat { NoteComparisonCardStyle.gap }
     private static var sideMargin: CGFloat { 28 }
-    private static var pushDuration: Double { 0.55 }
+    private static var pushDuration: Double { QuillCurve.comparisonPush.duration }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -203,10 +203,10 @@ struct SideBySideChoiceView<Side: View, ChosenHeader: View>: View {
 
     private func choose(_ newChoice: Choice) {
         guard choice == nil else { return }
-        let duration = reduceMotion ? 0.2 : Self.pushDuration
+        let duration = reduceMotion ? QuillCurve.comparisonSettle.duration : Self.pushDuration
         let animation: Animation = reduceMotion
-            ? .easeOut(duration: duration)
-            : .timingCurve(0.2, 0.8, 0.2, 1, duration: duration)
+            ? QuillCurve.comparisonSettle.animation
+            : QuillCurve.comparisonPush.animation
         withAnimation(animation) {
             choice = newChoice
         }
