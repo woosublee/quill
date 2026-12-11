@@ -864,7 +864,12 @@ struct LocalizationResourceTests {
         }
 
         let settings = try managedSource("Sources/SettingsView.swift", root: root)
-        assert(settings.components(separatedBy: "localizedCatalogString(isSelected ? \"Selected\" : \"Not selected\")").count == 5)
+        // The single-choice rows read their state through OptionRowLabel's
+        // shared modifier (#625); the rest still spell it out.
+        assert(settings.components(separatedBy: "localizedCatalogString(isSelected ? \"Selected\" : \"Not selected\")").count == 2)
+        let optionRow = try managedSource("Sources/OptionRow.swift", root: root)
+        assert(optionRow.contains("localizedCatalogString(isSelected ? \"Selected\" : \"Not selected\")"))
+        assert(settings.components(separatedBy: ".optionRowAccessibility(isSelected: isSelected)").count == 4)
     }
 
     private static func assertTask9LocalAISettingsCoverage(root: URL) throws {

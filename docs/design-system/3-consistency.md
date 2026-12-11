@@ -24,6 +24,8 @@
 
 → 하나로: 가장 많이 쓰는 모양(`accent` 10% + `accent` 1.5pt, `radius-8`, 여백 `space-12`)에 맞추고 `Color.blue` 대신 `accent`(컴포넌트 **OptionRow** 참고).
 
+**정리함(#625):** `Sources/OptionRow.swift`의 `OptionRowLabel` 하나로 그립니다. 왼쪽 `checkmark.circle.fill`/`circle`, 선택되면 `accent` 10% 바탕과 `accent` 1.5pt 테두리, `radius-8`, 여백 `space-12`(설명 줄이 있으면 `space-14`). 오디오 소스·마이크, 단축키 프리셋과 직접 녹음한 단축키, 오버레이 배치, 파형 표시가 씁니다. VoiceOver는 `optionRowAccessibility`로 한 요소와 선택 상태를 읽습니다. 온보딩의 처리 위치 카드(큰 기호가 있는 나란한 타일)와 모델 행(설치 상태와 버튼까지 보여 줌)은 다른 일을 하므로 따로 둡니다.
+
 ## 4. 경고 노랑이 두 가지 (#626)
 
 - 배너·이슈: `issue-warning`(밝은 화면 #c47318, 어두운 화면 #f2b35c, #736 Q2). QuillUserIssueView.swift에 두 번 적혀 있던 리터럴은 `QuillColor.issueWarning` 하나로 합쳤습니다.

@@ -15,6 +15,7 @@ struct QuillDesignTokensTests {
     static func main() {
         let tokens = loadTokens()
         testNoHardCodedBlueInAppViews()
+        testSingleChoiceRowsUseOptionRow()
         testSpacingMatchesTokensFile(tokens)
         testRadiusMatchesTokensFile(tokens)
         testIssueColorsMatchTokensFile(tokens)
@@ -506,6 +507,33 @@ struct QuillDesignTokensTests {
             }
         }
         precondition(offenders.isEmpty, "Use Color.accentColor, not blue: \(offenders)")
+    }
+
+
+    /// #625: every single-choice list row draws through OptionRowLabel, so
+    /// selected rows look the same in every Settings tab.
+    private static func testSingleChoiceRowsUseOptionRow() {
+        let rows: [(file: String, type: String)] = [
+            ("Sources/SettingsView.swift", "struct OverlayLayoutOptionRow: View {"),
+            ("Sources/SettingsView.swift", "struct OverlayWaveformModeOptionRow: View {"),
+            ("Sources/SettingsView.swift", "struct MicrophoneOptionRow: View {"),
+            ("Sources/ShortcutComponents.swift", "private struct ShortcutPresetRow: View {"),
+            ("Sources/ShortcutComponents.swift", "private struct ShortcutCaptureRow: View {"),
+        ]
+        for row in rows {
+            guard let source = try? String(contentsOfFile: row.file, encoding: .utf8),
+                  let start = source.range(of: row.type) else {
+                preconditionFailure("\(row.type) not found in \(row.file)")
+            }
+            let rest = source[start.upperBound...]
+            let end = rest.range(of: "\nstruct ")?.lowerBound
+                ?? rest.range(of: "\nprivate struct ")?.lowerBound
+                ?? rest.endIndex
+            let body = rest[..<end]
+            precondition(body.contains("OptionRowLabel("), "\(row.type) should draw with OptionRowLabel")
+            precondition(body.contains(".optionRowAccessibility(isSelected: isSelected)"), "\(row.type) should read its state to VoiceOver")
+            precondition(!body.contains("\"checkmark.circle.fill\""), "\(row.type) draws its own check")
+        }
     }
 
 }
