@@ -1459,10 +1459,7 @@ struct WaveformView: View {
                 WaveformBar(amplitude: barAmplitude(for: index, pulseTime: pulseTime))
                     .animation(
                         QuillMotion.animation(
-                            .spring(
-                                response: barResponse(for: index),
-                                dampingFraction: 0.88
-                            )
+                            QuillCurve.waveformBar(response: barResponse(for: index)).animation
                             .delay(barDelay(for: index)),
                             reduceMotion: reduceMotion
                         ),
@@ -1612,7 +1609,7 @@ struct ProcessingIndicatorView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
                     .onAppear {
                         rotation = 0
-                        withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) {
+                        withAnimation(QuillCurve.spinnerOverlay.animation.repeatForever(autoreverses: false)) {
                             rotation = 360
                         }
                     }
@@ -1626,7 +1623,7 @@ struct ProcessingIndicatorView: View {
             do {
                 try await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled else { return }
-                withAnimation(QuillMotion.animation(.easeInOut(duration: 0.18), reduceMotion: reduceMotion)) {
+                withAnimation(QuillMotion.animation(QuillCurve.overlaySpinnerIn.animation, reduceMotion: reduceMotion)) {
                     showsExtendedSpinner = true
                 }
             } catch {}
@@ -1647,7 +1644,7 @@ struct InitializingDotsView: View {
                     .fill(.white.opacity(reduceMotion ? 0.6 : (activeDot == index ? 0.9 : 0.25)))
                     .frame(width: 4.5, height: 4.5)
                     .animation(
-                        QuillMotion.animation(.easeInOut(duration: 0.4), reduceMotion: reduceMotion),
+                        QuillMotion.animation(QuillCurve.initializingDots.animation, reduceMotion: reduceMotion),
                         value: activeDot
                     )
             }
@@ -1724,7 +1721,7 @@ private struct NotchSideOverlayView: View {
 
     /// Reduce Motion: phase changes happen without spring, scale, or move.
     private var phaseAnimation: Animation? {
-        QuillMotion.animation(.spring(response: 0.28, dampingFraction: 0.8), reduceMotion: reduceMotion)
+        QuillMotion.animation(QuillCurve.overlayState.animation, reduceMotion: reduceMotion)
     }
 
     @ViewBuilder
@@ -1892,7 +1889,7 @@ struct RecordingOverlayView: View {
 
     /// Reduce Motion: phase changes happen without spring, scale, or move.
     private var phaseAnimation: Animation? {
-        QuillMotion.animation(.spring(response: 0.28, dampingFraction: 0.8), reduceMotion: reduceMotion)
+        QuillMotion.animation(QuillCurve.overlayState.animation, reduceMotion: reduceMotion)
     }
 }
 
@@ -1951,7 +1948,7 @@ struct InputSwitchMenu<Content: View>: View {
                     .accessibilityHidden(!showsTime)
             }
         }
-        .animation(.easeInOut(duration: 0.12), value: showsTime)
+        .animation(QuillCurve.press.animation, value: showsTime)
         .overlay(
             InputMenuClickCatcher(
                 options: options,
@@ -2240,7 +2237,7 @@ struct DegradedCaptureNoticeView: View {
         // is reported through an NSTrackingArea catcher instead.
         .overlay {
             DegradedCaptureNoticeHoverCatcher { hovering in
-                withAnimation(.easeOut(duration: 0.14)) {
+                withAnimation(QuillCurve.hoverReveal.animation) {
                     isHovering = hovering
                 }
             }

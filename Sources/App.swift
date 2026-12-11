@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import QuillDesignTokens
 
 @main
 struct QuillApp: App {
@@ -56,7 +57,7 @@ struct MenuBarLabel: View {
                 Image(systemName: iconName)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: notificationManager.showCheckmark)
+        .animation(QuillCurve.standard.animation, value: notificationManager.showCheckmark)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityStatusLabel)
     }

@@ -56,6 +56,7 @@ Quill은 말로 쓰는 노트 앱입니다. 화면은 조용하고, 녹음 중�
 - 빠르고 짧게. hover·누름 0.12초 easeInOut, 일반 전환 0.2초 easeInOut, hover로 나타나는 닫기 버튼 0.14초 easeOut.
 - 녹음 오버레이 상태 전환은 spring(response 0.28, damping 0.8), 파형 막대는 spring(0.18~0.24, damping 0.88)에 가운데부터 0.01초씩 지연.
 - 누르는 툴바 버튼은 0.92배로 줄어듭니다.
+- 곡선마다 이름이 있습니다(`tokens.json`의 `motion-*`, Swift `QuillCurve`, #736). 자주 쓰는 것은 `motion-press`(0.12 easeInOut), `motion-standard`(0.2 easeInOut), `motion-reveal`·`motion-conceal`(0.16 easeOut·easeIn), `motion-hover-reveal`(0.14 easeOut), `motion-overlay-state`(spring 0.28, 0.8)입니다. 새 전환은 값을 직접 쓰지 않고 이름을 붙입니다(테스트가 지킴). 지금은 Mac 값이고, iPhone은 아직 자기 값을 씁니다.
 - 모든 애니메이션은 `QuillMotion.animation(_, reduceMotion:)`을 거칩니다. 동작 줄이기에서는 애니메이션 없음, 도는 스피너는 멈춘 모래시계(`hourglass`), 움직이는 점은 멈춘 점 셋.
 
 ## 상태와 접근성

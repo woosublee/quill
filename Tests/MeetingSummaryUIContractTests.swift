@@ -313,7 +313,7 @@ struct MeetingSummaryUIContractTests {
         precondition(noteBrowser.contains("private var summaryTabIndicator: some View"))
         let comparison = (try? String(contentsOfFile: "Sources/MeetingSummaryComparisonView.swift", encoding: .utf8)) ?? ""
         precondition(comparison.contains("@Environment(\\.accessibilityReduceMotion)"))
-        precondition(comparison.contains(".timingCurve(0.2, 0.8, 0.2, 1, duration: duration)"))
+        precondition(comparison.contains(": QuillCurve.comparisonPush.animation"))
         precondition(comparison.contains(".disabled(choice != nil)"), "a choice is made once")
         precondition(comparison.contains("if choice == nil {\n                choiceBar"), "the choice bar folds away with the push")
         precondition(comparison.contains("matchesEditor: isChosen"), "the chosen side is laid out like the editor")

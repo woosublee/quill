@@ -478,7 +478,7 @@ struct NoteBrowserView: View {
             highlightedArrivals[id] = arrival
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) {
+            withAnimation(reduceMotion ? nil : QuillCurve.arrivalFade.animation) {
                 for id in arrivedIDs where highlightedArrivals[id] == arrival {
                     highlightedArrivals[id] = nil
                 }
@@ -557,7 +557,7 @@ struct NoteBrowserView: View {
         )
         // Center it: the header covers the list's top and the Record
         // button its bottom, so a row scrolled just into view can be hidden.
-        withAnimation(.easeOut(duration: 0.12)) {
+        withAnimation(QuillCurve.scrollToRow.animation) {
             proxy.scrollTo(nextID, anchor: .center)
         }
     }
@@ -1529,7 +1529,7 @@ struct NoteBrowserView: View {
             }
         )
         .transition(.move(edge: .bottom).combined(with: .opacity))
-        .animation(.easeOut(duration: 0.16), value: appState.pendingSummaryDeletion?.id)
+        .animation(QuillCurve.reveal.animation, value: appState.pendingSummaryDeletion?.id)
     }
 
     private var sidebarPanel: some View {
@@ -1635,7 +1635,7 @@ struct NoteBrowserView: View {
                             }
                         }
                         // With Reduce Motion nothing moves: the row appears with its tint.
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.28), value: arrivalAnimationToken)
+                        .animation(reduceMotion ? nil : QuillCurve.arrival.animation, value: arrivalAnimationToken)
                         .padding(.horizontal, 8)
                         // Tracks where the list's top sits relative to the
                         // header. Measured on the whole stack, which stays
@@ -2985,7 +2985,7 @@ private struct NoteDetailView: View {
                     hiddenCount: hidden,
                     isExpanded: areTranscriptNoticesExpanded,
                     toggle: {
-                        withAnimation(.easeOut(duration: 0.16)) {
+                        withAnimation(QuillCurve.reveal.animation) {
                             areTranscriptNoticesExpanded.toggle()
                         }
                     }
@@ -3077,7 +3077,7 @@ private struct NoteDetailView: View {
                             // over its text. Only the capsule animates: the
                             // transcript a finished retry saves in the same
                             // change lands at once (#889).
-                            .animation(.easeOut(duration: 0.16), value: showsWorkOverText)
+                            .animation(QuillCurve.reveal.animation, value: showsWorkOverText)
                     }
             }
             // The recording's own note has nothing to act on yet, and
@@ -3806,7 +3806,7 @@ private struct NoteDetailView: View {
                             hiddenCount: notices.count - 1,
                             isExpanded: areSummaryNoticesExpanded,
                             toggle: {
-                                withAnimation(.easeOut(duration: 0.16)) {
+                                withAnimation(QuillCurve.reveal.animation) {
                                     areSummaryNoticesExpanded.toggle()
                                 }
                             }
@@ -4434,7 +4434,7 @@ private struct NoteDetailView: View {
     private func showToast(_ message: String) {
         let id = UUID()
         toastID = id
-        withAnimation(.easeOut(duration: 0.16)) {
+        withAnimation(QuillCurve.reveal.animation) {
             toastMessage = message
         }
         NSAccessibility.post(
@@ -4447,7 +4447,7 @@ private struct NoteDetailView: View {
         )
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             guard toastID == id else { return }
-            withAnimation(.easeIn(duration: 0.16)) {
+            withAnimation(QuillCurve.conceal.animation) {
                 toastMessage = nil
                 toastID = nil
             }
@@ -5495,7 +5495,7 @@ private struct ProcessingSpinner: View {
                 // Start from 0 each time: after Reduce Motion is turned off
                 // again, the ring reappears with rotation still at 360.
                 rotation = 0
-                withAnimation(.linear(duration: 0.75).repeatForever(autoreverses: false)) {
+                withAnimation(QuillCurve.spinnerRow.animation.repeatForever(autoreverses: false)) {
                     rotation = 360
                 }
             }

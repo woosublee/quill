@@ -355,8 +355,8 @@ struct NoteToolbarButtonStyle: ButtonStyle {
             )
             .contentShape(Circle())
             .scaleEffect(configuration.isPressed ? 0.92 : 1.0)
-            .animation(.easeInOut(duration: 0.12), value: configuration.isPressed)
-            .animation(.easeInOut(duration: 0.12), value: isHovered)
+            .animation(QuillCurve.press.animation, value: configuration.isPressed)
+            .animation(QuillCurve.press.animation, value: isHovered)
     }
 
     private var hoverStrokeColor: Color {

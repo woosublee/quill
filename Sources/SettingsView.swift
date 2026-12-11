@@ -5058,7 +5058,7 @@ struct InputSettingsView: View {
                 Button("Preview") {
                     let muted = SystemAudioStatus.isDefaultOutputMuted()
                     let volume = SystemAudioStatus.defaultOutputVolume()
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(QuillCurve.standard.animation) {
                         showMutedHint = muted || (volume ?? 1) < 0.10
                     }
                     appState.playAlertSound(named: "Tink")
@@ -5408,7 +5408,7 @@ struct RunLogEntryView: View {
             // Collapsed header
             HStack(spacing: 0) {
                 Button(action: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(QuillCurve.standard.animation) {
                         isExpanded.toggle()
                     }
                 }) {
@@ -5424,7 +5424,7 @@ struct RunLogEntryView: View {
                 .accessibilityValue(Text(verbatim: isExpanded ? "Expanded" : "Collapsed"))
 
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(QuillCurve.standard.animation) {
                         isExpanded.toggle()
                     }
                     if isExpanded && loadedTranscript == nil {
@@ -5587,7 +5587,7 @@ struct RunLogEntryView: View {
                         if item.hasUnrecoveredRecordingPieces {
                             showRecordingPiecesDeleteConfirmation = true
                         } else {
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            withAnimation(QuillCurve.standard.animation) {
                                 appState.deleteHistoryEntry(id: item.id)
                             }
                         }

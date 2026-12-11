@@ -418,7 +418,7 @@ struct RecordingOverlayGeometryTests {
             precondition(block.contains("@Environment(\\.accessibilityReduceMotion) private var reduceMotion"))
             precondition(block.contains(".animation(phaseAnimation, value: state.phase)"))
             precondition(block.contains(
-                "QuillMotion.animation(.spring(response: 0.28, dampingFraction: 0.8), reduceMotion: reduceMotion)"
+                "QuillMotion.animation(QuillCurve.overlayState.animation, reduceMotion: reduceMotion)"
             ))
             precondition(!block.contains(" .animation(.spring("))
         }

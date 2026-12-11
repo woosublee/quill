@@ -2,9 +2,10 @@ import AppKit
 import QuillNoteCore
 import Combine
 import SwiftUI
+import QuillDesignTokens
 
-private let meetingReminderPanelResizeDuration: TimeInterval = 0.28
-private let meetingReminderContentTransitionAnimation = Animation.spring(response: meetingReminderPanelResizeDuration, dampingFraction: 0.88, blendDuration: 0.08)
+private let meetingReminderPanelResizeDuration: TimeInterval = QuillCurve.meetingReminder.duration
+private let meetingReminderContentTransitionAnimation = QuillCurve.meetingReminder.animation
 
 struct MeetingReminderOverlayContext: Equatable {
     var phase: Phase
