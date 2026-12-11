@@ -10,6 +10,16 @@ import QuillNoteCore
 
 // MARK: - Shared Helpers
 
+/// A Settings card. On/off controls inside cards follow one rule (#631):
+///
+/// - Checkbox (the default `Toggle` style): one option inside a card.
+/// - Switch: turns on or off the whole feature the card is about. It sits at
+///   the card's top right beside the model choice for Transcription,
+///   Post-processing, Context and Meeting Summary, and on the card's first
+///   row everywhere else (Instruction Guard, Audio During Dictation, Edit
+///   Mode, Meeting Recording Reminders, iCloud Sync, AI Tool Connection).
+///
+/// Optimize Storage is the one exception; its row says why.
 struct SettingsCard<Content: View>: View {
     let title: LocalizedStringKey
     let icon: String
@@ -1092,6 +1102,7 @@ struct CalendarSettingsView: View {
                 "Remind me before meetings to record",
                 isOn: calendarRecordingRemindersEnabledBinding
             )
+            .toggleStyle(.switch)
             .disabled(calendarReminderSettingsDisabled)
 
             Text("Quill schedules macOS notifications for events in your selected calendars. Clicking a reminder starts recording without toggling an active recording off.")
@@ -4778,6 +4789,7 @@ struct ShortcutsSettingsView: View {
                 "Mute audio when dictation starts",
                 isOn: $appState.dictationAudioInterruptionEnabled
             )
+            .toggleStyle(.switch)
             Text("\(appDisplayName) restores the audio state it changed when dictation ends.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -4790,6 +4802,7 @@ struct ShortcutsSettingsView: View {
                 get: { appState.isCommandModeEnabled },
                 set: { newValue in _ = appState.setCommandModeEnabled(newValue) }
             ))
+            .toggleStyle(.switch)
 
             Text("Transform highlighted text with a spoken instruction instead of dictating over it.")
                 .font(.caption)
