@@ -14,6 +14,7 @@ import QuillDesignTokens
 struct QuillDesignTokensTests {
     static func main() {
         let tokens = loadTokens()
+        testNoHardCodedBlueInAppViews()
         testSpacingMatchesTokensFile(tokens)
         testRadiusMatchesTokensFile(tokens)
         testIssueColorsMatchTokensFile(tokens)
@@ -485,4 +486,26 @@ struct QuillDesignTokensTests {
         let channels = [rgb.red, rgb.green, rgb.blue].map { Int(($0 * 255).rounded()) }
         return "#" + channels.map { String(format: "%02x", $0) }.joined()
     }
+
+    /// #624: interactive tint follows the system accent color (`accent` in
+    /// tokens.json), so no view writes blue by hand.
+    private static func testNoHardCodedBlueInAppViews() {
+        let fileManager = FileManager.default
+        let roots = ["Sources"] + ((try? fileManager.contentsOfDirectory(atPath: "Packages")) ?? [])
+            .map { "Packages/\($0)/Sources" }
+        let patterns = ["Color.blue", ".foregroundStyle(.blue", "? .blue :", ".tint(.blue"]
+        var offenders: [String] = []
+        for root in roots {
+            guard let files = fileManager.enumerator(atPath: root) else { continue }
+            for case let file as String in files where file.hasSuffix(".swift") {
+                let path = "\(root)/\(file)"
+                guard let source = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+                for pattern in patterns where source.contains(pattern) {
+                    offenders.append("\(path): \(pattern)")
+                }
+            }
+        }
+        precondition(offenders.isEmpty, "Use Color.accentColor, not blue: \(offenders)")
+    }
+
 }

@@ -461,7 +461,7 @@ struct MenuBarView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(Color.blue)
+                    .background(Color.accentColor)
 
                 case .readyToInstall:
                     Button {
@@ -475,7 +475,7 @@ struct MenuBarView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(Color.blue)
+                    .background(Color.accentColor)
 
                 case .installing, .readyToRelaunch:
                     HStack(spacing: 6) {
@@ -488,7 +488,7 @@ struct MenuBarView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(Color.blue)
+                    .background(Color.accentColor)
 
                 case .error(let message):
                     Button {
@@ -516,7 +516,7 @@ struct MenuBarView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(Color.blue)
+                    .background(Color.accentColor)
                 }
             }
 
