@@ -297,7 +297,7 @@ struct RecoveredRecordingNoteBrowserSourceTests {
             "isKeyboardHighlighted: isNoteListFocused",
             ".accessibilityAction(named: Text(\"Select\"))",
             ".accessibilityAction(named: Text(\"Delete…\"))",
-            "? QuillColor.accentHighlight.color(for: colorScheme)",
+            "isKeyboardHighlighted: isKeyboardHighlighted,",
             "NoteListRowAccessibility.label(",
             ".accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)",
             // The moved-to row stays visible between the header and Record button.
@@ -388,7 +388,7 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         )
         let header = block(
             row,
-            from: "HStack(spacing: QuillSpacing.space4) {",
+            from: "HStack(spacing: NoteListRowLayout.metaSpacing) {",
             to: "Text(displayData.displayTitle)"
         )
         precondition(header.contains("if displayData.rowState.showsAudioOnlyBadge"))
@@ -476,17 +476,28 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         let row = block(source, from: "private struct NoteListRow: View {", to: "private struct SidebarCapsuleButtonStyle")
         precondition(row.contains("@Environment(\\.colorSchemeContrast) private var colorSchemeContrast"))
         precondition(row.contains(": Color.secondary.opacity(metaOpacity(0.7))"))
-        precondition(row.contains("QuillContrast.fillOpacity(tint.opacity, increased: increasesContrast)"))
-        // The row draws from the shared tokens (#736 step 5), not literals.
+        // The row draws from the shared tokens (#736 step 5), not literals;
+        // its badge, spacing and card come from QuillNoteUI (#736 step 9).
         let rowOnly = block(source, from: "private struct NoteListRow: View {", to: "/// Neutral capsule matching the sidebar")
+        for token in [
+            "NoteRowBadge(", ".noteListRowCard(", "NoteListRowLayout.horizontalPadding",
+            "NoteListRowLayout.previewLineLimit", "QuillControlSize.noteRow",
+            ".quillTextStyle(.metaLabel)", ".quillTextStyle(.rowTitle)", ".quillTextStyle(.rowPreview)",
+            "showsArrivalTint: isJustArrived && !isSelected && selectionMark == nil",
+        ] {
+            precondition(rowOnly.contains(token), "NoteListRow should use \(token)")
+        }
+        guard let parts = try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteListRowParts.swift", encoding: .utf8) else {
+            preconditionFailure("NoteListRowParts.swift not found")
+        }
         for token in [
             "QuillColor.fillBadge", "QuillColor.fillHover", "QuillColor.strokeHover",
             "QuillColor.fillSelected", "QuillColor.strokeSelected", "QuillColor.accentHighlight",
-            "QuillColor.accentTintArrived", "QuillShadow.rowSelected", "QuillControlSize.noteRow",
-            "QuillRadius.radius8", ".quillTextStyle(.metaLabel)", ".quillTextStyle(.badgeLabel)",
-            ".quillTextStyle(.rowTitle)", ".quillTextStyle(.rowPreview)",
+            "QuillColor.accentTintArrived", "QuillShadow.rowSelected", "QuillRadius.radius8",
+            ".quillTextStyle(.badgeLabel)",
+            "QuillContrast.fillOpacity(tint.opacity, increased: colorSchemeContrast == .increased)",
         ] {
-            precondition(rowOnly.contains(token), "NoteListRow should use \(token)")
+            precondition(parts.contains(token), "the shared row parts should use \(token)")
         }
         precondition(!rowOnly.contains("Color.white.opacity(0.07)"))
         precondition(!rowOnly.contains("cornerRadius: 8)"))
