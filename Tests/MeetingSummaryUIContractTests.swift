@@ -67,9 +67,9 @@ struct MeetingSummaryUIContractTests {
     }
 
     private static func testNoteListRowSummaryBadgeOrder(_ noteBrowser: String) {
-        // The row's text lives in `rowText` (#736 step 9); its body above
-        // only names the summary for VoiceOver.
-        guard let rowText = noteBrowser.range(of: "private var rowText: some View {"),
+        // The row's text is QuillNoteUI's `NoteListRowContent` (#736 step
+        // 9); the Mac passes its badges in this order.
+        guard let rowText = noteBrowser.range(of: "NoteListRowContent("),
               let audioOnlyBadge = noteBrowser.range(
                 of: "displayData.rowState.showsAudioOnlyBadge", range: rowText.upperBound..<noteBrowser.endIndex
               ), let summaryBadge = noteBrowser.range(
