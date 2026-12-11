@@ -14,9 +14,6 @@ struct AIToolsSettingsView: View {
     var body: some View {
         SettingsPageScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("AI Tools")
-                    .font(.largeTitle.bold())
-
                 SettingsCard("AI Tool Connection (MCP)", icon: "link") {
                     VStack(alignment: .leading, spacing: 10) {
                         Toggle("Allow AI tools like Claude Code to connect to Quill", isOn: $appState.isMCPServerEnabled)

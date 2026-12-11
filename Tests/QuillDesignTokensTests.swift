@@ -17,6 +17,7 @@ struct QuillDesignTokensTests {
         testNoHardCodedBlueInAppViews()
         testSingleChoiceRowsUseOptionRow()
         testNoRetiredOffScaleValuesInViews()
+        testSettingsPagesHaveNoPageTitle()
         testSpacingMatchesTokensFile(tokens)
         testRadiusMatchesTokensFile(tokens)
         testIssueColorsMatchTokensFile(tokens)
@@ -566,6 +567,27 @@ struct QuillDesignTokensTests {
             }
         }
         precondition(offenders.isEmpty, "Off-scale value; use the nearest QuillSpacing/QuillRadius step: \(offenders)")
+    }
+
+    /// #629: the sidebar already names the page, and the window hides its
+    /// title, so Settings pages start with their first card, not a large
+    /// title.
+    private static func testSettingsPagesHaveNoPageTitle() {
+        for file in [
+            "Sources/SettingsView.swift",
+            "Sources/SyncSettingsView.swift",
+            "Sources/AIToolsSettingsView.swift",
+            "Sources/HistoryRecoveryView.swift",
+        ] {
+            guard let source = try? String(contentsOfFile: file, encoding: .utf8) else {
+                preconditionFailure("\(file) not found")
+            }
+            precondition(!source.contains(".font(.largeTitle"), "\(file) shows a large page title")
+        }
+        guard let recovery = try? String(contentsOfFile: "Sources/HistoryRecoveryView.swift", encoding: .utf8) else {
+            preconditionFailure("HistoryRecoveryView.swift not found")
+        }
+        precondition(!recovery.contains("Text(\"Recently Deleted\")\n                    .font(.title2"), "Recently Deleted shows a page title")
     }
 
 }

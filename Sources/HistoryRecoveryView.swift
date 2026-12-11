@@ -78,9 +78,6 @@ struct HistoryRecoverySettingsView: View {
     var body: some View {
         SettingsPageScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Recently Deleted")
-                    .font(.title2.weight(.semibold))
-
                 RecentlyDeletedNotesSection()
 
                 // Archived histories appear only after a fresh start from
