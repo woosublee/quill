@@ -28,7 +28,7 @@ macOS 앱의 모든 화면과 그 안의 영역을 컴포넌트·토큰 이름�
 미리보기: **4 · 화면 · macOS › MacNoteBrowser**
 
 - **사이드바 머리**: 첫 줄은 신호등 버튼과 같은 줄에 `IconButton` 두 개(검색, 오디오 가져오기)와 `선택` `CapsuleButton`(선택 중에는 `완료`). 둘째 줄은 `InputPicker`(66×26) + `ModelPicker`(남은 폭). 검색을 열면 둘째 줄이 `SearchField`로, 선택 모드에서는 선택 개수 + `모두 선택`으로 바뀌어 머리 높이는 그대로입니다. 머리는 반투명 재질이고, 목록이 밑으로 스크롤되면 아래 0.5 구분선이 나타납니다.
-- **목록**: `NoteListRow` 80pt, 행 사이 여백 없이 `radius-8` 행. 다중 선택 시 왼쪽에 `SelectionCheckbox`, 오른쪽 상세 영역은 `NoteMultiSelectionPanel`.
+- **목록**: `NoteListRow` 80pt(견본 줄로 잰 높이), 행 사이 여백 없이 `radius-8` 행. 다중 선택 시 왼쪽에 `SelectionCheckbox`, 오른쪽 상세 영역은 `NoteMultiSelectionPanel`.
 - **녹음 버튼**: 사이드바 아래 가운데, 44pt 원. 대기 `status-recording`, 녹음 중 `status-processing` + 흰 정사각형.
 - **삭제 캡슐**: 녹음 버튼 위, 유리 캡슐 + 줄어드는 취소 버튼.
 - **상세 머리**: 좌우 `space-40`, 위 32. 날짜 줄(SF Mono 10 `label-tertiary`, 예: 2026년 10월 24일 (토) 오전 9:56 + `Badge` 태그 `CLOUD · CTX · LLM · 언어`) → 제목(28 Bold, 바로 고치기, 0.5초 뒤 저장) → [캘린더 제목 제안 줄] → `AudioPlayer`(오디오가 있을 때). 아래에 구분선.
