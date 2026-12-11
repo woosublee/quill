@@ -448,18 +448,19 @@ struct RecoveredRecordingNoteBrowserSourceTests {
     /// #395: Reduce Motion, Increase Contrast, Differentiate Without Color,
     /// and Reduce Transparency each change the Note Browser only when on.
     private static func testNoteBrowserRespectsDisplayPreferences(_ source: String) {
-        // Reduce Motion: the list spinner stops looping, and it restarts
-        // from 0 when it reappears, so it can't stay frozen at 360. It is
-        // shared with the iPhone row now (#736 step 9).
+        // Reduce Motion: the list spinner stops turning. It is shared with
+        // the iPhone row now (#736 step 9).
         guard let parts = try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteListRowParts.swift", encoding: .utf8) else {
             preconditionFailure("NoteListRowParts.swift not found")
         }
         let spinner = block(parts, from: "public struct NoteRowSpinner: View {", to: "\n}\n")
-        precondition(spinner.contains("rotation = 0\n                    withAnimation(QuillCurve.spinnerRow.animation.repeatForever(autoreverses: false))"))
+        // The angle follows the clock, so a row that scrolls away and back
+        // keeps turning (review on quill-universal-private, 2026-12-12).
+        precondition(spinner.contains("TimelineView(.animation)"))
+        precondition(!spinner.contains("repeatForever"))
         precondition(spinner.contains("@Environment(\\.accessibilityReduceMotion) private var reduceMotion"))
         precondition(spinner.contains("if reduceMotion {"))
         precondition(spinner.contains("Image(systemName: \"hourglass\")"))
-        precondition(spinner.contains(".repeatForever(autoreverses: false)"))
 
         // #537: a live recording adds nothing to the detail header, so the
         // metadata line keeps its layout when recording starts and stops.

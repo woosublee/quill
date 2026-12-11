@@ -173,9 +173,12 @@ public struct NoteRowProgressRing: View {
 
 /// The spinning 8 pt arc for work whose progress isn't known. Under Reduce
 /// Motion a still hourglass, since a stopped arc reads as stuck.
+///
+/// The angle comes from the clock, not from a looping animation: a list
+/// keeps a row's state when the row scrolls away and back, and a loop
+/// restarted in `onAppear` from a kept 360 could stop as a still arc.
 public struct NoteRowSpinner: View {
     var color: Color
-    @State private var rotation: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(color: Color) {
@@ -194,20 +197,21 @@ public struct NoteRowSpinner: View {
                 .foregroundStyle(color)
                 .frame(width: 8, height: 8)
         } else {
-            Circle()
-                .trim(from: 0, to: 0.65)
-                .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                .frame(width: 8, height: 8)
-                .rotationEffect(.degrees(rotation))
-                .onAppear {
-                    // Start from 0 each time: after Reduce Motion is turned
-                    // off again, the arc reappears with rotation still at 360.
-                    rotation = 0
-                    withAnimation(QuillCurve.spinnerRow.animation.repeatForever(autoreverses: false)) {
-                        rotation = 360
-                    }
-                }
+            TimelineView(.animation) { context in
+                Circle()
+                    .trim(from: 0, to: 0.65)
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .frame(width: 8, height: 8)
+                    .rotationEffect(.degrees(Self.angle(at: context.date)))
+            }
         }
+    }
+
+    /// One turn every `QuillCurve.spinnerRow.duration` seconds.
+    public static func angle(at date: Date) -> Double {
+        let period = QuillCurve.spinnerRow.duration
+        let time = date.timeIntervalSinceReferenceDate
+        return time.truncatingRemainder(dividingBy: period) / period * 360
     }
 }
 
