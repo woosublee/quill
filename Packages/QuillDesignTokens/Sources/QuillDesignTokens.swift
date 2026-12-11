@@ -18,6 +18,7 @@ public enum QuillSpacing {
     public static let space4: CGFloat = 4
     public static let space5: CGFloat = 5
     public static let space6: CGFloat = 6
+    public static let space7: CGFloat = 7
     public static let space8: CGFloat = 8
     public static let space9: CGFloat = 9
     public static let space10: CGFloat = 10
@@ -34,7 +35,7 @@ public enum QuillSpacing {
     /// Every step by its token name, smallest first.
     public static let scale: [(name: String, value: CGFloat)] = [
         ("space-2", space2), ("space-3", space3), ("space-4", space4),
-        ("space-5", space5), ("space-6", space6), ("space-8", space8), ("space-9", space9),
+        ("space-5", space5), ("space-6", space6), ("space-7", space7), ("space-8", space8), ("space-9", space9),
         ("space-10", space10), ("space-12", space12), ("space-14", space14),
         ("space-16", space16), ("space-20", space20), ("space-22", space22), ("space-24", space24),
         ("space-32", space32), ("space-40", space40), ("space-60", space60),
