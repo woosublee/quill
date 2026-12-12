@@ -77,7 +77,7 @@ struct NoteTitleHorizontalScrollFieldTests {
         let assignments = source.components(separatedBy: "titleEditor = editor").count - 1
         precondition(assignments == 1, "the title editor changes from outside only in updateTitleEditor")
         // Leaving the note saves a typed title still waiting for its timer.
-        precondition(header.contains(".onDisappear {\n                guard titleDebounceTimer?.isValid == true else { return }"))
+        precondition(header.contains(".onDisappear {\n                titleDebounceTimer?.invalidate()\n                saveTitleDraft()\n            }"))
     }
 
     private static func testHorizontallyScrollableTitleFieldDefinesSingleLineAppKitWrapper() throws {

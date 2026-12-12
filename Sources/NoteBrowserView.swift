@@ -3195,9 +3195,8 @@ private struct NoteDetailView: View {
                 updateTitleEditor { $0.synchronize(noteID: item.id, title: item.customTitle) }
             }
             // Leaving the note (another note opens in its place) saves a typed
-            // title still waiting for its timer.
+            // title still waiting for its timer, or one whose save failed.
             .onDisappear {
-                guard titleDebounceTimer?.isValid == true else { return }
                 titleDebounceTimer?.invalidate()
                 saveTitleDraft()
             }
