@@ -254,7 +254,12 @@ otherwise.
   copy keys (`NoteComparisonCopy`), and its card look
   (`NoteComparisonCardStyle`; the Mac keeps its own choice bar and landing
   animation); the note audio waveform's bars
-  (`NoteAudioWaveformBars`; seeking stays in each app's player); the layout helper `QuillWidthClass`, which turns a container's width
+  (`NoteAudioWaveformBars`) and its card in the Mac's look on both apps
+  (`NoteAudioPlayerCard`: the glass play button, 44 pt on iOS, the bars
+  and time in `NoteAudioTimelineRow`, and a slot for the Mac's volume
+  button; `NoteAudioCardSurface`,
+  `NoteAudioCircle`, and `NoteAudioTimeText` also draw the download bar;
+  playback, seeking, and downloads stay in each app); the layout helper `QuillWidthClass`, which turns a container's width
   into compact, regular, or wide, so screens lay out by width, never by
   device model; and the note layout rules (`QuillNoteLayout`): the window's
   width and height decide whether the list sits beside the note (wide and
