@@ -2561,7 +2561,9 @@ private struct NoteDetailView: View {
     @State private var retryChoiceRequest: RetryChoiceRequest?
     @State private var toastMessage: String?
     @State private var toastID: UUID?
-    @State private var titleDraft = ""
+    /// The title field's draft and what was saved, under the rules both apps
+    /// share (`NoteTitleEditorState`, #697). Set to this note on appear.
+    @State private var titleEditor = NoteTitleEditorState<UUID>(noteID: UUID(), title: nil)
     @State private var titleDebounceTimer: Timer?
     /// The title the field took from outside it, such as from another Mac;
     /// the field's change to it isn't saved back as an edit.
@@ -3142,13 +3144,24 @@ private struct NoteDetailView: View {
 
     // MARK: Header
 
-    /// Shows a title that didn't come from typing, without saving it back.
-    private func applyOutsideTitle(_ title: String) {
-        guard title != titleDraft else { return }
-        // A typed title still waiting would save over this one.
-        titleDebounceTimer?.invalidate()
-        appliedOutsideTitle = title
-        titleDraft = title
+    /// Changes the title editor from outside the field (this note's saved
+    /// title, another Mac, a calendar title): a new draft isn't saved back.
+    private func updateTitleEditor(_ change: (inout NoteTitleEditorState<UUID>) -> Void) {
+        var editor = titleEditor
+        change(&editor)
+        if editor.draft != titleEditor.draft {
+            // A typed title still waiting would save over this one.
+            titleDebounceTimer?.invalidate()
+            appliedOutsideTitle = editor.draft
+        }
+        titleEditor = editor
+    }
+
+    /// Saves the draft if it has an edit the saved title doesn't.
+    private func saveTitleDraft() {
+        guard let commit = titleEditor.commit(tidiesDraft: false) else { return }
+        appState.updateHistoryItemTitle(id: commit.noteID, title: commit.title ?? "")
+        titleEditor.complete(commit)
     }
 
     private var noteHeader: some View {
@@ -3158,10 +3171,10 @@ private struct NoteDetailView: View {
             // Title — auto-save on change
             HorizontallyScrollableTitleField(
                 placeholder: NoteTitleResolver.dateTitle(for: item),
-                text: $titleDraft
+                text: $titleEditor.draft
             )
             .frame(minHeight: 38, maxHeight: 38, alignment: .leading)
-            .onChange(of: titleDraft) { newValue in
+            .onChange(of: titleEditor.draft) { newValue in
                 if newValue == appliedOutsideTitle {
                     appliedOutsideTitle = nil
                     return
@@ -3172,23 +3185,24 @@ private struct NoteDetailView: View {
                 // timer is valid an edit is waiting and nothing comes between.
                 let timer = Timer(timeInterval: 0.5, repeats: false) { _ in
                     MainActor.assumeIsolated {
-                        appState.updateHistoryItemTitle(id: item.id, title: newValue)
+                        saveTitleDraft()
                     }
                 }
                 RunLoop.main.add(timer, forMode: .common)
                 titleDebounceTimer = timer
             }
             .onAppear {
-                applyOutsideTitle(NoteTitleResolver.titleDraft(for: item.customTitle))
+                updateTitleEditor { $0.synchronize(noteID: item.id, title: item.customTitle) }
             }
-            // Another Mac renamed the open note.
+            // Leaving the note (another note opens in its place) saves a typed
+            // title still waiting for its timer, or one whose save failed.
+            .onDisappear {
+                titleDebounceTimer?.invalidate()
+                saveTitleDraft()
+            }
+            // The title was saved, or another Mac renamed the open note.
             .onChange(of: item.customTitle) { newValue in
-                guard let draft = NoteTitleResolver.titleDraftAfterOutsideChange(
-                    draft: titleDraft,
-                    newTitle: newValue,
-                    hasUnsavedEdit: titleDebounceTimer?.isValid == true
-                ) else { return }
-                applyOutsideTitle(draft)
+                updateTitleEditor { $0.synchronize(noteID: item.id, title: newValue) }
             }
             .overrideCursor(.iBeam)
 
@@ -3199,7 +3213,7 @@ private struct NoteDetailView: View {
                     applyLabel: localizedCatalogString("Apply"),
                     dismissLabel: localizedCatalogString("Dismiss"),
                     onApply: {
-                        applyOutsideTitle(suggestedCalendarTitleInfo.applied)
+                        updateTitleEditor { $0.draft = suggestedCalendarTitleInfo.applied }
                         appState.applyCalendarTitleSuggestion(item, title: suggestedCalendarTitleInfo.applied)
                     },
                     onDismiss: { appState.dismissCalendarTitleSuggestion(item) }

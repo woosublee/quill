@@ -160,7 +160,10 @@ otherwise.
   note's name (`NoteTimestampFormatter`), a title as one line wherever it
   shows, is saved, or names a file (`NoteTitleText`: each run of line
   breaks becomes one space, ends trimmed; a calendar event's suggested and
-  applied titles read through it, #361), how its audio time reads
+  applied titles read through it, #361), what a note's title field shows
+  and when it saves on both apps (`NoteTitleEditorState`, #697: a title
+  changed elsewhere replaces the draft only while it has no edit of its own;
+  each app draws its field and decides when to commit), how its audio time reads
   (`NoteAudioDuration`: `m:ss` or `h:mm:ss`), the tags on its detail meta line
   (`NoteMetaTags`: LOCAL/CLOUD or Audio only, CTX, LLM, the fixed language,
   and their spoken words), the notices above its transcript

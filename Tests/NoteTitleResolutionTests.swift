@@ -24,6 +24,7 @@ struct NoteTitleResolutionTests {
         testSuggestedCalendarTitleShownWhenItWouldChangeTheTitle()
         testOutsideTitleChangeReplacesTheDraft()
         testOutsideTitleChangeKeepsAnUnsavedEdit()
+        testOutsideTitleChangeReplacesATrailingSpaceDraft()
         testOutsideTitleChangeMatchingTheDraftChangesNothing()
         testTypedTitleIsSavedTrimmedAndNilWhenEmpty()
         testMultilineTitlesReadAndSaveAsOneLine()
@@ -321,37 +322,59 @@ struct NoteTitleResolutionTests {
         assert(NoteTitleResolver.suggestedCalendarTitle(for: note)?.suggested == "Team Standup")
     }
 
+    // The title field's rules, shared with the iPhone (`NoteTitleEditorState`, #697).
     private static func testOutsideTitleChangeReplacesTheDraft() {
-        assert(NoteTitleResolver.titleDraftAfterOutsideChange(
-            draft: "Old title", newTitle: "Title from another Mac", hasUnsavedEdit: false
-        ) == "Title from another Mac")
+        var editor = NoteTitleEditorState(noteID: 1, title: "Old title")
+        editor.synchronize(noteID: 1, title: "Title from another Mac")
+        assert(editor.draft == "Title from another Mac")
         // A title cleared on another Mac clears the field.
-        assert(NoteTitleResolver.titleDraftAfterOutsideChange(
-            draft: "Old title", newTitle: nil, hasUnsavedEdit: false
-        ) == "")
+        editor.synchronize(noteID: 1, title: nil)
+        assert(editor.draft == "")
     }
 
     private static func testOutsideTitleChangeKeepsAnUnsavedEdit() {
-        assert(NoteTitleResolver.titleDraftAfterOutsideChange(
-            draft: "Typing here", newTitle: "Title from another Mac", hasUnsavedEdit: true
-        ) == nil)
+        var editor = NoteTitleEditorState(noteID: 1, title: "Old title")
+        editor.draft = "Typing here"
+        editor.synchronize(noteID: 1, title: "Title from another Mac")
+        assert(editor.draft == "Typing here")
+        assert(editor.commit(tidiesDraft: false)?.title == "Typing here")
+
+        // Editing back to the old title after a rename elsewhere still saves it.
+        var renamed = NoteTitleEditorState(noteID: 1, title: "A")
+        renamed.draft = "AB"
+        renamed.synchronize(noteID: 1, title: "C")
+        assert(renamed.draft == "AB")
+        renamed.draft = "A"
+        assert(renamed.commit(tidiesDraft: false)?.title == "A")
+    }
+
+    // Only a trailing space over the saved title isn't an edit: a rename from
+    // another Mac replaces it instead of being saved over.
+    private static func testOutsideTitleChangeReplacesATrailingSpaceDraft() {
+        var editor = NoteTitleEditorState(noteID: 1, title: "A")
+        editor.draft = "A "
+        editor.synchronize(noteID: 1, title: "C")
+        assert(editor.draft == "C")
+        assert(editor.commit(tidiesDraft: false) == nil)
     }
 
     private static func testOutsideTitleChangeMatchingTheDraftChangesNothing() {
-        // This Mac's own save comes back as the same title.
-        assert(NoteTitleResolver.titleDraftAfterOutsideChange(
-            draft: "Same", newTitle: "Same", hasUnsavedEdit: false
-        ) == nil)
-        assert(NoteTitleResolver.titleDraftAfterOutsideChange(
-            draft: "", newTitle: nil, hasUnsavedEdit: false
-        ) == nil)
-        // The save trims, so a space typed between words survives it.
-        assert(NoteTitleResolver.titleDraftAfterOutsideChange(
-            draft: "Team ", newTitle: "Team", hasUnsavedEdit: false
-        ) == nil)
-        assert(NoteTitleResolver.titleDraftAfterOutsideChange(
-            draft: "   ", newTitle: nil, hasUnsavedEdit: false
-        ) == nil)
+        // This Mac's own save comes back as the same title, and the save
+        // trims, so a space typed between words survives it.
+        var editor = NoteTitleEditorState(noteID: 1, title: "Old")
+        editor.draft = "Team "
+        let commit = editor.commit(tidiesDraft: false)
+        assert(commit?.title == "Team")
+        assert(editor.draft == "Team ")
+        if let commit { editor.complete(commit) }
+        editor.synchronize(noteID: 1, title: "Team")
+        assert(editor.draft == "Team ")
+        assert(editor.persistedTitle == "Team")
+        assert(editor.commit(tidiesDraft: false) == nil)
+
+        // Clearing the field saves no title.
+        editor.draft = "   "
+        assert(editor.commit(tidiesDraft: false)?.title == nil)
     }
 
     private static func testTypedTitleIsSavedTrimmedAndNilWhenEmpty() {
@@ -367,8 +390,8 @@ struct NoteTitleResolutionTests {
         let typed = item(transcript: "Synthetic", calendarMatch: nil, customTitle: " First\n\n Second \n")
         precondition(NoteTitleResolver.displayTitle(for: typed) == "First Second")
         precondition(NoteTitleResolver.displayTitleSource(for: typed) == .custom)
-        precondition(NoteTitleResolver.titleDraft(for: typed.customTitle) == "First Second")
-        precondition(NoteTitleResolver.titleDraft(for: nil) == "")
+        precondition(NoteTitleEditorState(noteID: 1, title: typed.customTitle).draft == "First Second")
+        precondition(NoteTitleEditorState(noteID: 1, title: nil).draft == "")
         precondition(NoteTitleResolver.normalizedCustomTitle("A\r\nB\u{2028}C") == "A B C")
         precondition(NoteTitleResolver.normalizedCustomTitle(" \n ") == nil)
 
@@ -387,13 +410,11 @@ struct NoteTitleResolutionTests {
         precondition(suggestion?.applied.hasSuffix(" Weekly sync") == true)
         precondition(suggestion?.applied.contains("\n") == false)
 
-        // The field already shows a stored "A\nB" as "A B": nothing to replace.
-        precondition(NoteTitleResolver.titleDraftAfterOutsideChange(
-            draft: "A B", newTitle: "A\nB", hasUnsavedEdit: false
-        ) == nil)
-        precondition(NoteTitleResolver.titleDraftAfterOutsideChange(
-            draft: "Old", newTitle: "A\nB", hasUnsavedEdit: false
-        ) == "A B")
+        // A stored "A\nB" shows as "A B", and isn't written back unless edited.
+        var editor = NoteTitleEditorState(noteID: 1, title: "Old")
+        editor.synchronize(noteID: 1, title: "A\nB")
+        precondition(editor.draft == "A B")
+        precondition(editor.commit(tidiesDraft: false) == nil)
     }
 
     private static func item(

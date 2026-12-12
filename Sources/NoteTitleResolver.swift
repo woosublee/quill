@@ -34,27 +34,6 @@ enum NoteTitleResolver {
         )
     }
 
-    /// The title field's text after the note's title changed outside the
-    /// field, such as from another Mac: the new title, or nil to leave the
-    /// field alone because it already shows that title or holds an edit
-    /// not saved yet.
-    static func titleDraftAfterOutsideChange(
-        draft: String,
-        newTitle: String?,
-        hasUnsavedEdit: Bool
-    ) -> String? {
-        // A draft with a trailing space already matches its own saved title.
-        let shownTitle = NoteTitleText.oneLine(newTitle)
-        guard !hasUnsavedEdit, normalizedCustomTitle(draft) != shownTitle else { return nil }
-        return shownTitle ?? ""
-    }
-
-    /// What the title field shows for a saved title: one line (#361), so a
-    /// title saved with line breaks reads as the list and the iPhone read it.
-    static func titleDraft(for customTitle: String?) -> String {
-        NoteTitleText.oneLine(customTitle) ?? ""
-    }
-
     /// A typed title as it is saved: one line (`NoteTitleText`, shared with
     /// the iPhone, #361), trimmed, and nil when empty.
     static func normalizedCustomTitle(_ title: String) -> String? {
