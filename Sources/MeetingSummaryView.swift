@@ -160,26 +160,19 @@ struct MeetingSummaryView<Notices: View>: View {
 
     // MARK: Content
 
-    /// A quiet one-line note: an 11 pt icon beside callout text.
+    /// A quiet one-line note (shared, `NoteSummaryEditedMarker`).
     private var editedMarker: some View {
-        HStack(spacing: QuillSpacing.space6) {
-            Image(systemName: "pencil")
-                .font(.system(size: 11, weight: .medium))
-            Text("Edited summary")
-            Text(verbatim: "·")
-                .foregroundStyle(.tertiary)
-            Button("Revert to Original") {
-                showsRevertConfirmation = true
-            }
-            .buttonStyle(.link)
-            .disabled(!isEditable)
+        NoteSummaryEditedMarker(
+            Text("Edited summary"),
+            revertTitle: Text("Revert to Original"),
+            isEnabled: isEditable
+        ) {
+            showsRevertConfirmation = true
         }
-        .font(.system(size: 12))
-        .foregroundStyle(.secondary)
     }
 
     private var summaryContent: some View {
-        VStack(alignment: .leading, spacing: QuillSpacing.space24) {
+        NoteSummarySections {
             summarySection(title: "Overview") {
                 TextField(
                     "Overview",
@@ -204,10 +197,8 @@ struct MeetingSummaryView<Notices: View>: View {
         points: WritableKeyPath<MeetingSummaryContent, [MeetingSummaryPoint]>
     ) -> some View {
         summarySection(title: title) {
-            VStack(alignment: .leading, spacing: QuillSpacing.space12) {
-                ForEach(rowsWithNewRow(points)) { point in
-                    pointRow(point, in: points)
-                }
+            ForEach(rowsWithNewRow(points)) { point in
+                pointRow(point, in: points)
             }
         }
     }
@@ -231,8 +222,7 @@ struct MeetingSummaryView<Notices: View>: View {
     ) -> some View {
         let isNewRow = point.id == newPointIDs[points]
         return HStack(alignment: .top, spacing: QuillSpacing.space10) {
-            bulletMarker
-                .padding(.top, QuillSpacing.space6)
+            NoteSummaryBullet()
             VStack(alignment: .leading, spacing: QuillSpacing.space5) {
                 TextField(
                     "Item",
@@ -264,11 +254,9 @@ struct MeetingSummaryView<Notices: View>: View {
     }
 
     private var actionSection: some View {
-        summarySection(title: "Action Items") {
-            VStack(alignment: .leading, spacing: QuillSpacing.space14) {
-                ForEach(actionsWithNewRow) { item in
-                    actionRow(item)
-                }
+        summarySection(title: "Action Items", rowSpacing: NoteSummaryLayout.actionRowSpacing) {
+            ForEach(actionsWithNewRow) { item in
+                actionRow(item)
             }
         }
     }
@@ -359,12 +347,6 @@ struct MeetingSummaryView<Notices: View>: View {
 
     // MARK: Rows
 
-    private var bulletMarker: some View {
-        Circle()
-            .fill(Color.secondary.opacity(QuillOpacity.summaryBullet))
-            .frame(width: QuillControlSize.summaryBullet, height: QuillControlSize.summaryBullet)
-    }
-
     /// Shown while the row is hovered or being edited.
     private func removeButton(
         rowID: UUID,
@@ -386,26 +368,15 @@ struct MeetingSummaryView<Notices: View>: View {
     }
 
     private func sourceButton(_ quote: String) -> some View {
-        Button {
-            onViewSource(quote)
-        } label: {
-            Label("View in Transcript", systemImage: "text.magnifyingglass")
-                .font(.caption)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        NoteSummarySourceButton(Text("View in Transcript")) { onViewSource(quote) }
     }
 
     private func summarySection<Content: View>(
         title: LocalizedStringKey,
+        rowSpacing: CGFloat = NoteSummaryLayout.rowSpacing,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: QuillSpacing.space12) {
-            Text(title)
-                .quillTextStyle(.summarySectionTitle)
-                .accessibilityAddTraits(.isHeader)
-            content()
-        }
+        NoteSummarySection(Text(title), rowSpacing: rowSpacing, content: content)
     }
 
     // MARK: Editing

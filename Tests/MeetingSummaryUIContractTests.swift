@@ -223,7 +223,13 @@ struct MeetingSummaryUIContractTests {
             "Decisions",
             "Action Items",
             "Open Questions",
-            "Label(\"View in Transcript\"",
+            // #736 step 9: the sections, bullet, source button and edited
+            // marker are the shared QuillNoteUI parts.
+            "NoteSummarySourceButton(Text(\"View in Transcript\"))",
+            "NoteSummarySection(Text(title), rowSpacing: rowSpacing, content: content)",
+            "NoteSummarySections {",
+            "NoteSummaryBullet()",
+            "NoteSummaryEditedMarker(",
             ".accessibilityLabel(item.task)",
             "sourceQuoteIsValid: (String) -> Bool",
             "private var summaryContent: some View",
