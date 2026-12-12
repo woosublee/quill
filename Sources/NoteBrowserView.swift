@@ -11,55 +11,6 @@ import QuillNoteSyncCore
 import QuillNoteUI
 import QuillDesignTokens
 
-// MARK: - Visual effect helpers
-
-private class GlassNSView: NSView {
-    var material: NSVisualEffectView.Material
-    var cornerRadius: CGFloat? = nil
-    private let effectView = NSVisualEffectView()
-
-    init(material: NSVisualEffectView.Material = .popover) {
-        self.material = material
-        super.init(frame: .zero)
-        setup()
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    private func setup() {
-        effectView.material = material
-        effectView.blendingMode = .withinWindow
-        effectView.state = .active
-        effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = frame.height / 2
-        effectView.layer?.masksToBounds = true
-        addSubview(effectView)
-    }
-
-    override func layout() {
-        super.layout()
-        effectView.frame = bounds
-        effectView.layer?.cornerRadius = cornerRadius ?? (bounds.height / 2)
-    }
-}
-
-struct GlassView: NSViewRepresentable {
-    var material: NSVisualEffectView.Material = .popover
-    var cornerRadius: CGFloat? = nil
-
-    func makeNSView(context: Context) -> NSView {
-        let view = GlassNSView(material: material)
-        view.cornerRadius = cornerRadius
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        if let nsView = nsView as? GlassNSView {
-            nsView.material = material
-            nsView.cornerRadius = cornerRadius
-        }
-    }
-}
-
 // MARK: - Audio Import
 
 private struct PendingAudioImport: Identifiable {
@@ -4627,126 +4578,93 @@ struct NoteAudioPlayerView: View {
         return "speaker.wave.2.fill"
     }
 
-    private var toolbarStrokeColor: Color {
-        QuillColor.strokeGlass.color(for: colorScheme)
+    private var waveform: some View {
+        GeometryReader { geo in
+            NoteAudioWaveformBars(
+                levels: waveformLevels,
+                progress: progress,
+                playedColor: NoteAudioCardStyle.playedColor,
+                unplayedColor: NoteAudioCardStyle.unplayedColor
+            )
+            // Tap to jump, drag to scrub. minimumDistance 0 makes a plain
+            // tap report through onChanged as well as a drag.
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        seek(toFraction: Double(value.location.x / geo.size.width))
+                    }
+            )
+        }
+        .frame(height: 44)
+        // Keyboard and VoiceOver can move the position too: ←/→ when the
+        // waveform has focus, and VoiceOver's adjust gestures, by 5 s.
+        .focusable()
+        .onMoveCommand { direction in
+            switch direction {
+            case .left: seek(by: -Self.keyboardSeekStep)
+            case .right: seek(by: Self.keyboardSeekStep)
+            default: break
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(Text("Playback position"))
+        .accessibilityValue(Text(verbatim: localizedCatalogFormat(
+            "%@ of %@",
+            formatDuration(elapsed),
+            formatDuration(duration)
+        )))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: seek(by: Self.keyboardSeekStep)
+            case .decrement: seek(by: -Self.keyboardSeekStep)
+            @unknown default: break
+            }
+        }
+    }
+
+    private var volumeButton: some View {
+        Button { showVolumePopover.toggle() } label: {
+            Image(systemName: volumeIcon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Volume")
+        .accessibilityLabel(Text("Volume"))
+        .popover(isPresented: $showVolumePopover, arrowEdge: .bottom) {
+            HStack(spacing: 8) {
+                Image(systemName: "speaker.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Slider(value: $volume, in: 0...1)
+                    .frame(width: 120)
+                Image(systemName: "speaker.wave.3.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
     }
 
     var body: some View {
-        HStack(spacing: 14) {
-            // Play / Stop button — var(--ink) bg, var(--bg) icon
-            Button { togglePlayback() } label: {
-                ZStack {
-                    Circle()
-                        .fill(Color.white.opacity(0.10))
-                        .overlay(GlassView(material: .popover).clipShape(Circle()))
-                        .overlay(Circle().strokeBorder(toolbarStrokeColor, lineWidth: 0.7))
-                        .frame(width: 36, height: 36)
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.primary)
-                        .offset(x: isPlaying ? 0 : 1.5)
-                }
+        NoteAudioPlayerCard(
+            isPlaying: isPlaying,
+            playLabel: Text("Play"),
+            pauseLabel: Text("Pause"),
+            onTogglePlay: togglePlayback
+        ) {
+            NoteAudioTimelineRow(
+                timeText: localizedCatalogFormat("%@ / %@", formatDuration(elapsed), formatDuration(duration))
+            ) {
+                waveform
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(isPlaying ? "Pause" : "Play"))
-
-            // Waveform — border-radius:1px, opacity:0.45 unplayed, accent played
-            GeometryReader { geo in
-                NoteAudioWaveformBars(
-                    levels: waveformLevels,
-                    progress: progress,
-                    playedColor: .accentColor,
-                    unplayedColor: Color.primary.opacity(0.45)
-                )
-                // Tap to jump, drag to scrub. minimumDistance 0 makes a plain
-                // tap report through onChanged as well as a drag.
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            seek(toFraction: Double(value.location.x / geo.size.width))
-                        }
-                )
-            }
-            .frame(height: 44)
-            // Keyboard and VoiceOver can move the position too: ←/→ when the
-            // waveform has focus, and VoiceOver's adjust gestures, by 5 s.
-            .focusable()
-            .onMoveCommand { direction in
-                switch direction {
-                case .left: seek(by: -Self.keyboardSeekStep)
-                case .right: seek(by: Self.keyboardSeekStep)
-                default: break
-                }
-            }
-            .accessibilityElement()
-            .accessibilityLabel(Text("Playback position"))
-            .accessibilityValue(Text(verbatim: localizedCatalogFormat(
-                "%@ of %@",
-                formatDuration(elapsed),
-                formatDuration(duration)
-            )))
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: seek(by: Self.keyboardSeekStep)
-                case .decrement: seek(by: -Self.keyboardSeekStep)
-                @unknown default: break
-                }
-            }
-
-            // Time — monospaced, tabular, intrinsic width so the waveform flexes with label length.
-            Text("\(formatDuration(elapsed)) / \(formatDuration(duration))")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-
-            // Volume — tap the speaker for a slider popover
-            Button { showVolumePopover.toggle() } label: {
-                Image(systemName: volumeIcon)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Volume")
-            .accessibilityLabel(Text("Volume"))
-            .popover(isPresented: $showVolumePopover, arrowEdge: .bottom) {
-                HStack(spacing: 8) {
-                    Image(systemName: "speaker.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    Slider(value: $volume, in: 0...1)
-                        .frame(width: 120)
-                    Image(systemName: "speaker.wave.3.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            }
+        } accessory: {
+            volumeButton
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(height: 72)
-        .background {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.accentColor.opacity(0.06), Color.clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
-                }
-        }
-        .shadow(color: .black.opacity(0.08), radius: 12, x: 0, y: 4)
-        .shadow(color: .black.opacity(0.04), radius: 3, x: 0, y: 1)
         .onAppear {
             loadDuration()
             loadWaveform()

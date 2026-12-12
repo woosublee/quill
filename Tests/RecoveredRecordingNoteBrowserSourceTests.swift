@@ -269,7 +269,8 @@ struct RecoveredRecordingNoteBrowserSourceTests {
             to: "private func seek(toFraction fraction: Double) {"
         )
         for expected in [
-            ".accessibilityLabel(Text(isPlaying ? \"Pause\" : \"Play\"))",
+            "playLabel: Text(\"Play\")",
+            "pauseLabel: Text(\"Pause\")",
             ".accessibilityLabel(Text(\"Playback position\"))",
             ".accessibilityAdjustableAction { direction in",
             ".onMoveCommand { direction in",
@@ -278,6 +279,9 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         ] {
             precondition(player.contains(expected), "Missing audio player accessibility: \(expected)")
         }
+
+        let card = try String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteAudioCard.swift", encoding: .utf8)
+        precondition(card.contains(".accessibilityLabel(isPlaying ? pauseLabel : playLabel)"), "The play button names its action")
 
         let summary = try String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteSummaryParts.swift", encoding: .utf8)
         precondition(summary.contains(".accessibilityAddTraits(.isHeader)"), "Summary sections are headings")

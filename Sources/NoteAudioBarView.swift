@@ -82,21 +82,15 @@ struct NoteRemoteAudioBarView: View {
     let onDownload: () -> Void
     let onCancel: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     private var isDownloading: Bool {
         if case .downloading = state { return true }
         return false
     }
 
-    private var toolbarStrokeColor: Color {
-        QuillColor.strokeGlass.color(for: colorScheme)
-    }
-
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: NoteAudioCardStyle.spacing) {
                 button
-                NoteAudioWaveformBars(levels: [], playedColor: .clear, unplayedColor: Color.primary.opacity(0.18))
+                NoteAudioWaveformBars(levels: [], playedColor: .clear, unplayedColor: NoteAudioCardStyle.flatColor)
                 .frame(height: 44)
                 .accessibilityHidden(true)
                 if let status = state.barStatus {
@@ -107,31 +101,11 @@ struct NoteRemoteAudioBarView: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .help(state.unavailableMessage ?? status)
                 } else if let duration {
-                    Text(verbatim: NoteAudioPlayerView.formatDuration(duration))
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                    NoteAudioTimeText(NoteAudioPlayerView.formatDuration(duration))
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(height: 72)
-            .background {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.accentColor.opacity(0.06), Color.clear],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
-                    }
-            }
+            // The player's surface without its shadow.
+            .noteAudioCardSurface(hasShadow: false)
             .opacity(state.canStartDownload || isDownloading ? 1 : 0.6)
     }
 
@@ -140,12 +114,7 @@ struct NoteRemoteAudioBarView: View {
         Button {
             if isDownloading { onCancel() } else { onDownload() }
         } label: {
-            ZStack {
-                Circle()
-                    .fill(Color.white.opacity(0.10))
-                    .overlay(GlassView(material: .popover).clipShape(Circle()))
-                    .overlay(Circle().strokeBorder(toolbarStrokeColor, lineWidth: 0.7))
-                    .frame(width: 36, height: 36)
+            NoteAudioCircle {
                 if case .downloading(let fraction) = state {
                     Circle()
                         .trim(from: 0, to: max(0.02, min(fraction, 1)))
@@ -154,11 +123,9 @@ struct NoteRemoteAudioBarView: View {
                         .frame(width: 30, height: 30)
                     Image(systemName: "stop.fill")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Color.primary)
                 } else {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.primary)
                 }
             }
         }
