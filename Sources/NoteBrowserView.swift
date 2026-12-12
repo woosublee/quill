@@ -3053,7 +3053,7 @@ private struct NoteDetailView: View {
         #if QUILL_DESIGN_SHOTS
         // Design screenshots only: the summary scene opens on its Summary tab.
         .onAppear {
-            if DesignSceneFixture.active == .summary { switchToSummaryTab() }
+            if DesignSceneFixture.active == .summary, showsSummaryTab { switchToSummaryTab() }
         }
         #endif
         // A note with no event looks again when opened (#832): the event
