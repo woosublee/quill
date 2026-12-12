@@ -127,6 +127,95 @@ public struct NoteListRowHeightTemplate: View {
     }
 }
 
+/// The colors of a row's three lines. The Mac tints them on a selected or
+/// keyboard-focused row; the iPhone row draws no selection.
+public struct NoteListRowColors {
+    public var meta: Color
+    public var title: Color
+    public var preview: Color
+
+    public init(meta: Color, title: Color, preview: Color) {
+        self.meta = meta
+        self.title = title
+        self.preview = preview
+    }
+}
+
+/// A note list row's text, shared by both apps (#736 step 9): the meta
+/// line (the date in capitals, the badges, and the status at the end), the
+/// title on one line, and the preview on two, drawn over the height
+/// template so every row is the same height. An empty preview keeps its
+/// room. Each app draws around it: the Mac its card and checkbox, the
+/// iPhone its full-width row and loading placeholder.
+public struct NoteListRowContent<Badges: View, Status: View>: View {
+    let metadata: String
+    let title: String
+    let preview: String
+    let fonts: NoteListRowFonts
+    let colors: NoteListRowColors
+    let badges: Badges
+    let status: Status
+
+    public init(
+        metadata: String,
+        title: String,
+        preview: String,
+        fonts: NoteListRowFonts,
+        colors: NoteListRowColors,
+        @ViewBuilder badges: () -> Badges,
+        @ViewBuilder status: () -> Status
+    ) {
+        self.metadata = metadata
+        self.title = title
+        self.preview = preview
+        self.fonts = fonts
+        self.colors = colors
+        self.badges = badges()
+        self.status = status()
+    }
+
+    public var body: some View {
+        NoteListRowHeightTemplate(fonts: fonts)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .overlay(alignment: .topLeading) {
+                lines.frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+    }
+
+    private var lines: some View {
+        VStack(alignment: .leading, spacing: NoteListRowLayout.lineSpacing) {
+            // The meta line keeps the strut's height with or without badges
+            // (quill-universal-private#345).
+            ZStack(alignment: .leading) {
+                NoteListRowMetaStrut(fonts: fonts)
+                HStack(spacing: NoteListRowLayout.metaSpacing) {
+                    Text(verbatim: metadata)
+                        .font(fonts.meta)
+                        .kerning(fonts.metaTracking)
+                        .foregroundStyle(colors.meta)
+                        .textCase(.uppercase)
+                        // Never wraps onto a second line on a narrow row.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    badges
+                    Spacer()
+                    status
+                }
+            }
+            Text(verbatim: title)
+                .font(fonts.title)
+                .foregroundStyle(colors.title)
+                .lineLimit(NoteListRowLayout.titleLineLimit)
+            Text(verbatim: preview.isEmpty ? " " : preview)
+                .font(fonts.preview)
+                .foregroundStyle(colors.preview)
+                .lineLimit(NoteListRowLayout.previewLineLimit)
+                .multilineTextAlignment(.leading)
+                .opacity(preview.isEmpty ? 0 : 1)
+        }
+    }
+}
+
 /// A row's transcribing or post-processing indicator (#736 step 9
 /// decision 1): a ring that fills while the progress is known, otherwise
 /// the spinning arc.

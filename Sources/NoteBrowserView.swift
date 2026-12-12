@@ -2193,15 +2193,28 @@ private struct NoteListRow: View {
             if let selectionMark {
                 NoteSelectionCheckbox(mark: selectionMark)
             }
-            // The hidden template sets the height on both apps (#736 step 9
-            // decision 4; 80 pt here, `size-note-row`). The text draws over
-            // it, so a short preview or a long title never changes it.
-            NoteListRowHeightTemplate(fonts: .mac)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .overlay(alignment: .topLeading) {
-                    rowText
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+            // The text is QuillNoteUI's, drawn over the height template
+            // (#736 step 9; 80 pt here, `size-note-row`).
+            NoteListRowContent(
+                metadata: displayData.rowDate,
+                title: displayData.displayTitle,
+                preview: displayData.preview,
+                fonts: .mac,
+                colors: NoteListRowColors(
+                    meta: selectedMetaColor,
+                    title: selectedTitleColor,
+                    preview: selectedPreviewColor
+                )
+            ) {
+                if displayData.rowState.showsAudioOnlyBadge {
+                    NoteRowBadge(localizedCatalogString("Audio only"), foreground: selectedMetaColor)
                 }
+                if displayData.hasMeetingSummary {
+                    NoteRowBadge(localizedCatalogString("Summary"), foreground: selectedMetaColor)
+                }
+            } status: {
+                statusIndicator
+            }
         }
         .padding(.horizontal, NoteListRowLayout.horizontalPadding)
         .padding(.vertical, NoteListRowLayout.verticalPadding)
@@ -2233,41 +2246,6 @@ private struct NoteListRow: View {
             workStageKey: displayData.workStageKey
         )))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private var rowText: some View {
-        VStack(alignment: .leading, spacing: NoteListRowLayout.lineSpacing) {
-            // The meta line keeps the strut's height with or without badges.
-            ZStack(alignment: .leading) {
-                NoteListRowMetaStrut(fonts: .mac)
-                HStack(spacing: NoteListRowLayout.metaSpacing) {
-                    Text(displayData.rowDate)
-                        .quillTextStyle(.metaLabel)
-                        .foregroundStyle(selectedMetaColor)
-                        .textCase(.uppercase)
-                    if displayData.rowState.showsAudioOnlyBadge {
-                        NoteRowBadge(localizedCatalogString("Audio only"), foreground: selectedMetaColor)
-                    }
-                    if displayData.hasMeetingSummary {
-                        NoteRowBadge(localizedCatalogString("Summary"), foreground: selectedMetaColor)
-                    }
-                    Spacer()
-                    statusIndicator
-                }
-            }
-
-            Text(displayData.displayTitle)
-                .quillTextStyle(.rowTitle)
-                .foregroundStyle(selectedTitleColor)
-                .lineLimit(NoteListRowLayout.titleLineLimit)
-
-            Text(displayData.preview.isEmpty ? " " : displayData.preview)
-                .quillTextStyle(.rowPreview)
-                .foregroundStyle(selectedPreviewColor)
-                .lineLimit(NoteListRowLayout.previewLineLimit)
-                .multilineTextAlignment(.leading)
-                .opacity(displayData.preview.isEmpty ? 0 : 1)
-        }
     }
 
     /// Row date and badges; stronger under Increase Contrast.

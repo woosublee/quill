@@ -388,8 +388,8 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         )
         let header = block(
             row,
-            from: "HStack(spacing: NoteListRowLayout.metaSpacing) {",
-            to: "Text(displayData.displayTitle)"
+            from: "NoteListRowContent(",
+            to: "} status: {"
         )
         precondition(header.contains("if displayData.rowState.showsAudioOnlyBadge"))
         precondition(header.contains("localizedCatalogString(\"Audio only\")"))
@@ -484,12 +484,10 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         let rowOnly = block(source, from: "private struct NoteListRow: View {", to: "/// Neutral capsule matching the sidebar")
         for token in [
             "NoteRowBadge(", ".noteListRowCard(", "NoteListRowLayout.horizontalPadding",
-            "NoteListRowLayout.previewLineLimit", "NoteListRowHeightTemplate(fonts: .mac)",
-            "NoteListRowMetaStrut(fonts: .mac)",
+            "NoteListRowContent(", "fonts: .mac,",
             // Caught in review: with the fixed frame gone, a top-aligned row
             // put the selection checkbox at the top instead of the middle.
             "HStack(alignment: .center, spacing: NoteListRowLayout.checkboxSpacing)", "noteWorkBoard.work(for: displayData.id.uuidString).status?.progress?.fraction",
-            ".quillTextStyle(.metaLabel)", ".quillTextStyle(.rowTitle)", ".quillTextStyle(.rowPreview)",
             "showsArrivalTint: isJustArrived && !isSelected && selectionMark == nil",
         ] {
             precondition(rowOnly.contains(token), "NoteListRow should use \(token)")
@@ -498,7 +496,9 @@ struct RecoveredRecordingNoteBrowserSourceTests {
             "QuillColor.fillBadge", "QuillColor.fillHover", "QuillColor.strokeHover",
             "QuillColor.fillSelected", "QuillColor.strokeSelected", "QuillColor.accentHighlight",
             "QuillColor.accentTintArrived", "QuillShadow.rowSelected", "QuillRadius.radius8",
-            ".quillTextStyle(.badgeLabel)",
+            ".quillTextStyle(.badgeLabel)", "NoteListRowHeightTemplate(fonts: fonts)",
+            "NoteListRowMetaStrut(fonts: fonts)", ".textCase(.uppercase)",
+            ".lineLimit(NoteListRowLayout.previewLineLimit)", ".opacity(preview.isEmpty ? 0 : 1)",
             "QuillContrast.fillOpacity(tint.opacity, increased: colorSchemeContrast == .increased)",
         ] {
             precondition(parts.contains(token), "the shared row parts should use \(token)")
