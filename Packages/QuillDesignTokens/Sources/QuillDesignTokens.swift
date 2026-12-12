@@ -136,7 +136,8 @@ public enum QuillColor {
     }
 
     /// `surface-page-iphone`: the iPhone app's page background, every
-    /// screen's (#F5F5F7, #1C1C1E; iOS `backgroundPrimary`).
+    /// screen's but an open note's (#F5F5F7, #1C1C1E; iOS
+    /// `backgroundPrimary`).
     public static let surfacePageIPhone = SchemeRGB(
         light: RGB(red: 245.0 / 255, green: 245.0 / 255, blue: 247.0 / 255),
         dark: RGB(red: 28.0 / 255, green: 28.0 / 255, blue: 30.0 / 255)
@@ -144,7 +145,7 @@ public enum QuillColor {
 
     /// `surface-sidebar-iphone`: the note list's column when it sits beside
     /// the note in a wide iPad window (quill-universal-private#306), like the Mac's sidebar: a step
-    /// apart from the note page (`surface-page-iphone`), darker in light
+    /// apart from the note page (`surface-note`), darker in light
     /// mode (#E9E9EE) and lighter in dark mode (#26262A), as the Mac's
     /// sidebar sits against its note.
     public static let surfaceSidebarIPhone = SchemeRGB(
@@ -152,15 +153,24 @@ public enum QuillColor {
         dark: RGB(red: 38.0 / 255, green: 38.0 / 255, blue: 42.0 / 255)
     )
 
+    /// `surface-note` on iOS: the Mac's note page colors as fixed values
+    /// (#FFFFFF, #1E1E1E), so an open note reads the same on both apps
+    /// (#697, 2026-12-12). The rest of the iPhone app keeps
+    /// `surface-page-iphone`.
+    public static let surfaceNoteIPhone = SchemeRGB(
+        light: RGB(red: 1, green: 1, blue: 1),
+        dark: RGB(red: 30.0 / 255, green: 30.0 / 255, blue: 30.0 / 255)
+    )
+
     /// `surface-note`: the background of a note's page, which the
     /// work-status wash is drawn in. The Mac draws the system text
     /// background (`textBackgroundColor`, `surface-text` in tokens.json);
-    /// the iPhone's note page is its app-wide page, `surface-page-iphone`.
+    /// iOS draws the same colors, `surfaceNoteIPhone`.
     public static func surfaceNote(for colorScheme: ColorScheme) -> Color {
         #if os(macOS)
         Color(nsColor: .textBackgroundColor)
         #else
-        surfacePageIPhone.color(for: colorScheme)
+        surfaceNoteIPhone.color(for: colorScheme)
         #endif
     }
 
