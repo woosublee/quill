@@ -145,7 +145,7 @@ public struct NoteSummaryEditedMarker: View {
                 #if os(macOS)
                 .buttonStyle(.link)
                 #else
-                .tint(.blue)
+                .tint(.accentColor)
                 #endif
                 .disabled(!isEnabled)
         }
