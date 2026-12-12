@@ -38,8 +38,11 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         precondition(appStateSource.contains("selectedSettingsTab = .models"))
         precondition(appStateSource.contains("NotificationCenter.default.post(name: .showSettings, object: nil)"))
         precondition(source.contains("appState.moveHistoryEntryToRecentlyDeleted(id: id)"))
-        precondition(source.contains("Image(systemName: \"arrow.clockwise.circle\")"))
-        precondition(source.contains(".foregroundStyle(QuillColor.statusProcessing.opacity(QuillContrast.opacity(0.7, increased: increasesContrast)))"))
+        // The recovered mark is drawn by the shared meta line at full strength (#736 step 9).
+        let recoveredMetaLine = (try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteDetailMetaLine.swift", encoding: .utf8)) ?? ""
+        precondition(recoveredMetaLine.contains("Image(systemName: \"arrow.clockwise.circle\")"))
+        precondition(recoveredMetaLine.contains(".foregroundStyle(QuillColor.statusProcessing)"))
+        precondition(source.contains("showsRecoveredIndicator: isRecoveredRecording,"))
         precondition(source.contains("if isRecoveredRecording {"))
         precondition(source.contains("} else if isError {"))
         precondition(source.contains("appState.cloudTranscriptionProgressByHistoryID[item.id]"))
