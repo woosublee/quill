@@ -168,9 +168,10 @@ struct QuillDesignTokensTests {
         }
     }
 
-    /// The note page background: the iPhone's opaque page colors match
-    /// `surface-page-iphone`; the Mac's `surface-note` is the system text
-    /// background, which tokens.json writes as `surface-text`'s values.
+    /// The page backgrounds: the iPhone's opaque page colors match
+    /// `surface-page-iphone`; `surface-note` is the Mac's system text
+    /// background, which tokens.json writes as `surface-text`'s values, and
+    /// iOS draws the same values for an open note (#697).
     private static func testNoteSurfaceMatchesTokensFile(_ tokens: [String: Any]) {
         let entries = (tokens["color"] as? [String: Any])?["tokens"] as? [[String: Any]] ?? []
         func themes(_ name: String) -> [String: String] {
@@ -183,6 +184,9 @@ struct QuillDesignTokensTests {
         precondition(iPhone["light"]?.lowercased() == hexString(QuillColor.surfacePageIPhone.light), "surface-page-iphone light")
         precondition(iPhone["dark"]?.lowercased() == hexString(QuillColor.surfacePageIPhone.dark), "surface-page-iphone dark")
         precondition(themes("surface-note") == themes("surface-text"), "surface-note on the Mac is the system text background")
+        let note = themes("surface-note")
+        precondition(note["light"]?.lowercased() == hexString(QuillColor.surfaceNoteIPhone.light), "surface-note light on iOS")
+        precondition(note["dark"]?.lowercased() == hexString(QuillColor.surfaceNoteIPhone.dark), "surface-note dark on iOS")
         let sidebar = themes("surface-sidebar-iphone")
         precondition(sidebar["light"]?.lowercased() == hexString(QuillColor.surfaceSidebarIPhone.light), "surface-sidebar-iphone light")
         precondition(sidebar["dark"]?.lowercased() == hexString(QuillColor.surfaceSidebarIPhone.dark), "surface-sidebar-iphone dark")
@@ -192,8 +196,8 @@ struct QuillDesignTokensTests {
             func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
             return 0.2126 * linear(rgb.red) + 0.7152 * linear(rgb.green) + 0.0722 * linear(rgb.blue)
         }
-        precondition(luminance(QuillColor.surfaceSidebarIPhone.light) < luminance(QuillColor.surfacePageIPhone.light), "the light list column is darker than the page")
-        precondition(luminance(QuillColor.surfaceSidebarIPhone.dark) > luminance(QuillColor.surfacePageIPhone.dark), "the dark list column is lighter than the page")
+        precondition(luminance(QuillColor.surfaceSidebarIPhone.light) < luminance(QuillColor.surfaceNoteIPhone.light), "the light list column is darker than the note")
+        precondition(luminance(QuillColor.surfaceSidebarIPhone.dark) > luminance(QuillColor.surfaceNoteIPhone.dark), "the dark list column is lighter than the note")
     }
 
     /// Each tint's opacity matches the token's alpha in both themes. A white
