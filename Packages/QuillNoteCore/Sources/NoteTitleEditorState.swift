@@ -68,6 +68,10 @@ public struct NoteTitleEditorState<NoteID: Equatable & Sendable>: Equatable, Sen
         } else if normalizedDraft == normalizedTitle {
             persistedTitle = normalizedTitle
             pendingCommit = nil
+        } else {
+            // The draft keeps its edit, but what is saved is now this title:
+            // editing back to the old one still saves it.
+            persistedTitle = normalizedTitle
         }
     }
 

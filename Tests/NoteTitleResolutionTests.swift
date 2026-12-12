@@ -24,6 +24,7 @@ struct NoteTitleResolutionTests {
         testSuggestedCalendarTitleShownWhenItWouldChangeTheTitle()
         testOutsideTitleChangeReplacesTheDraft()
         testOutsideTitleChangeKeepsAnUnsavedEdit()
+        testOutsideTitleChangeReplacesATrailingSpaceDraft()
         testOutsideTitleChangeMatchingTheDraftChangesNothing()
         testTypedTitleIsSavedTrimmedAndNilWhenEmpty()
         testMultilineTitlesReadAndSaveAsOneLine()
@@ -337,6 +338,24 @@ struct NoteTitleResolutionTests {
         editor.synchronize(noteID: 1, title: "Title from another Mac")
         assert(editor.draft == "Typing here")
         assert(editor.commit(tidiesDraft: false)?.title == "Typing here")
+
+        // Editing back to the old title after a rename elsewhere still saves it.
+        var renamed = NoteTitleEditorState(noteID: 1, title: "A")
+        renamed.draft = "AB"
+        renamed.synchronize(noteID: 1, title: "C")
+        assert(renamed.draft == "AB")
+        renamed.draft = "A"
+        assert(renamed.commit(tidiesDraft: false)?.title == "A")
+    }
+
+    // Only a trailing space over the saved title isn't an edit: a rename from
+    // another Mac replaces it instead of being saved over.
+    private static func testOutsideTitleChangeReplacesATrailingSpaceDraft() {
+        var editor = NoteTitleEditorState(noteID: 1, title: "A")
+        editor.draft = "A "
+        editor.synchronize(noteID: 1, title: "C")
+        assert(editor.draft == "C")
+        assert(editor.commit(tidiesDraft: false) == nil)
     }
 
     private static func testOutsideTitleChangeMatchingTheDraftChangesNothing() {
