@@ -4,6 +4,7 @@ import Foundation
 import QuillAITextCore
 import QuillAudioFormatCore
 import QuillNoteSyncCore
+import QuillSummaryFormatCore
 import QuillUserIssueCore
 
 /// Development-only screenshots of the note window (#697). Compiled only
@@ -28,6 +29,9 @@ enum DesignSceneFixture {
         case retranscribeCompare
         case toolbar
         case metaLine
+        /// A note's Summary tab with every section, an edited marker, and a
+        /// done action item (#736 step 9).
+        case summary
         /// A Hebrew title wider than the field, to check it opens at its
         /// first words (#866).
         case rightToLeftTitle
@@ -200,6 +204,9 @@ enum DesignSceneFixture {
                 transcript: weeklyTranscript,
                 minutesAgo: 25
             )
+        case .summary:
+            focused = note(title: "주간 제품 회의", transcript: weeklyTranscript, minutesAgo: 25, hasAudio: true)
+            focused = focused.map(withSummary)
         case .metaLine:
             focused = note(
                 title: "주간 제품 회의",
@@ -225,6 +232,43 @@ enum DesignSceneFixture {
             )
         }
         focusedNoteID = focused?.id
+    }
+
+    /// The weekly meeting's summary, edited once, for the summary scene.
+    private static func withSummary(_ item: PipelineHistoryItem) -> PipelineHistoryItem {
+        let content = MeetingSummaryContent(
+            overview: MeetingSummaryEvidenceText(
+                text: "노트 화면 정리 작업을 이번 주에 마무리하고, 다음 회의 전까지 시안 두 가지를 준비하기로 했어요.",
+                sourceQuotes: ["노트 화면 정리 작업을 마무리하기로 했어요"]
+            ),
+            keyPoints: [
+                MeetingSummaryPoint(id: UUID(), text: "목록 폭은 그대로 두고 위쪽 도구 막대만 줄여요.", sourceQuote: "위쪽 도구 막대만 조금 줄이기로 했습니다"),
+                MeetingSummaryPoint(id: UUID(), text: "색상은 지금 쓰는 토큰을 그대로 써요.", sourceQuote: nil)
+            ],
+            decisions: [
+                MeetingSummaryPoint(id: UUID(), text: "접근성 대비는 따로 한 번 더 확인해요.", sourceQuote: nil)
+            ],
+            actionItems: [
+                MeetingSummaryActionItem(id: UUID(), task: "시안 두 가지 준비", owner: "디자인", dueDate: "다음 회의 전", sourceQuote: "시안을 두 가지 준비해 오기로 했고", isCompleted: false),
+                MeetingSummaryActionItem(id: UUID(), task: "토큰 목록 정리", owner: nil, dueDate: nil, sourceQuote: nil, isCompleted: true)
+            ],
+            openQuestions: [
+                MeetingSummaryPoint(id: UUID(), text: "도구 막대를 얼마나 줄일까요?", sourceQuote: nil)
+            ]
+        )
+        var original = content
+        original.keyPoints.removeLast()
+        return item.withMeetingSummary(MeetingSummaryEnvelope(
+            schemaVersion: MeetingSummaryEnvelope.currentSchemaVersion,
+            promptVersion: 1,
+            generatedAt: item.timestamp,
+            sourceFingerprint: MeetingSummaryWorkflow.availabilitySource(for: item).fingerprint,
+            modelID: "design-scene-model",
+            backendKind: .local,
+            content: content,
+            editedAt: item.timestamp,
+            originalContent: original
+        ))
     }
 
     private static func note(

@@ -279,7 +279,7 @@ struct RecoveredRecordingNoteBrowserSourceTests {
             precondition(player.contains(expected), "Missing audio player accessibility: \(expected)")
         }
 
-        let summary = try String(contentsOfFile: "Sources/MeetingSummaryView.swift", encoding: .utf8)
+        let summary = try String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteSummaryParts.swift", encoding: .utf8)
         precondition(summary.contains(".accessibilityAddTraits(.isHeader)"), "Summary sections are headings")
     }
 

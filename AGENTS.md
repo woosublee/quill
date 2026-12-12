@@ -238,7 +238,11 @@ otherwise.
   (`NoteWorkStatusView`, `NoteWorkStatusOverlay`, `NoteWorkStatusIndicator`);
   the note detail's meta line (`NoteDetailMetaLine`: the date, the
   chips with a dot between them, and the recovered ↻, in the same colors on
-  both apps, #736 step 9); the empty states (`NoteEmptyState`: the symbol in a light disc, a title,
+  both apps, #736 step 9); the Summary tab's shared parts
+  (`NoteSummarySections`, `NoteSummarySection`, `NoteSummaryBullet`,
+  `NoteSummarySourceButton`, `NoteSummaryEditedMarker`, with spacing in
+  `NoteSummaryLayout`; each app keeps its rows and editing, #736 step 9);
+  the empty states (`NoteEmptyState`: the symbol in a light disc, a title,
   and a detail, in a hero, standard, or quiet style, with its copy keys in
   `NoteEmptyStateCopy`, #697);
   the two-line settings row with one button (`QuillTwoLineActionRow`, the

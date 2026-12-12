@@ -3050,6 +3050,12 @@ private struct NoteDetailView: View {
             revealSummaryIfPending()
             applySearchTabPreference(prefersSummaryTab)
         }
+        #if QUILL_DESIGN_SHOTS
+        // Design screenshots only: the summary scene opens on its Summary tab.
+        .onAppear {
+            if DesignSceneFixture.active == .summary { switchToSummaryTab() }
+        }
+        #endif
         // A note with no event looks again when opened (#832): the event
         // may have been added to the calendar after the recording.
         .task(id: item.id) {
