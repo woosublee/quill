@@ -38,8 +38,11 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         precondition(appStateSource.contains("selectedSettingsTab = .models"))
         precondition(appStateSource.contains("NotificationCenter.default.post(name: .showSettings, object: nil)"))
         precondition(source.contains("appState.moveHistoryEntryToRecentlyDeleted(id: id)"))
-        precondition(source.contains("Image(systemName: \"arrow.clockwise.circle\")"))
-        precondition(source.contains(".foregroundStyle(QuillColor.statusProcessing.opacity(QuillContrast.opacity(0.7, increased: increasesContrast)))"))
+        // The recovered mark is drawn by the shared meta line at full strength (#736 step 9).
+        let recoveredMetaLine = (try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteDetailMetaLine.swift", encoding: .utf8)) ?? ""
+        precondition(recoveredMetaLine.contains("Image(systemName: \"arrow.clockwise.circle\")"))
+        precondition(recoveredMetaLine.contains(".foregroundStyle(QuillColor.statusProcessing)"))
+        precondition(source.contains("showsRecoveredIndicator: isRecoveredRecording,"))
         precondition(source.contains("if isRecoveredRecording {"))
         precondition(source.contains("} else if isError {"))
         precondition(source.contains("appState.cloudTranscriptionProgressByHistoryID[item.id]"))
@@ -239,18 +242,19 @@ struct RecoveredRecordingNoteBrowserSourceTests {
     /// Note detail controls are real controls for Tab and VoiceOver, and
     /// informational ones are read in words (#390).
     private static func testNoteDetailAccessibility(_ source: String) throws {
-        let metaTag = block(
-            source,
-            from: "private func metaTag(_ label: String, active: Bool, help tooltip: LocalizedStringKey) -> some View {",
-            to: "// MARK: Content"
-        )
-        precondition(!metaTag.contains("Button("), "Metadata tags are plain text, not no-op buttons")
-        precondition(metaTag.contains(".help(tooltip)"))
+        // The meta line is the shared view (#736 step 9): plain text with
+        // tooltips, read once in words.
+        let metaLineView = (try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteDetailMetaLine.swift", encoding: .utf8)) ?? ""
+        precondition(!metaLineView.contains("Button("), "Metadata tags are plain text, not no-op buttons")
+        precondition(metaLineView.contains("content.help(Text(verbatim: text))"))
+        precondition(metaLineView.contains(".accessibilityElement(children: .ignore)"))
         precondition(!source.contains("Button(action: {})"), "No no-op buttons in the Note Browser")
-        precondition(source.contains(".accessibilityLabel(Text(verbatim: Self.spokenText(tags)))"))
+        precondition(source.contains("NoteDetailMetaLine("))
+        precondition(source.contains("accessibilityLabel: ([detailTimestamp, Self.spokenText(tags)]"))
         // The tags and their spoken words come from the shared NoteMetaTags.
         precondition(source.contains("NoteMetaTags.Spoken.transcriptionLanguageFormatKey"))
-        precondition(source.contains(".accessibilityLabel(Text(\"Recording recovered after an unexpected shutdown\"))"))
+        precondition(source.contains("let recoveredText = localizedCatalogString(\"Recording recovered after an unexpected shutdown\")"))
+        precondition(source.contains("+ (isRecoveredRecording ? [recoveredText] : [])"))
         precondition(source.contains("textView.setAccessibilityLabel(localizedCatalogString(\"Note Title\"))"))
         precondition(source.contains("textView.setAccessibilityPlaceholderValue(placeholder)"))
         // Tab leaves the one-line title instead of typing a tab.
@@ -370,8 +374,8 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         // The meta line's "Audio only" tag and its "Audio-only recording"
         // tooltip come from the shared NoteMetaTags (NoteMetaTagsTests).
         precondition(source.contains("isAudioOnly: isAudioOnly,"))
-        let badges = block(source, from: "private var statusBadges: some View {", to: "private var metaDot: some View {")
-        precondition(badges.contains("help: LocalizedStringKey(tag.helpKey)"), "each tag keeps its tooltip")
+        let badges = block(source, from: "private var metadataLine: some View {", to: "// MARK: Content")
+        precondition(badges.contains("help: localizedCatalogString($0.helpKey)"), "each tag keeps its tooltip")
         precondition(badges.contains("case .key(let key): return localizedCatalogString(key)"), "\"Audio only\" is translated")
         precondition(badges.contains("localizedCatalogFormat(NoteMetaTags.Spoken.transcriptionLanguageFormatKey, code)"))
         precondition(source.contains("Saved without transcription. You can transcribe it later."))
@@ -464,7 +468,7 @@ struct RecoveredRecordingNoteBrowserSourceTests {
 
         // #537: a live recording adds nothing to the detail header, so the
         // metadata line keeps its layout when recording starts and stops.
-        let indicator = block(source, from: "private var noteStateIndicator: some View {", to: "private var statusBadges: some View {")
+        let indicator = block(source, from: "private var metadataLine: some View {", to: "/// The shared tag rules")
         precondition(!indicator.contains("isLiveRecording"))
         // #578: nor does work in progress, which the transcript overlay and
         // the empty body show instead.
@@ -507,9 +511,12 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         precondition(!rowOnly.contains("cornerRadius: 8)"))
         let detail = block(source, from: "private struct NoteDetailView: View {", to: "private struct SummaryIssueViewAction")
         precondition(detail.contains("@Environment(\\.colorSchemeContrast) private var colorSchemeContrast"))
-        precondition(detail.contains("QuillContrast.hierarchicalStyle(.tertiary, increased: increasesContrast)"))
-        precondition(detail.contains("QuillContrast.hierarchicalStyle(.quaternary, increased: increasesContrast)"))
-        precondition(detail.contains("QuillContrast.opacity(active ? 0.7 : 0.5, increased: increasesContrast)"))
+        let metaLineView = (try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteDetailMetaLine.swift", encoding: .utf8)) ?? ""
+        // The meta line's colors are the iPhone's on both apps (#736 step 9,
+        // 2026-12-12): secondary, an inactive chip at 0.5 / 0.7, and both
+        // strengthen under Increase Contrast.
+        precondition(metaLineView.contains("QuillContrast.opacity(0.5, increased: increased) / QuillContrast.opacity(0.7, increased: increased)"))
+        precondition(metaLineView.contains("@Environment(\\.colorSchemeContrast) private var colorSchemeContrast"))
         precondition(!detail.contains(".foregroundStyle(.quaternary)"))
 
         // Differentiate Without Color: failed gets a symbol only when on; the

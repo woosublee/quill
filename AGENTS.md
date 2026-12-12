@@ -236,7 +236,9 @@ otherwise.
   paused state, its copy key, indicator, reason, and progress, and the
   toolbar's work labels, read from the same table) and its views
   (`NoteWorkStatusView`, `NoteWorkStatusOverlay`, `NoteWorkStatusIndicator`);
-  the empty states (`NoteEmptyState`: the symbol in a light disc, a title,
+  the note detail's meta line (`NoteDetailMetaLine`: the date, the
+  chips with a dot between them, and the recovered ↻, in the same colors on
+  both apps, #736 step 9); the empty states (`NoteEmptyState`: the symbol in a light disc, a title,
   and a detail, in a hero, standard, or quiet style, with its copy keys in
   `NoteEmptyStateCopy`, #697);
   the two-line settings row with one button (`QuillTwoLineActionRow`, the

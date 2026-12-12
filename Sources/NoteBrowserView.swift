@@ -3268,55 +3268,38 @@ private struct NoteDetailView: View {
         }
     }
 
+    /// The shared meta line (QuillNoteUI, #736 step 9), in the iPhone's
+    /// colors on both apps (decision 2026-12-12).
+    ///
+    /// A live recording adds nothing here (#537): the menu bar, the
+    /// overlay, the list row and the empty body's "Recording" title show
+    /// it, and a badge with a timer would wrap the metadata line. Work in
+    /// progress adds nothing either (#578): the transcript's progress
+    /// overlay (retranscribing, recovering), the Transcript tab's
+    /// indicator while the Summary tab shows, and the empty body's
+    /// progress (cloud transcription) show it. A failed note shows no
+    /// indicator: its centered empty state already says what happened.
     private var metadataLine: some View {
         let detailTimestamp = NoteTimestampFormatter.detailTimestamp(for: item)
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                detailTimestampLabel(detailTimestamp)
-                statusBadges
-                noteStateIndicator
-                Spacer(minLength: 0)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    detailTimestampLabel(detailTimestamp)
-                    noteStateIndicator
-                    Spacer(minLength: 0)
-                }
-                HStack(spacing: 8) {
-                    statusBadges
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-    }
-
-    private func detailTimestampLabel(_ detailTimestamp: String) -> some View {
-        Text(detailTimestamp)
-            .quillTextStyle(.metaMono)
-            .foregroundStyle(QuillContrast.hierarchicalStyle(.tertiary, increased: increasesContrast))
-            .textCase(.uppercase)
-            .lineLimit(1)
-    }
-
-    @ViewBuilder
-    private var noteStateIndicator: some View {
-        // A live recording adds nothing here (#537): the menu bar, the
-        // overlay, the list row and the empty body's "Recording" title show
-        // it, and a badge with a timer would wrap the metadata line. Work in
-        // progress adds nothing either (#578): the transcript's progress
-        // overlay (retranscribing, recovering), the Transcript tab's
-        // indicator while the Summary tab shows, and the empty body's
-        // progress (cloud transcription) show it.
-        if isRecoveredRecording {
-            Image(systemName: "arrow.clockwise.circle")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(QuillColor.statusProcessing.opacity(QuillContrast.opacity(0.7, increased: increasesContrast)))
-                .help("Recording recovered after an unexpected shutdown")
-                .accessibilityLabel(Text("Recording recovered after an unexpected shutdown"))
-        }
-        // A failed note shows no header indicator: its centered empty
-        // state already says what happened.
+        let tags = metaTags.tags
+        let recoveredText = localizedCatalogString("Recording recovered after an unexpected shutdown")
+        return NoteDetailMetaLine(
+            timestamp: detailTimestamp,
+            tags: tags.map {
+                NoteDetailMetaTag(
+                    label: metaTagText($0.label),
+                    isActive: $0.isActive,
+                    help: localizedCatalogString($0.helpKey)
+                )
+            },
+            showsRecoveredIndicator: isRecoveredRecording,
+            recoveredHelp: recoveredText,
+            // VoiceOver reads the line once, the tags in words, not the
+            // abbreviations.
+            accessibilityLabel: ([detailTimestamp, Self.spokenText(tags)]
+                + (isRecoveredRecording ? [recoveredText] : []))
+                .joined(separator: ", ")
+        )
     }
 
     /// The shared tag rules (QuillNoteCore), the same as the iPhone's.
@@ -3328,27 +3311,6 @@ private struct NoteDetailView: View {
             usedPostProcessing: item.usedPostProcessing,
             languageCode: item.transcriptionLanguageCode
         )
-    }
-
-    @ViewBuilder
-    private var statusBadges: some View {
-        let tags = metaTags.tags
-        HStack(spacing: 5) {
-            ForEach(Array(tags.enumerated()), id: \.element.helpKey) { index, tag in
-                if index > 0 {
-                    metaDot
-                }
-                metaTag(
-                    metaTagText(tag.label),
-                    active: tag.isActive,
-                    help: LocalizedStringKey(tag.helpKey)
-                )
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        // VoiceOver reads the row once, in words, not the abbreviations.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: Self.spokenText(tags)))
     }
 
     private func metaTagText(_ label: NoteMetaTags.Label) -> String {
@@ -3370,28 +3332,6 @@ private struct NoteDetailView: View {
             }
         }
         .joined(separator: ", ")
-    }
-
-    private var metaDot: some View {
-        // The chips' size in the regular weight: the dot stays lighter than
-        // the medium chips beside it.
-        Text("·")
-            .font(.system(size: QuillTypeStyle.metaChipMono.size, design: .monospaced))
-            .foregroundStyle(QuillContrast.hierarchicalStyle(.quaternary, increased: increasesContrast))
-    }
-
-    /// A label with a tooltip. It is plain text, not a button, so Tab and
-    /// VoiceOver don't stop on it; the row above reads it in words.
-    private func metaTag(_ label: String, active: Bool, help tooltip: LocalizedStringKey) -> some View {
-        Text(label)
-            .quillTextStyle(.metaChipMono)
-            .foregroundStyle(Color.secondary.opacity(
-                QuillContrast.opacity(active ? 0.7 : 0.5, increased: increasesContrast)
-            ))
-            .padding(.vertical, 3)
-            .padding(.horizontal, 2)
-            .contentShape(Rectangle())
-            .help(tooltip)
     }
 
     // MARK: Content
