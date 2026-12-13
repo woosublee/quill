@@ -684,7 +684,7 @@ struct BuildMetadataTests {
         assertContains(notarizeScript, #"[ "$status" != "Accepted" ]"#)
 
         assertContains(makefile, "CODESIGN_TIMESTAMP ?=\n")
-        assertContains(makefile, #""$(CODESIGN_IDENTITY)" "$(CODESIGN_TIMESTAMP)" "$(PROVISIONING_PROFILE)""#)
+        assertContains(makefile, #""$(CODESIGN_IDENTITY)" "$(CODESIGN_TIMESTAMP)" "$(SPEAKER_LABELS)" "$(PROVISIONING_PROFILE)""#)
         let codesignLines = makefile.split(separator: "\n").filter { $0.contains("codesign --force") }
         precondition(!codesignLines.isEmpty, "Expected codesign calls in Makefile")
         for line in codesignLines {

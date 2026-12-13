@@ -10,6 +10,8 @@ struct NoteAudioBar: View {
     @ObservedObject var downloader: NoteAudioDownloader
     /// Shows a toast, as other note actions do.
     let onMessage: (String) -> Void
+    /// Lets the labelled transcript follow and start playback (#190).
+    var position: NotePlaybackPosition?
 
     @EnvironmentObject private var appState: AppState
 
@@ -19,7 +21,7 @@ struct NoteAudioBar: View {
             EmptyView()
         case .local:
             if let url = appState.noteBrowserStoredAudioURL(for: item) {
-                NoteAudioPlayerView(audioURL: url, onPlay: { appState.markNoteAudioUsed(item.id) })
+                NoteAudioPlayerView(audioURL: url, onPlay: { appState.markNoteAudioUsed(item.id) }, position: position)
                     // Optimize Storage leaves a recording on screen alone.
                     .onAppear { appState.noteAudioPlayerAppeared(item.id) }
                     .onDisappear { appState.noteAudioPlayerDisappeared(item.id) }

@@ -1,0 +1,259 @@
+import Foundation
+import QuillNoteCore
+
+/// Speaker labels on a note's transcript (#190): how the model's speakers and
+/// timed words land on the text, how corrections change them, and how they
+/// follow a changed transcript. Synthetic text only.
+@main
+struct NoteSpeakerLabelsTests {
+    static func main() {
+        testLabelsLandOnAnotherTranscript()
+        testTurnsCoverTheWholeTranscript()
+        testTextWithoutSpaces()
+        testWordJustAfterALongTurn()
+        testBriefVoiceIsUnknown()
+        testOneVoiceGetsNoLabels()
+        testOverlapIsMarked()
+        testEditing()
+        testSplitting()
+        testFittingAnEdit()
+        testFittingANewTranscription()
+        testTypingInATurn()
+        testNamedText()
+        testStoredForm()
+        testLongTranscripts()
+        print("NoteSpeakerLabelsTests passed")
+    }
+
+    /// One second per word, one segment per run of words.
+    static func timeline(_ runs: [(Int, String)], gap: Double = 0) -> SpeakerTimeline {
+        var segments: [SpeakerTimeline.Segment] = []
+        var words: [SpeakerTimeline.Word] = []
+        var time = 0.0
+        for (speaker, text) in runs {
+            let start = time
+            for word in text.split(separator: " ") {
+                words.append(.init(text: String(word), start: time, end: time + 0.9))
+                time += 1
+            }
+            segments.append(.init(start: start, end: time - 0.1, speaker: speaker))
+            time += gap
+        }
+        return SpeakerTimeline(duration: time, segments: segments, words: words)
+    }
+
+    static func labels(_ transcript: String, _ timeline: SpeakerTimeline) -> NoteSpeakerLabels {
+        guard case .labels(let labels) = NoteSpeakerLabels.make(transcript: transcript, timeline: timeline) else {
+            preconditionFailure("expected labels")
+        }
+        precondition(labels.isValid, "labels must cover their transcript")
+        return labels
+    }
+
+    static func summary(_ labels: NoteSpeakerLabels) -> [String] {
+        labels.turnTexts.map { "\($0.turn.speaker.map(String.init) ?? "?"): \($0.text)" }
+    }
+
+    static let meeting: [(Int, String)] = [
+        (5, "그럼 회의를 시작할게요 오늘은 일정부터 볼게요"),
+        (2, "네 저는 금요일까지 끝낼 수 있어요"),
+        (5, "좋아요 다음 안건으로 넘어갈게요"),
+    ]
+
+    static func testLabelsLandOnAnotherTranscript() {
+        // Other spacing, punctuation, and one misheard word.
+        let transcript = "그럼 회의를 시작할게요. 오늘은 일정부터 볼게요. 네, 저는 금요일까지 끝낼수 있어요. 좋아요, 다음 안전으로 넘어갈게요."
+        let labels = labels(transcript, timeline(meeting))
+        precondition(summary(labels) == [
+            "1: 그럼 회의를 시작할게요. 오늘은 일정부터 볼게요.",
+            "2: 네, 저는 금요일까지 끝낼수 있어요.",
+            "1: 좋아요, 다음 안전으로 넘어갈게요.",
+        ], "numbers follow the order people first speak: \(summary(labels))")
+        precondition(labels.transcript == transcript, "the transcript isn't changed")
+        precondition(abs(labels.turns[1].start - 6) < 1.01, "a turn starts when its first word does")
+        precondition(labels.talkTime(of: 1) > labels.talkTime(of: 2))
+    }
+
+    static func testTurnsCoverTheWholeTranscript() {
+        let transcript = "\n\n— 그럼 회의를 시작할게요. 오늘은 일정부터 볼게요 …\n\n  네 저는 금요일까지 끝낼 수 있어요 👍🏽\n좋아요 다음 안건으로 넘어갈게요\n"
+        let labels = labels(transcript, timeline(meeting))
+        precondition(labels.turns.reduce(0) { $0 + $1.length } == transcript.utf16.count)
+        precondition(labels.turnTexts[0].text.hasPrefix("— 그럼"))
+        precondition(labels.turnTexts[1].text.hasSuffix("👍🏽"), "a lone symbol stays with the words before it")
+    }
+
+    /// Japanese has no spaces: two people in one line are still told apart.
+    static func testTextWithoutSpaces() {
+        let timeline = timeline([
+            (0, "では 会議 を 始めます"), (1, "はい お願い します"), (0, "次 の 議題 です"),
+        ])
+        let transcript = "では会議を始めます。はい、お願いします。次の議題です。"
+        let labels = labels(transcript, timeline)
+        precondition(summary(labels) == ["1: では会議を始めます。", "2: はい、お願いします。", "1: 次の議題です。"], "\(summary(labels))")
+    }
+
+    /// Someone says "yes" inside a long turn, whose last word is timed just
+    /// past its end: the word is still the long turn's.
+    static func testWordJustAfterALongTurn() {
+        let timeline = SpeakerTimeline(
+            duration: 30,
+            segments: [.init(start: 0, end: 10, speaker: 0), .init(start: 3, end: 5, speaker: 1),
+                       .init(start: 15, end: 25, speaker: 1)],
+            words: [.init(text: "길게", start: 1, end: 2), .init(text: "말하고", start: 7, end: 9),
+                    .init(text: "있어요", start: 10.1, end: 10.3), .init(text: "그렇군요", start: 16, end: 18)])
+        let labels = labels("길게 말하고 있어요 그렇군요", timeline)
+        precondition(summary(labels) == ["1: 길게 말하고 있어요", "2: 그렇군요"], "\(summary(labels))")
+    }
+
+    static func testBriefVoiceIsUnknown() {
+        let long = Array(repeating: "하나 둘 셋 넷 다섯", count: 30).joined(separator: " ")
+        let other = Array(repeating: "가 나 다 라 마", count: 30).joined(separator: " ")
+        let labels = labels("\(long) 글쎄요 \(other)", timeline([(0, long), (3, "글쎄요"), (1, other)]))
+        precondition(labels.speakers.map(\.id) == [1, 2], "a second of one voice isn't another person")
+        precondition(labels.turns.contains { $0.speaker == nil }, "its words are unknown, not someone else's")
+    }
+
+    static func testOneVoiceGetsNoLabels() {
+        precondition(NoteSpeakerLabels.make(transcript: "혼자 말해요", timeline: timeline([(0, "혼자 말해요")])) == .singleSpeaker)
+        precondition(NoteSpeakerLabels.make(transcript: "", timeline: timeline(meeting)) == .singleSpeaker)
+        precondition(NoteSpeakerLabels.make(transcript: "글", timeline: .init(duration: 0, segments: [], words: [])) == .singleSpeaker)
+    }
+
+    static func testOverlapIsMarked() {
+        var timeline = timeline(meeting)
+        let second = timeline.segments[1]
+        timeline.segments.append(.init(start: second.start, end: second.end - 0.05, speaker: 5))
+        let labels = labels(meeting.map(\.1).joined(separator: " "), timeline)
+        precondition(labels.turns.contains(where: \.overlaps), "talking over each other is marked")
+    }
+
+    static func testEditing() {
+        var labels = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        labels.rename(1, to: "  민지\n팀장 ")
+        precondition(labels.speaker(1)?.name == "민지 팀장", "a name is one line")
+        labels.rename(1, to: "  ")
+        precondition(labels.speaker(1)?.name == nil, "an empty name goes back to the number")
+
+        let before = labels
+        let last = labels.turns[2].id
+        precondition(labels.move([last], to: .newSpeaker) == 3)
+        precondition(labels.speakers.map(\.id) == [1, 2, 3] && labels.isValid)
+        precondition(labels.move([UUID()], to: .newSpeaker) == nil && labels.speakers.count == 3,
+                     "moving nothing adds nobody")
+        precondition(labels.move([last], to: .speaker(9)) == nil, "an unknown speaker takes no turns")
+
+        labels.merge(3, into: 2)
+        precondition(labels.speakers.map(\.id) == [1, 2], "a merged speaker is gone")
+        precondition(labels.turns.count == 2 && labels.isValid, "neighbouring turns of one speaker join")
+        labels.merge(2, into: 2)
+        precondition(labels.turns.count == 2, "merging with oneself changes nothing")
+        precondition(before.turns.count == 3, "an earlier copy can be put back")
+    }
+
+    static func testSplitting() {
+        var labels = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        let first = labels.turns[0]
+        let offset = ("그럼 회의를 시작할게요 " as NSString).length
+        precondition(labels.split(first.id, at: offset, to: .speaker(2)))
+        precondition(Array(summary(labels).prefix(2)) == ["1: 그럼 회의를 시작할게요", "2: 오늘은 일정부터 볼게요 네 저는 금요일까지 끝낼 수 있어요"],
+                     "the rest joins the next turn of the same speaker: \(summary(labels))")
+        precondition(labels.isValid && labels.turns[0].end > first.start && labels.turns[0].end < first.end)
+        let unchanged = labels
+        precondition(!labels.split(labels.turns[0].id, at: 0, to: .newSpeaker))
+        precondition(!labels.split(labels.turns[0].id, at: labels.turns[0].length, to: .newSpeaker))
+        precondition(!labels.split(UUID(), at: 2, to: .newSpeaker))
+        precondition(labels == unchanged, "a split that can't happen changes nothing")
+    }
+
+    static func testFittingAnEdit() {
+        var original = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        original.rename(2, to: "준호")
+        precondition(original.fitted(to: original.transcript) == original)
+        let edited = original.transcript.replacingOccurrences(of: "금요일까지", with: "다음 주 월요일까지")
+        guard let fitted = original.fitted(to: edited) else { preconditionFailure("an edit keeps the labels") }
+        precondition(fitted.isValid && summary(fitted)[1] == "2: 네 저는 다음 주 월요일까지 끝낼 수 있어요", "\(summary(fitted))")
+        precondition(fitted.speaker(2)?.name == "준호")
+        precondition(fitted.turns.map(\.id) == original.turns.map(\.id), "an edit keeps the turns")
+
+        let removed = original.transcript.replacingOccurrences(of: "네 저는 금요일까지 끝낼 수 있어요 ", with: "")
+        precondition(original.fitted(to: removed)?.speakers.map(\.id) == [1], "a speaker with no words left is gone")
+        precondition(original.fitted(to: " \n") == nil)
+    }
+
+    static func testFittingANewTranscription() {
+        var original = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        original.rename(1, to: "민지")
+        original.isHidden = true
+        let again = "그럼 회의 시작할게요. 오늘 일정부터 볼께요.\n\n네, 전 금요일까지 끝낼 수 있습니다.\n\n좋아요. 다음 안건으로 넘어갈게요."
+        guard let fitted = original.fitted(to: again) else { preconditionFailure("labels follow the new text") }
+        precondition(fitted.isValid && fitted.isHidden && fitted.speaker(1)?.name == "민지")
+        precondition(fitted.turns.map(\.speaker) == [1, 2, 1], "\(summary(fitted))")
+        precondition(summary(fitted)[1].contains("금요일까지"))
+    }
+
+    static func testTypingInATurn() {
+        var labels = labels("그럼 회의를 시작할게요 오늘은 일정부터 볼게요\n\n네 저는 금요일까지 끝낼 수 있어요\n\n좋아요 다음 안건으로 넘어갈게요", timeline(meeting))
+        let ids = labels.turns.map(\.id)
+        labels.replaceText(of: ids[1], with: " 네, 저는 목요일까지 할게요 👍🏽 \n")
+        precondition(labels.isValid && labels.turns.map(\.id) == ids)
+        precondition(labels.transcript == "그럼 회의를 시작할게요 오늘은 일정부터 볼게요\n\n네, 저는 목요일까지 할게요 👍🏽\n\n좋아요 다음 안건으로 넘어갈게요",
+                     "the spaces between turns stay: \(labels.transcript.debugDescription)")
+        let before = labels
+        labels.replaceText(of: ids[1], with: "네, 저는 목요일까지 할게요 👍🏽")
+        precondition(labels == before, "the same text changes nothing")
+        labels.replaceText(of: ids[1], with: "  ")
+        precondition(labels.isValid && labels.speakers.map(\.id) == [1] && labels.turns.count == 1,
+                     "an emptied turn goes, and its neighbours join")
+    }
+
+    static func testNamedText() {
+        var labels = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        labels.rename(1, to: "민지")
+        let name: (NoteSpeakerLabels.Speaker?) -> String = { $0.map { $0.name ?? "화자 \($0.id)" } ?? "화자 모름" }
+        let text = labels.namedText(name: name) { "\(Int($0))초" }
+        precondition(text.hasPrefix("민지 (0초)\n그럼 회의를 시작할게요 오늘은 일정부터 볼게요\n\n화자 2 ("), text)
+        let summary = labels.summaryText(name: name)
+        precondition(summary.split(separator: "\n").count == 3 && summary.hasPrefix("민지: 그럼"))
+        precondition(labels.transcriptQuote("화자 2: 네 저는  금요일까지", name: name) == "네 저는 금요일까지")
+        precondition(labels.transcriptQuote("다음: 안건", name: name) == "다음: 안건", "only speakers' names are taken off")
+        let lines = labels.transcript.replacingOccurrences(of: "있어요 좋아요", with: "있어요\n\n좋아요")
+        precondition(labels.fitted(to: lines)?.transcriptQuote("화자 2: 끝낼 수 있어요\n민지: 좋아요 다음", name: name)
+            == "끝낼 수 있어요\n\n좋아요 다음", "a quote over two turns keeps the transcript's line breaks")
+        precondition(labels.turn(atUTF16Offset: 0)?.speaker == 1)
+        precondition(labels.turn(atUTF16Offset: labels.turns[0].length)?.speaker == 2)
+        precondition(labels.turn(atUTF16Offset: labels.transcript.utf16.count) == nil)
+    }
+
+    static func testStoredForm() {
+        let original = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        let data = try! JSONEncoder().encode(original)
+        precondition(try! JSONDecoder().decode(NoteSpeakerLabels.self, from: data) == original)
+        var object = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+        object["transcript"] = "다른 글"
+        let broken = try! JSONDecoder().decode(
+            NoteSpeakerLabels.self, from: JSONSerialization.data(withJSONObject: object))
+        precondition(!broken.isValid, "labels that don't fit their text are refused")
+    }
+
+    /// An hour of talk with many differences stays correct and quick.
+    static func testLongTranscripts() {
+        var generator = SystemRandomNumberGenerator()
+        let syllables = Array("가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허고노도로모보소오조초코토포호")
+        func word() -> String { String((0..<Int.random(in: 2...5, using: &generator)).map { _ in syllables.randomElement(using: &generator)! }) }
+        var runs: [(Int, String)] = []
+        for index in 0..<400 { runs.append((index % 4, (0..<20).map { _ in word() }.joined(separator: " "))) }
+        // One word in ten is heard differently.
+        let transcript = runs.map { run in
+            run.1.split(separator: " ").map { Int.random(in: 0..<10, using: &generator) == 0 ? word() : String($0) }.joined(separator: " ")
+        }.joined(separator: " ")
+        let start = Date()
+        let labels = labels(transcript, timeline(runs))
+        let expected = runs.flatMap { run in run.1.split(separator: " ").map { _ in run.0 + 1 } }
+        var found: [Int] = []
+        for (turn, text) in labels.turnTexts { found += text.split(separator: " ").map { _ in turn.speaker ?? 0 } }
+        precondition(found.count == expected.count)
+        let right = zip(found, expected).filter { $0 == $1 }.count
+        precondition(Double(right) / Double(expected.count) > 0.97, "\(right) of \(expected.count)")
+        precondition(Date().timeIntervalSince(start) < 20, "took \(Date().timeIntervalSince(start)) s")
+    }
+}

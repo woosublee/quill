@@ -21,6 +21,7 @@ struct NoteToolbarStateTests {
         testAudioOnlyNoteWaitingForAudioDimsCreateSummary()
         testDisabledFirstActionSaysWhy()
         testCreateSummaryWaitsForAllWork()
+        testSpeakerButton()
         testSummaryActionBlockedWhileComparingOrEditing()
         testHiddenOnlyForRecordingComparingAndKeyboard()
         testSoftwareKeyboardIsTheTallFrameOnScreen()
@@ -353,6 +354,48 @@ struct NoteToolbarStateTests {
         precondition(State.make(noTranscript).createSummary == .button(isEnabled: false))
         let notOffered = NoteToolbarInput(tab: .transcript, canCreateSummary: nil, hasTranscriptToCopy: true)
         precondition(State.make(notOffered).createSummary == .none)
+    }
+
+    /// The speaker button (#190): on the transcript tab only, dimmed while
+    /// anything runs, and absent where the app offers none.
+    private static func testSpeakerButton() {
+        var input = done(.transcript)
+        precondition(State.make(input).speakerLabels == .none, "an app without speaker labels has no button")
+        input.canLabelSpeakers = true
+        precondition(State.make(input).speakerLabels == .button(isEnabled: true))
+        input.canLabelSpeakers = false
+        precondition(State.make(input).speakerLabels == .button(isEnabled: false))
+
+        input.canLabelSpeakers = true
+        for work in NoteToolbarWork.allCases where work != .none {
+            input.work = work
+            precondition(State.make(input).speakerLabels == .button(isEnabled: false), "\(work)")
+        }
+        input.work = .none
+        input.isMakingSummary = true
+        precondition(State.make(input).speakerLabels == .button(isEnabled: false))
+        input.isMakingSummary = false
+        input.hasTranscriptToCopy = false
+        precondition(State.make(input).speakerLabels == .button(isEnabled: false), "no transcript to label")
+        input.hasTranscriptToCopy = true
+
+        // While the speakers are found: ✕ first, nothing that changes the
+        // note, and the transcript can still be copied.
+        input.isLabellingSpeakers = true
+        input.hasSummaryTab = false
+        input.canCreateSummary = true
+        let labelling = State.make(input)
+        precondition(labelling.firstSlot == .button(.cancelSpeakerLabels, isEnabled: true))
+        precondition(labelling.speakerLabels == .button(isEnabled: false))
+        precondition(labelling.createSummary == .button(isEnabled: false))
+        precondition(labelling.isCopyEnabled && !labelling.isSaveEnabled && !labelling.isDeleteEnabled)
+        precondition(NoteToolbarFirstAction.cancelSpeakerLabels.isCancel)
+
+        var summary = done(.summary)
+        summary.canLabelSpeakers = true
+        precondition(State.make(summary).speakerLabels == .none)
+        summary.isLabellingSpeakers = true
+        precondition(State.make(summary).firstSlot == .button(.runSummary, isEnabled: false))
     }
 
     private static func testSummaryActionBlockedWhileComparingOrEditing() {

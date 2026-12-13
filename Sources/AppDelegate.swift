@@ -159,6 +159,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Pieces of a deleted unrecovered recording are removed in the
         // background; let that finish so the note does not come back.
         appState.waitForPendingRecordingPieceRemovals(timeout: 2)
+        appState.speakerLabels.stopAll()
         #if QUILL_DESIGN_SHOTS
         // Last, after the work above that still writes to the scene's store.
         DesignSceneFixture.removeTemporaryFiles()

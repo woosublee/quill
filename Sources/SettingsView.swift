@@ -1849,6 +1849,9 @@ struct ModelsSettingsView: View {
                 SettingsCard("Meeting Summary", icon: "text.document") {
                     meetingSummaryFeatureSection
                 }
+                SettingsCard("Speakers", icon: "person.2") {
+                    SpeakerLabelSettingsSection(speakers: appState.speakerLabels)
+                }
                 if !cleanupOnlyLocalAIModels.isEmpty {
                     SettingsCard("On-device model storage", icon: "internaldrive") {
                         localAIArtifactCleanupSection

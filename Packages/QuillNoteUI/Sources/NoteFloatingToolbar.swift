@@ -14,6 +14,9 @@ public struct NoteToolbarLabels {
     public var copyUnavailable: String
     public var save: String
     public var createSummary: String
+    /// The speaker button's label, and why it's off when it is.
+    public var labelSpeakers = ""
+    public var labelSpeakersUnavailable: String?
     public var delete: String
     /// Optional accessibility hints, for VoiceOver.
     public var firstActionHint: (NoteToolbarFirstAction) -> String?
@@ -90,6 +93,7 @@ public struct NoteToolbarActions {
     public var copy: () -> Void
     public var save: () -> Void
     public var createSummary: () -> Void
+    public var labelSpeakers: () -> Void
     public var delete: () -> Void
 
     public init(
@@ -97,12 +101,14 @@ public struct NoteToolbarActions {
         copy: @escaping () -> Void,
         save: @escaping () -> Void,
         createSummary: @escaping () -> Void,
+        labelSpeakers: @escaping () -> Void = {},
         delete: @escaping () -> Void
     ) {
         self.firstAction = firstAction
         self.copy = copy
         self.save = save
         self.createSummary = createSummary
+        self.labelSpeakers = labelSpeakers
         self.delete = delete
     }
 }
@@ -199,6 +205,18 @@ public struct NoteFloatingToolbar: View {
                     hint: labels.createSummaryHint
                 ) {
                     icon("sparkles", color: isEnabled ? .primary : .secondary)
+                }
+            }
+
+            if case .button(let isEnabled) = state.speakerLabels {
+                NoteToolbarIconButton(
+                    action: actions.labelSpeakers,
+                    isEnabled: isEnabled,
+                    label: labels.labelSpeakers,
+                    hint: isEnabled ? nil : labels.labelSpeakersUnavailable,
+                    help: isEnabled ? nil : labels.labelSpeakersUnavailable
+                ) {
+                    icon("person.2", color: isEnabled ? .primary : .secondary)
                 }
             }
 

@@ -1,0 +1,445 @@
+import Foundation
+import QuillNoteCore
+
+/// Speaker labels for the Note Browser (#190): runs the helper, keeps each
+/// note's labels and corrections, and downloads the models. Everything here
+/// is separate from the note store; a note's transcript is never changed by
+/// labelling it.
+@MainActor
+final class SpeakerLabelController: ObservableObject {
+    enum Notice: Equatable {
+        case failed
+        case singleSpeaker
+        case modelDownloadFailed(SpeakerLabelModelInstallError)
+    }
+
+    enum Model: Equatable {
+        case notInstalled
+        case downloading(bytes: Int64)
+        case installed
+    }
+
+    struct Work: Equatable {
+        /// Nil while it waits for the model or another note.
+        var progress: Double?
+    }
+
+    /// What the controller needs from the app.
+    struct Host {
+        /// The note's transcript as shown now, or nil when the note is gone.
+        var transcript: @MainActor (UUID) -> String?
+        /// The recording on this Mac, downloading it first if it's in iCloud.
+        var audio: @MainActor (UUID) async -> URL?
+        /// The recording is being downloaded, whoever asked for it.
+        var isDownloadingAudio: @MainActor (UUID) -> Bool
+        var cancelAudioDownload: @MainActor (UUID) -> Void
+        var languageCode: @MainActor (UUID) -> String?
+        /// Keeps the recording from being removed while it's read.
+        var holdAudio: @MainActor (UUID, Bool) -> Void
+    }
+
+    /// What undoing a correction puts back, for the labels of one run only:
+    /// finding the speakers again ends earlier undo steps.
+    struct Undo {
+        fileprivate let labels: NoteSpeakerLabels
+        fileprivate let run: Int
+    }
+
+    typealias Analyze = @Sendable (URL, String?, @escaping @Sendable (Double) -> Void) async throws -> SpeakerTimeline
+
+    @Published private(set) var work: [UUID: Work] = [:]
+    @Published private(set) var notices: [UUID: Notice] = [:]
+    @Published private(set) var model: Model
+    /// A failed download, shown in Settings until the next try.
+    @Published private(set) var modelError: SpeakerLabelModelInstallError?
+    /// A failed download left files that the next try continues from.
+    @Published private(set) var hasPartialModel: Bool
+    /// Each note's labels as last corrected, and as fitted to its transcript.
+    @Published private var stored: [UUID: StoredSpeakerLabels] = [:]
+    @Published private var fitted: [UUID: NoteSpeakerLabels] = [:]
+
+    nonisolated static let notesFolderName = "Notes"
+
+    /// False on macOS 13, Intel Macs, and builds without the helper.
+    let isSupported: Bool
+    private let store: SpeakerLabelStore
+    private let modelStore: SpeakerLabelModelStore
+    private let installer: SpeakerLabelModelInstaller
+    private let analyze: Analyze
+    var host: Host?
+
+    private var loaded = Set<UUID>()
+    /// How many times each note's speakers were found since launch.
+    @Published private(set) var runs: [UUID: Int] = [:]
+    /// Notes whose recording is being downloaded for this only.
+    private var downloadingAudio = Set<UUID>()
+    private var tasks: [UUID: Task<Void, Never>] = [:]
+    /// The last run in line, so only one note uses the models at a time.
+    private var lastRun: Task<Void, Never>?
+    private var installTask: Task<Void, Never>?
+    private var isStopping = false
+    private var waitingForModel = Set<UUID>()
+    private var fitting: [UUID: String] = [:]
+
+    init(
+        rootDirectory: URL,
+        isSupported: Bool,
+        files: [SpeakerLabelModelFile] = SpeakerLabelModel.files,
+        download: @escaping SpeakerLabelModelInstaller.Download = SpeakerLabelModelInstaller.urlSessionDownload,
+        analyze: Analyze? = nil
+    ) {
+        store = SpeakerLabelStore(directory: rootDirectory.appendingPathComponent(
+            Self.notesFolderName, isDirectory: true))
+        let modelStore = SpeakerLabelModelStore(
+            rootDirectory: rootDirectory.appendingPathComponent("Models", isDirectory: true), files: files)
+        self.modelStore = modelStore
+        installer = SpeakerLabelModelInstaller(store: modelStore, download: download)
+        self.isSupported = isSupported
+        self.analyze = analyze ?? { audio, language, progress in
+            guard let runtime = SpeakerLabelRuntime.bundled() else { throw SpeakerLabelRuntimeError.unavailable }
+            return try await runtime.timeline(
+                audioURL: audio, models: modelStore, languageCode: language, progress: progress)
+        }
+        model = isSupported && modelStore.isInstalled ? .installed : .notInstalled
+        hasPartialModel = modelStore.hasPartial
+    }
+
+    // MARK: Reading
+
+    /// The labels that fit `transcript`. Nil while there are none, or while
+    /// they are being fitted to a transcript that just changed.
+    func labels(for noteID: UUID, transcript: String) -> NoteSpeakerLabels? {
+        fitted[noteID].flatMap { $0.transcript == transcript ? $0 : nil }
+    }
+
+    func hasLabels(_ noteID: UUID) -> Bool { stored[noteID] != nil }
+
+    /// The labels for a transcript that may have just changed, once they fit.
+    func fittedLabels(for noteID: UUID, transcript: String) async -> NoteSpeakerLabels? {
+        load(noteID)
+        if let labels = labels(for: noteID, transcript: transcript) { return labels }
+        guard let base = stored[noteID]?.labels else { return nil }
+        return await Task.detached(priority: .userInitiated) { base.fitted(to: transcript) }.value
+    }
+
+    /// Reads a note's saved labels once, so `hasLabels` is right from the
+    /// first time the note shows.
+    func load(_ noteID: UUID) {
+        guard loaded.insert(noteID).inserted, let saved = store.load(noteID) else { return }
+        stored[noteID] = saved
+    }
+
+    /// Loads a note's labels, or fits them to a changed transcript.
+    func update(_ noteID: UUID, transcript: String) {
+        load(noteID)
+        guard let base = stored[noteID]?.labels, fitted[noteID]?.transcript != transcript else { return }
+        if base.transcript == transcript {
+            fitted[noteID] = base
+            fitting[noteID] = nil
+            return
+        }
+        guard fitting[noteID] != transcript else { return }
+        fitting[noteID] = transcript
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { base.fitted(to: transcript) }.value
+            // Only the newest transcript's answer, for labels that are still
+            // the ones it started from.
+            guard fitting[noteID] == transcript else { return }
+            fitting[noteID] = nil
+            guard stored[noteID]?.labels == base else { return update(noteID, transcript: transcript) }
+            if let result { fitted[noteID] = result }
+        }
+    }
+
+    func name(of speaker: NoteSpeakerLabels.Speaker?) -> String { Self.name(of: speaker) }
+
+    nonisolated static func name(of speaker: NoteSpeakerLabels.Speaker?) -> String {
+        guard let speaker else { return localizedCatalogString("Unknown speaker") }
+        return speaker.name ?? localizedCatalogFormat("Speaker %lld", Int64(speaker.id))
+    }
+
+    /// Reads other notes' label files, so not on the main thread.
+    func recentNames(excluding noteID: UUID) async -> [(name: String, noteID: UUID)] {
+        let store = store
+        return await Task.detached(priority: .userInitiated) {
+            store.recentNames(excluding: noteID, limit: 5)
+        }.value
+    }
+
+    // MARK: Correcting
+
+    /// Applies a correction to the labels on screen and saves it. Returns
+    /// the labels to put back to undo it, or nil when nothing changed or the
+    /// labels don't fit `transcript`.
+    @discardableResult
+    func edit(_ noteID: UUID, transcript: String, _ change: (inout NoteSpeakerLabels) -> Void) -> Undo? {
+        guard var current = stored[noteID], var labels = labels(for: noteID, transcript: transcript) else { return nil }
+        let before = Undo(labels: current.labels, run: runs[noteID, default: 0])
+        change(&labels)
+        guard labels != fitted[noteID] else { return nil }
+        current.labels = labels
+        set(current, for: noteID)
+        return before
+    }
+
+    /// Saves what was typed in a turn. Returns the note's new transcript, or
+    /// nil when there is none to save: nothing changed, or the transcript was
+    /// replaced meanwhile and what was typed belongs to the old one.
+    func type(_ text: String, in turn: UUID, of noteID: UUID, transcript: String) -> String? {
+        guard var labels = labels(for: noteID, transcript: transcript) else { return nil }
+        labels.replaceText(of: turn, with: text)
+        guard labels.transcript != transcript else { return nil }
+        if labels.turns.isEmpty {
+            // Every word is gone, and the labels with them: the note is an
+            // empty one to type in or to transcribe again.
+            removeLabels(noteID)
+        } else {
+            edit(noteID, transcript: transcript) { $0 = labels }
+        }
+        return labels.transcript
+    }
+
+    /// Puts labels back, fitted to the transcript as it is now. The ones on
+    /// screen stay until then, and what the summary used stays recorded.
+    func restore(_ undo: Undo, for noteID: UUID, transcript: String) {
+        guard let current = stored[noteID], undo.run == runs[noteID, default: 0] else { return }
+        let previous = undo.labels
+        if previous.transcript == transcript {
+            return set(StoredSpeakerLabels(labels: previous, summaryNames: current.summaryNames), for: noteID)
+        }
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { previous.fitted(to: transcript) }.value
+            // Another correction since wins.
+            guard let result, let now = stored[noteID], now.labels == current.labels else { return }
+            set(StoredSpeakerLabels(labels: result, summaryNames: now.summaryNames), for: noteID)
+        }
+    }
+
+    /// How many speakers a note with hidden labels has. From the saved
+    /// labels, so it doesn't come and go while the transcript is typed in.
+    func hiddenSpeakerCount(_ noteID: UUID) -> Int? {
+        stored[noteID].flatMap { $0.labels.isHidden ? $0.labels.speakers.count : nil }
+    }
+
+    func setHidden(_ isHidden: Bool, for noteID: UUID) {
+        guard var current = stored[noteID], current.labels.isHidden != isHidden else { return }
+        current.labels.isHidden = isHidden
+        stored[noteID] = current
+        fitted[noteID]?.isHidden = isHidden
+        save(current, for: noteID)
+    }
+
+    private func removeLabels(_ noteID: UUID) {
+        stored[noteID] = nil
+        fitted[noteID] = nil
+        fitting[noteID] = nil
+        store.delete(noteID)
+    }
+
+    /// The names a summary that was just made used.
+    func summaryMade(_ noteID: UUID, names: [String]?) {
+        guard var current = stored[noteID], current.summaryNames != names else { return }
+        current.summaryNames = names
+        stored[noteID] = current
+        save(current, for: noteID)
+    }
+
+    /// The speakers were named or corrected after the summary used them.
+    func summaryNamesChanged(_ noteID: UUID, transcript: String) -> Bool {
+        guard let names = stored[noteID]?.summaryNames,
+              let labels = labels(for: noteID, transcript: transcript) else { return false }
+        return names != Self.summaryNames(labels)
+    }
+
+    /// Dismisses the notice that they changed.
+    func acceptSummaryNames(_ noteID: UUID, transcript: String) {
+        guard let labels = labels(for: noteID, transcript: transcript) else { return }
+        summaryMade(noteID, names: Self.summaryNames(labels))
+    }
+
+    /// Who says each turn, in order: changes with a name or a moved turn, not
+    /// with the text.
+    nonisolated static func summaryNames(_ labels: NoteSpeakerLabels) -> [String] {
+        labels.turns.map { name(of: labels.speaker($0.speaker)) }
+    }
+
+    private func set(_ value: StoredSpeakerLabels, for noteID: UUID) {
+        stored[noteID] = value
+        fitted[noteID] = value.labels
+        fitting[noteID] = nil
+        save(value, for: noteID)
+    }
+
+    private func save(_ value: StoredSpeakerLabels, for noteID: UUID) {
+        do { try store.save(value, for: noteID) } catch {
+            print("Could not save speaker labels")
+        }
+    }
+
+    // MARK: Labelling
+
+    func isBusy(_ noteID: UUID) -> Bool { work[noteID] != nil }
+
+    func isWaitingForModel(_ noteID: UUID) -> Bool { waitingForModel.contains(noteID) }
+
+    func dismissNotice(_ noteID: UUID) { notices[noteID] = nil }
+
+    /// Finds the note's speakers, downloading the models first when they
+    /// aren't here.
+    func start(_ noteID: UUID) {
+        guard isSupported, work[noteID] == nil else { return }
+        notices[noteID] = nil
+        work[noteID] = Work(progress: nil)
+        guard model == .installed else {
+            waitingForModel.insert(noteID)
+            installModel()
+            return
+        }
+        let previous = lastRun
+        let task = Task { [weak self] in
+            await previous?.value
+            await self?.run(noteID)
+        }
+        tasks[noteID] = task
+        lastRun = task
+    }
+
+    func cancel(_ noteID: UUID) {
+        waitingForModel.remove(noteID)
+        tasks.removeValue(forKey: noteID)?.cancel()
+        // The next note waits for this run to end, so its download does too.
+        if downloadingAudio.remove(noteID) != nil { host?.cancelAudioDownload(noteID) }
+        work[noteID] = nil
+    }
+
+    private func run(_ noteID: UUID) async {
+        guard !Task.isCancelled, let host else { return }
+        let task = tasks[noteID]
+        // A cancelled run may end after the same note started again.
+        var isCurrent: Bool { !Task.isCancelled && tasks[noteID] == task && work[noteID] != nil }
+        host.holdAudio(noteID, true)
+        defer {
+            host.holdAudio(noteID, false)
+            if tasks[noteID] == task {
+                tasks[noteID] = nil
+                work[noteID] = nil
+            }
+        }
+        // A download someone else started isn't this run's to cancel.
+        if !host.isDownloadingAudio(noteID) { downloadingAudio.insert(noteID) }
+        let audio = await host.audio(noteID)
+        if isCurrent { downloadingAudio.remove(noteID) }
+        guard let audio else {
+            if isCurrent { notices[noteID] = .failed }
+            return
+        }
+        guard isCurrent else { return }
+        work[noteID]?.progress = 0
+        let timeline: SpeakerTimeline
+        do {
+            timeline = try await analyze(audio, host.languageCode(noteID)) { [weak self] progress in
+                Task { @MainActor [weak self] in
+                    guard let self, tasks[noteID] == task, let shown = work[noteID]?.progress,
+                          progress > shown else { return }
+                    work[noteID]?.progress = progress
+                }
+            }
+        } catch {
+            if isCurrent { notices[noteID] = .failed }
+            return
+        }
+        // The transcript as it is now: it may have changed meanwhile.
+        guard isCurrent, let transcript = host.transcript(noteID) else { return }
+        let outcome = await Task.detached(priority: .userInitiated) {
+            NoteSpeakerLabels.make(transcript: transcript, timeline: timeline)
+        }.value
+        guard isCurrent, host.transcript(noteID) != nil else { return }
+        switch outcome {
+        case .labels(let labels):
+            loaded.insert(noteID)
+            runs[noteID, default: 0] += 1
+            set(StoredSpeakerLabels(labels: labels, summaryNames: stored[noteID]?.summaryNames), for: noteID)
+            if let now = host.transcript(noteID) { update(noteID, transcript: now) }
+        case .singleSpeaker:
+            // Labels someone already has stay; nothing better was found.
+            notices[noteID] = .singleSpeaker
+        }
+    }
+
+    // MARK: The note's life
+
+    func forget(_ noteID: UUID) {
+        cancel(noteID)
+        notices[noteID] = nil
+        loaded.remove(noteID)
+        removeLabels(noteID)
+    }
+
+    /// When the app quits: the helper mustn't keep running without it.
+    func stopAll() {
+        isStopping = true
+        for id in Array(work.keys) { cancel(id) }
+        installTask?.cancel()
+    }
+
+    // MARK: The models
+
+    func installModel() {
+        guard isSupported, installTask == nil else { return }
+        guard model != .installed else { return }
+        modelError = nil
+        model = .downloading(bytes: 0)
+        installTask = Task { [weak self, installer] in
+            let result: Result<Void, Error>
+            do {
+                try await installer.install { [weak self] bytes in
+                    Task { @MainActor [weak self] in
+                        guard let self, case .downloading(let shown) = model, bytes > shown else { return }
+                        model = .downloading(bytes: bytes)
+                    }
+                }
+                result = .success(())
+            } catch { result = .failure(error) }
+            self?.installEnded(result)
+        }
+    }
+
+    private func installEnded(_ result: Result<Void, Error>) {
+        let wasCancelled = installTask?.isCancelled ?? true
+        installTask = nil
+        let waiting = waitingForModel
+        waitingForModel = []
+        // Someone who cancels wants the space back.
+        if wasCancelled, !isStopping { modelStore.deletePartial() }
+        hasPartialModel = modelStore.hasPartial
+        model = modelStore.isInstalled ? .installed : .notInstalled
+        for id in waiting { work[id] = nil }
+        if case .success = result, model == .installed {
+            for id in waiting { start(id) }
+        } else if !wasCancelled {
+            let error = (result.failure as? SpeakerLabelModelInstallError) ?? .download
+            modelError = error
+            for id in waiting { notices[id] = .modelDownloadFailed(error) }
+        }
+    }
+
+    func cancelModelInstall() {
+        installTask?.cancel()
+    }
+
+    /// Also what a failed download left. Labels already made stay.
+    func deleteModel() {
+        guard installTask == nil, work.isEmpty else { return }
+        try? modelStore.delete()
+        hasPartialModel = modelStore.hasPartial
+        modelError = nil
+        model = modelStore.isInstalled ? .installed : .notInstalled
+    }
+}
+
+private extension Result {
+    var failure: Failure? {
+        if case .failure(let error) = self { return error }
+        return nil
+    }
+}

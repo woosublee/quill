@@ -1745,7 +1745,8 @@ struct NoteBrowserView: View {
                 isSearchActive: isSearchActive,
                 prefersSummaryTab: searchMatcher.matchesOnlyInSummary(item, query: searchText),
                 titleBarExtraHeight: titleBarExtraHeight,
-                noteWorkBoard: appState.noteWorkBoard
+                noteWorkBoard: appState.noteWorkBoard,
+                speakerLabels: appState.speakerLabels
             ) {
                 deleteConfirmedNote(id)
             }
@@ -2009,7 +2010,7 @@ private final class TitleHorizontalScrollView: NSScrollView {
 
 /// A text view that keeps its I-beam cursor except where a view on top of it
 /// (the floating note toolbar) asks for its own cursor.
-private final class CursorDeferringTextView: NSTextView {
+class CursorDeferringTextView: NSTextView {
     var onFocusChange: ((Bool) -> Void)?
 
     override func becomeFirstResponder() -> Bool {
@@ -2309,7 +2310,7 @@ private struct NoteListRow: View {
 }
 
 /// Neutral capsule matching the sidebar's transcription picker.
-private struct SidebarCapsuleButtonStyle: ButtonStyle {
+struct SidebarCapsuleButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -2326,6 +2327,12 @@ private struct SidebarCapsuleButtonStyle: ButtonStyle {
             .opacity(isEnabled ? 1 : 0.45)
             .contentShape(Capsule())
     }
+}
+
+/// The list's selection circle for choosing turns of a transcript (#190).
+struct TurnSelectionCheckbox: View {
+    let isSelected: Bool
+    var body: some View { NoteSelectionCheckbox(mark: isSelected ? .selected : .unselected) }
 }
 
 private struct NoteSelectionCheckbox: View {
@@ -2549,8 +2556,11 @@ private struct NoteDetailView: View {
     /// Each note's transcription work (#768): what this note shows while it
     /// is transcribed, cleaned up, or recovered.
     @ObservedObject var noteWorkBoard: NoteWorkBoard
+    /// Who says what in each note (#190).
+    @ObservedObject var speakerLabels: SpeakerLabelController
     let onDelete: () -> Void
 
+    @Environment(\.undoManager) private var undoManager
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -2560,7 +2570,16 @@ private struct NoteDetailView: View {
     @State private var showFileExportSheet = false
     @State private var retryChoiceRequest: RetryChoiceRequest?
     @State private var toastMessage: String?
+    @State private var toastUndo: (() -> Void)?
     @State private var toastID: UUID?
+    /// Held, not observed: it changes ten times a second during playback.
+    @State private var playback = NotePlaybackPosition()
+    /// This note's own undo steps, dropped when it leaves the screen.
+    @State private var speakerUndoTarget = NSObject()
+    @State private var isSelectingTurns = false
+    @State private var showSpeakerModelSheet = false
+    @State private var showSpeakerSheet = false
+    @State private var recentSpeakerNames: [SpeakerNameSuggestions.Item] = []
     /// The title field's draft and what was saved, under the rules both apps
     /// share (`NoteTitleEditorState`, #697). Set to this note on appear.
     @State private var titleEditor = NoteTitleEditorState<UUID>(noteID: UUID(), title: nil)
@@ -2985,11 +3004,15 @@ private struct NoteDetailView: View {
                 isRecording: appState.isRecordingNote(noteID: item.id),
                 isComparingCandidates: (summaryCandidate != nil && isShowingSummaryTab)
                     || (showsTranscriptComparison && !isShowingSummaryTab)
-            ) {
+            ), !(isSelectingTurns && !isShowingSummaryTab) {
                 floatingToolbar
             }
             if let toastMessage {
-                NoteBrowserToastView(message: toastMessage)
+                NoteBrowserToastView(
+                    message: toastMessage,
+                    actionTitle: toastUndo == nil ? nil : "Undo",
+                    action: toastUndo
+                )
                     .padding(.horizontal, 24)
                     .padding(.bottom, 72)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -3003,10 +3026,68 @@ private struct NoteDetailView: View {
             revealSummaryIfPending()
             applySearchTabPreference(prefersSummaryTab)
         }
+        // Labels are loaded, and moved to a transcript that changed.
+        .onChange(of: loadedContent) { _ in updateSpeakerLabels() }
+        .onAppear { updateSpeakerLabels() }
+        .onDisappear { undoManager?.removeAllActions(withTarget: speakerUndoTarget) }
+        // New speakers end the undo steps of the earlier ones.
+        .onChange(of: speakerLabels.runs[item.id]) { _ in
+            undoManager?.removeAllActions(withTarget: speakerUndoTarget)
+            if toastUndo != nil {
+                toastMessage = nil
+                toastUndo = nil
+            }
+        }
+        // The transcript changed under the sheet, such as from another Mac.
+        .onChange(of: noteSpeakerLabels == nil) { isGone in
+            if isGone { showSpeakerSheet = false }
+        }
+        // Read once the note has speakers to name.
+        .task(id: speakerLabels.hasLabels(item.id)) {
+            guard speakerLabels.hasLabels(item.id) else { return }
+            let names = await speakerLabels.recentNames(excluding: item.id)
+            recentSpeakerNames = names.map { entry in
+                let note = appState.pipelineHistory.first { $0.id == entry.noteID }
+                return .init(name: entry.name, detail: note.map { NoteTitleResolver.displayTitle(for: $0) })
+            }
+        }
+        .sheet(isPresented: $showSpeakerModelSheet) {
+            SpeakerModelSheet {
+                showSpeakerModelSheet = false
+                speakerLabels.start(item.id)
+            } onCancel: {
+                showSpeakerModelSheet = false
+            }
+        }
+        .sheet(isPresented: $showSpeakerSheet) {
+            if let labels = noteSpeakerLabels {
+                SpeakerManageSheet(
+                    labels: labels,
+                    suggestions: speakerNameSuggestions,
+                    redoUnavailable: speakerLabelsUnavailable(actionState),
+                    onEdit: editSpeakers,
+                    onHide: {
+                        showSpeakerSheet = false
+                        speakerLabels.setHidden(true, for: item.id)
+                    },
+                    onRedo: {
+                        showSpeakerSheet = false
+                        requestSpeakerLabels()
+                    },
+                    onClose: { showSpeakerSheet = false }
+                )
+            }
+        }
         #if QUILL_DESIGN_SHOTS
         // Design screenshots only: the summary scene opens on its Summary tab.
         .onAppear {
             if DesignSceneFixture.active == .summary, showsSummaryTab { switchToSummaryTab() }
+            if DesignSceneFixture.active == .speakersManage || DesignSceneFixture.active == .speakersDivide {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showSpeakerSheet = true }
+            }
+            if DesignSceneFixture.active == .speakersSelecting {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { isSelectingTurns = true }
+            }
         }
         #endif
         // A note with no event looks again when opened (#832): the event
@@ -3064,7 +3145,8 @@ private struct NoteDetailView: View {
                     summary: summaryEnvelope.map { MeetingSummaryMarkdownRenderer.render($0) },
                     isSummaryStale: isSummaryStale,
                     audioNeedsDownload: downloadsAudio,
-                    audioUnavailableMessage: audioState.unavailableMessage
+                    audioUnavailableMessage: audioState.unavailableMessage,
+                    namedTranscript: speakerText
                 ),
                 suggestedBaseName: NoteFileExportNaming.suggestedBaseName(
                     customTitle: item.customTitle,
@@ -3224,7 +3306,7 @@ private struct NoteDetailView: View {
             // The player when the audio is here, a download bar when it is in
             // iCloud, and nothing for a note without audio.
             if item.audioFileName != nil {
-                NoteAudioBar(item: item, downloader: appState.noteAudioDownloader, onMessage: { showToast($0) })
+                NoteAudioBar(item: item, downloader: appState.noteAudioDownloader, onMessage: { showToast($0) }, position: playback)
                     .padding(.top, 4)
             }
         }
@@ -3429,30 +3511,182 @@ private struct NoteDetailView: View {
                     // A new group starts folded behind "+N".
                     if !folds { areTranscriptNoticesExpanded = false }
                 }
-                NoteTextView(
-                    text: displayContent,
-                    bottomPadding: 36,
-                    highlightedSourceQuote: highlightedSourceQuote,
-                    focusRequest: transcriptFocusRequest,
-                    onFocusChange: { isTranscriptEditorFocused = $0 }
-                ) { edited in
-                    loadedContent = edited
-                    appState.updateTranscript(id: item.id, text: edited)
-                }
-                // Scrolled text dissolves under the header, like Settings.
-                .topScrollFade(height: Self.contentTopFadeHeight)
-                .overlay {
-                    // A finished note with no transcript shows "No content"
-                    // until its editor has the cursor; clicking anywhere in
-                    // the area puts it there. The toolbar below still offers
-                    // transcribing again.
-                    if item.keepsTranscriptEditorWhenEmpty,
-                       isDisplayedTranscriptBlank,
-                       !isTranscriptEditorFocused {
-                        emptyTranscriptPlaceholder
+                speakerNotice(isHidden: !notices.notices.isEmpty)
+                if let labels = noteSpeakerLabels, !labels.isHidden {
+                    SpeakerTranscriptView(
+                        labels: labels,
+                        suggestions: speakerNameSuggestions,
+                        highlightedQuote: highlightedSourceQuote,
+                        bottomInset: Self.floatingToolbarClearance + QuillSpacing.space20,
+                        topFadeHeight: Self.contentTopFadeHeight,
+                        position: playback,
+                        isSelecting: $isSelectingTurns,
+                        onEdit: editSpeakers,
+                        onTextChange: { turn, text in
+                            saveTyped(text, in: turn)
+                        },
+                        onManage: { showSpeakerSheet = true }
+                    )
+                } else {
+                    hiddenSpeakersRow
+                    NoteTextView(
+                        text: displayContent,
+                        bottomPadding: 36,
+                        highlightedSourceQuote: highlightedSourceQuote,
+                        focusRequest: transcriptFocusRequest,
+                        onFocusChange: { isTranscriptEditorFocused = $0 }
+                    ) { edited in
+                        loadedContent = edited
+                        appState.updateTranscript(id: item.id, text: edited)
+                    }
+                    // Scrolled text dissolves under the header, like Settings.
+                    .topScrollFade(height: Self.contentTopFadeHeight)
+                    .overlay {
+                        // A finished note with no transcript shows "No content"
+                        // until its editor has the cursor; clicking anywhere in
+                        // the area puts it there. The toolbar below still offers
+                        // transcribing again.
+                        if item.keepsTranscriptEditorWhenEmpty,
+                           isDisplayedTranscriptBlank,
+                           !isTranscriptEditorFocused {
+                            emptyTranscriptPlaceholder
+                        }
                     }
                 }
             }
+        }
+    }
+
+    // MARK: Speakers
+
+    /// The labels that fit the transcript on screen.
+    private var noteSpeakerLabels: NoteSpeakerLabels? {
+        speakerLabels.labels(for: item.id, transcript: displayContent)
+    }
+
+    private func updateSpeakerLabels() {
+        speakerLabels.load(item.id)
+        guard let loadedContent else { return }
+        speakerLabels.update(item.id, transcript: loadedContent)
+    }
+
+    private var speakerNameSuggestions: SpeakerNameSuggestions {
+        var seen = Set<String>()
+        let attendees = (item.calendarMatch?.attendees ?? []).compactMap { attendee in
+            MeetingSummaryCalendarContext.attendeeLabel(displayName: attendee.displayName, email: attendee.email)
+        }.filter { seen.insert($0).inserted }
+        return SpeakerNameSuggestions(
+            attendees: attendees.map { .init(name: $0, detail: nil) }, recent: recentSpeakerNames)
+    }
+
+    /// Applies a correction, with Undo in the toast and in the Edit menu.
+    private func editSpeakers(_ message: String, _ change: (inout NoteSpeakerLabels) -> Void) {
+        let transcript = displayContent
+        guard let before = speakerLabels.edit(item.id, transcript: transcript, change) else { return }
+        let noteID = item.id
+        let controller = speakerLabels
+        let restore: () -> Void = {
+            toastMessage = nil
+            toastUndo = nil
+            controller.restore(before, for: noteID, transcript: displayContent)
+        }
+        showToast(message, undo: restore)
+        undoManager?.registerUndo(withTarget: speakerUndoTarget) { _ in
+            MainActor.assumeIsolated { restore() }
+        }
+        undoManager?.setActionName(message)
+    }
+
+    /// Typing in a turn changes the note's transcript, as in the plain one.
+    private func saveTyped(_ text: String, in turn: UUID) {
+        guard let transcript = speakerLabels.type(text, in: turn, of: item.id, transcript: displayContent)
+        else { return }
+        loadedContent = transcript
+        appState.updateTranscript(id: item.id, text: transcript)
+    }
+
+    /// Why the speakers can't be found now, or nil when they can.
+    private func speakerLabelsUnavailable(_ actionState: NoteBrowserActionState) -> String? {
+        if isDisplayedTranscriptBlank { return localizedCatalogString("Speakers need a transcript first.") }
+        if noteWork.isActive || isGeneratingSummary || speakerLabels.isBusy(item.id)
+            || appState.postProcessingNoteIDs.contains(item.id) {
+            return localizedCatalogString("Wait for the current work to finish.")
+        }
+        if storedAudioURL == nil, !appState.noteAudioState(for: item).isInICloud {
+            return actionState.audioUnavailableMessage
+                ?? localizedCatalogString("There's no recording to find speakers in.")
+        }
+        return nil
+    }
+
+    private func requestSpeakerLabels() {
+        if speakerLabels.model == .notInstalled {
+            showSpeakerModelSheet = true
+        } else {
+            speakerLabels.start(item.id)
+        }
+    }
+
+    private var speakerWorkPresentation: NoteWorkStatus.Presentation? {
+        guard let work = speakerLabels.work[item.id] else { return nil }
+        if speakerLabels.isWaitingForModel(item.id), case .downloading(let bytes) = speakerLabels.model {
+            return .init(
+                indicator: .spinner, title: localizedCatalogString("Downloading the speaker model..."), detail: nil,
+                progress: NoteWorkProgress(fraction: Double(bytes) / Double(SpeakerLabelModel.totalBytes)))
+        }
+        return .init(
+            indicator: .spinner, title: localizedCatalogString("Finding speakers..."), detail: nil,
+            progress: work.progress.flatMap { NoteWorkProgress(fraction: $0) })
+    }
+
+    /// One notice at a time: the transcript's own come first.
+    @ViewBuilder
+    private func speakerNotice(isHidden: Bool) -> some View {
+        if !isHidden, !speakerLabels.isBusy(item.id), let notice = speakerLabels.notices[item.id] {
+            Group {
+                switch notice {
+                case .singleSpeaker:
+                    QuillStatusBanner(
+                        systemImage: "info.circle", tint: .secondary,
+                        title: localizedCatalogString("Only one voice was found"),
+                        detail: localizedCatalogString("The transcript has no speaker labels."),
+                        onDismiss: { speakerLabels.dismissNotice(item.id) }
+                    )
+                case .failed, .modelDownloadFailed:
+                    QuillStatusBanner(
+                        systemImage: "exclamationmark.triangle.fill", tint: QuillStatusBanner.warningTint,
+                        title: localizedCatalogString("Couldn't find the speakers"),
+                        detail: {
+                            if case .modelDownloadFailed(let error) = notice {
+                                return SpeakerLabelSettingsSection.message(error)
+                            }
+                            return localizedCatalogString("The transcript hasn't changed.")
+                        }(),
+                        action: NoteBannerAction(title: localizedCatalogString("Try Again")) { requestSpeakerLabels() },
+                        onDismiss: { speakerLabels.dismissNotice(item.id) }
+                    )
+                }
+            }
+            .padding(.horizontal, QuillSpacing.space40)
+            .padding(.top, QuillSpacing.space14)
+        }
+    }
+
+    @ViewBuilder
+    private var hiddenSpeakersRow: some View {
+        if let count = speakerLabels.hiddenSpeakerCount(item.id) {
+            HStack {
+                Text(verbatim: localizedCatalogFormat("%lld speakers · Hidden", Int64(count)))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    speakerLabels.setHidden(false, for: item.id)
+                } label: { Label("Show Speakers", systemImage: "eye") }
+                    .buttonStyle(SidebarCapsuleButtonStyle())
+            }
+            .padding(.horizontal, QuillSpacing.space40)
+            .padding(.top, QuillSpacing.space10)
         }
     }
 
@@ -3653,6 +3887,18 @@ private struct NoteDetailView: View {
     @ViewBuilder
     private var summaryNotices: some View {
         let notices = visibleSummaryNotices
+        if notices.isEmpty, !isGeneratingSummary,
+           speakerLabels.summaryNamesChanged(item.id, transcript: displayContent) {
+            // The same look as the stale notice, after the others.
+            QuillStatusBanner(
+                systemImage: "exclamationmark.triangle.fill", tint: QuillStatusBanner.warningTint,
+                title: localizedCatalogString("The speakers changed after this summary was made"), detail: "",
+                action: summaryReadiness == .ready
+                    ? NoteBannerAction(title: localizedCatalogString("Regenerate Summary")) { handleSummaryAction() }
+                    : nil,
+                onDismiss: { speakerLabels.acceptSummaryNames(item.id, transcript: displayContent) }
+            )
+        }
         if let first = notices.first {
             VStack(alignment: .leading, spacing: 6) {
                 summaryNoticeRow(
@@ -3989,6 +4235,8 @@ private struct NoteDetailView: View {
                 retryingOverlay
             } else if noteWork.transcription == .recovering {
                 retryingOverlay
+            } else if let speakerWorkPresentation, !isShowingSummaryTab {
+                NoteWorkStatusOverlay(speakerWorkPresentation)
             } else if isGeneratingSummary,
                       selectedContentMode == .summary,
                       showsSummaryTab {
@@ -4020,6 +4268,7 @@ private struct NoteDetailView: View {
                 copy: { copyContent() },
                 save: { showFileExportSheet = true },
                 createSummary: { handleSummaryAction() },
+                labelSpeakers: { requestSpeakerLabels() },
                 delete: { requestDelete() }
             ),
             showsCopyConfirmation: isCopied,
@@ -4040,6 +4289,16 @@ private struct NoteDetailView: View {
 
     /// What this note's toolbar shows, for the shared #690 table.
     private func toolbarInput(_ actionState: NoteBrowserActionState) -> NoteToolbarInput {
+        var input = baseToolbarInput(actionState)
+        // Gone once the note has speakers, like ✨ with a summary.
+        if speakerLabels.isSupported, !isAudioOnly, !speakerLabels.hasLabels(item.id) || speakerLabels.isBusy(item.id) {
+            input.canLabelSpeakers = speakerLabelsUnavailable(actionState) == nil
+        }
+        input.isLabellingSpeakers = speakerLabels.isBusy(item.id)
+        return input
+    }
+
+    private func baseToolbarInput(_ actionState: NoteBrowserActionState) -> NoteToolbarInput {
         NoteToolbarInput(
             tab: isShowingSummaryTab ? .summary : .transcript,
             work: toolbarWork,
@@ -4100,6 +4359,13 @@ private struct NoteDetailView: View {
     }
 
     private func toolbarLabels(_ actionState: NoteBrowserActionState) -> NoteToolbarLabels {
+        var labels = baseToolbarLabels(actionState)
+        labels.labelSpeakers = localizedCatalogString("Find Speakers")
+        labels.labelSpeakersUnavailable = speakerLabelsUnavailable(actionState)
+        return labels
+    }
+
+    private func baseToolbarLabels(_ actionState: NoteBrowserActionState) -> NoteToolbarLabels {
         NoteToolbarLabels(
             // The work labels come from the shared table (#697), so they
             // read the same as the status they cancel.
@@ -4108,7 +4374,7 @@ private struct NoteDetailView: View {
                 case .runSummary: summaryToolbarAction.helpText
                 case .openModelSetup: localizedCatalogString("Open Models Settings")
                 case .transcribe, .retry, .retranscribe, .cancelTranscription,
-                     .cancelRetranscription, .cancelPostProcessing, .cancelSummary:
+                     .cancelRetranscription, .cancelPostProcessing, .cancelSummary, .cancelSpeakerLabels:
                     localizedCatalogString(action.labelKey ?? "")
                 }
             },
@@ -4161,6 +4427,9 @@ private struct NoteDetailView: View {
         case .cancelSummary:
             guard isFirstSlotSettled else { return }
             appState.cancelMeetingSummary(noteID: item.id)
+        case .cancelSpeakerLabels:
+            guard isFirstSlotSettled else { return }
+            speakerLabels.cancel(item.id)
         }
     }
 
@@ -4287,9 +4556,10 @@ private struct NoteDetailView: View {
         }
     }
 
-    private func showToast(_ message: String) {
+    private func showToast(_ message: String, undo: (() -> Void)? = nil) {
         let id = UUID()
         toastID = id
+        toastUndo = undo
         withAnimation(QuillCurve.reveal.animation) {
             toastMessage = message
         }
@@ -4301,10 +4571,11 @@ private struct NoteDetailView: View {
                 .priority: NSAccessibilityPriorityLevel.medium.rawValue
             ]
         )
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (undo == nil ? 2.5 : 5)) {
             guard toastID == id else { return }
             withAnimation(QuillCurve.conceal.animation) {
                 toastMessage = nil
+                toastUndo = nil
                 toastID = nil
             }
         }
@@ -4497,11 +4768,19 @@ private struct NoteDetailView: View {
         }
     }
 
+    /// The transcript with speaker names, unless there are none or they're
+    /// hidden.
+    private var speakerText: String? {
+        guard let labels = noteSpeakerLabels, !labels.isHidden else { return nil }
+        return labels.namedText(name: SpeakerLabelController.name(of:), time: NoteAudioDuration.text)
+    }
+
     private func copyContent() {
         let content: String
         switch selectedContentMode {
         case .transcript:
-            content = displayContent
+            // As it shows: with the speakers unless they're hidden.
+            content = speakerText ?? displayContent
         case .summary:
             guard let summaryEnvelope else { return }
             content = MeetingSummaryMarkdownRenderer.render(summaryEnvelope)
@@ -4567,6 +4846,8 @@ struct NoteAudioPlayerView: View {
     let audioURL: URL
     /// Runs each time the player actually starts.
     let onPlay: @MainActor () -> Void
+    /// The labelled transcript follows the player, and plays from a turn.
+    var position: NotePlaybackPosition?
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var player: AVAudioPlayer?
@@ -4682,11 +4963,15 @@ struct NoteAudioPlayerView: View {
         .onAppear {
             loadDuration()
             loadWaveform()
+            position?.playFrom = { play(from: $0) }
         }
         .onChange(of: volume) { newValue in
             player?.volume = Float(newValue)
         }
-        .onDisappear { stopPlayback() }
+        .onDisappear {
+            stopPlayback()
+            position?.playFrom = nil
+        }
     }
 
     private func loadWaveform() {
@@ -4769,9 +5054,18 @@ struct NoteAudioPlayerView: View {
         startProgressTimer()
     }
 
+    private func play(from time: TimeInterval) {
+        guard let p = preparedPlayer() else { return }
+        p.currentTime = min(max(time, 0), p.duration)
+        elapsed = p.currentTime
+        position?.playingTime = elapsed
+        play()
+    }
+
     private func pausePlayback() {
         player?.pause()
         isPlaying = false
+        position?.playingTime = nil
         progressTimer?.invalidate()
         progressTimer = nil
         elapsed = player?.currentTime ?? elapsed
@@ -4783,6 +5077,7 @@ struct NoteAudioPlayerView: View {
         isPlaying = false
         progressTimer?.invalidate()
         progressTimer = nil
+        position?.playingTime = nil
         player?.currentTime = 0
         elapsed = 0
     }
@@ -4792,6 +5087,7 @@ struct NoteAudioPlayerView: View {
         player?.stop()
         player = nil
         isPlaying = false
+        position?.playingTime = nil
         progressTimer?.invalidate()
         progressTimer = nil
         elapsed = 0
@@ -4824,6 +5120,7 @@ struct NoteAudioPlayerView: View {
         progressTimer?.invalidate()
         progressTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
             elapsed = player?.currentTime ?? 0
+            if isPlaying { position?.playingTime = elapsed }
         }
     }
 
@@ -5010,7 +5307,7 @@ private struct CancelCountdownFill: View {
 
 // MARK: - Native Text View
 
-private struct NoteTextView: NSViewRepresentable {
+struct NoteTextView: NSViewRepresentable {
     let text: String
     let bottomPadding: CGFloat
     let highlightedSourceQuote: String?

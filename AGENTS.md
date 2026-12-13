@@ -18,6 +18,17 @@ otherwise.
 - `Sources/PipelineHistoryStore.swift` and `Sources/NoteAssetStore.swift`: local note history.
 - `Sources/UpdateManager.swift`: Sparkle update behavior.
 - `Sources/SettingsView.swift`, `Sources/SetupView.swift`, and other SwiftUI files: UI.
+- `Sources/SpeakerLabel*.swift`, `Sources/SpeakerTranscriptView.swift`, and
+  `Helpers/QuillSpeakers/`: speaker labels (#190). The helper is its own Swift
+  package because FluidAudio needs macOS 14 (Apple silicon only); the app runs
+  it like `whisper-cli`, and shows no speaker button where it can't run. Both
+  models (about 801 MB) are pinned by commit and SHA-256 in
+  `SpeakerLabelModel.swift` and downloaded only when the person asks. Labels
+  are never part of the note: they are one file per note in
+  `SpeakerLabels/Notes/`, stay on this Mac, and are deleted with the note. A
+  summary reads the transcript with names, but its saved quotes and
+  fingerprint are the plain transcript's, so other devices don't see it as
+  stale. `make SPEAKER_LABELS=0` with a new `BUILD_DIR` leaves the helper out.
 - `Sources/DesignSceneFixture.swift`: development-only screenshots of the note
   window (#697), to compare with the iPhone's. It runs only in an app built
   with the `com.woosublee.quill.shots` bundle identifier and launched with
@@ -26,6 +37,8 @@ otherwise.
   Keychain stay off. Build it with
   `make ARCH="$(uname -m)" BUILD_DIR="$HOME/Library/Caches/quill-shots-build" APP_NAME="Quill Shots" BUNDLE_ID=com.woosublee.quill.shots`,
   then run `open -n "$HOME/Library/Caches/quill-shots-build/Quill Shots.app" --args -QuillDesignScene noSelection -AppleLanguages '(ko)'`.
+  Add `-QuillDesignSnapshot <path prefix>` to draw the windows into PNG files
+  and quit, when the screen is locked (glass doesn't draw this way).
   Quit the open scene (`pkill -x "Quill Shots"`) before launching the next:
   every scene uses the same temporary folder and empties it at launch and quit.
 - `Packages/QuillNoteSyncCore/`: note sync record, merge, payload, CloudKit,
@@ -159,6 +172,10 @@ otherwise.
   transcription of an import). Recording, journaling, recovery, chunking,
   and the import sheet stay in `Sources/`.
 - `Packages/QuillNoteCore/`: note data and rules shared with the iPhone app:
+  a note's speaker labels (`NoteSpeakerLabels`, #190: the model's speakers and
+  timed words put on the note's own transcript, corrections, and
+  `fitted(to:)`, which moves them to an edited or new transcript; the iPhone
+  doesn't use them yet),
   how a note's date reads in a list row, its detail, and as an untitled
   note's name (`NoteTimestampFormatter`), a title as one line wherever it
   shows, is saved, or names a file (`NoteTitleText`: each run of line

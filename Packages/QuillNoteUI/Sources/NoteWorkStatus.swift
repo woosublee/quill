@@ -406,6 +406,7 @@ extension NoteToolbarFirstAction {
         case .cancelRetranscription: return "Cancel Retranscription"
         case .cancelPostProcessing: return "Cancel Post-processing"
         case .cancelSummary: return "Cancel Summary"
+        case .cancelSpeakerLabels: return "Cancel Speaker Labels"
         case .openModelSetup, .runSummary: return nil
         }
     }

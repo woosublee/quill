@@ -1,0 +1,553 @@
+import CryptoKit
+import Foundation
+import QuillNoteCore
+
+/// Speaker labels in the app (#190): running, storing, correcting, and the
+/// model download, with a fake analyzer and downloads. Synthetic text only.
+@main
+struct SpeakerLabelControllerTests {
+    @MainActor
+    static func main() async throws {
+        try await testLabelsAreMadeAndKept()
+        try await testTranscriptChangesAreFittedFromTheSavedLabels()
+        try await testCancellingAndDeleting()
+        try await testFailureAndSingleSpeaker()
+        try await testOneNoteAtATime()
+        try await testCancellingADownload()
+        try await testFindingSpeakersAgainEndsUndo()
+        try await testSummaryNames()
+        try await testTypingInTurns()
+        try await testUndoAfterTyping()
+        try await testHiding()
+        try await testModelDownload()
+        try await testDownloadThenLabel()
+        testStore()
+        testHelperProgress()
+        print("SpeakerLabelControllerTests passed")
+    }
+
+    static let transcript = "그럼 회의를 시작할게요 네 저는 금요일까지 할게요 좋아요 다음으로 넘어가요"
+
+    static let timeline: SpeakerTimeline = {
+        let runs = [(0, "그럼 회의를 시작할게요"), (1, "네 저는 금요일까지 할게요"), (0, "좋아요 다음으로 넘어가요")]
+        var words: [SpeakerTimeline.Word] = []
+        var segments: [SpeakerTimeline.Segment] = []
+        var time = 0.0
+        for (speaker, text) in runs {
+            let start = time
+            for word in text.split(separator: " ") {
+                words.append(.init(text: String(word), start: time, end: time + 0.9))
+                time += 1
+            }
+            segments.append(.init(start: start, end: time - 0.1, speaker: speaker))
+        }
+        return .init(duration: time, segments: segments, words: words)
+    }()
+
+    static func temporaryFolder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("speaker-label-tests-\(UUID().uuidString)")
+    }
+
+    /// The app around the controller.
+    @MainActor
+    final class App {
+        var transcripts: [UUID: String] = [:]
+        var audioHolds: [UUID: Int] = [:]
+        var hasAudio = true
+        /// While set, the recording is in iCloud and its download hangs.
+        var downloads = Set<UUID>()
+        var isDownloadingForPlayer = false
+        var cancelledDownloads: [UUID] = []
+        let controller: SpeakerLabelController
+
+        init(_ root: URL, files: [SpeakerLabelModelFile] = [],
+             download: @escaping SpeakerLabelModelInstaller.Download = { _, _, _ in },
+             analyze: @escaping SpeakerLabelController.Analyze = { _, _, _ in SpeakerLabelControllerTests.timeline }) {
+            controller = SpeakerLabelController(
+                rootDirectory: root, isSupported: true, files: files, download: download, analyze: analyze)
+            controller.host = .init(
+                transcript: { [unowned self] in transcripts[$0] },
+                audio: { [unowned self] id in
+                    while downloads.contains(id) { try? await Task.sleep(nanoseconds: 2_000_000) }
+                    return hasAudio ? URL(fileURLWithPath: "/synthetic.wav") : nil
+                },
+                isDownloadingAudio: { [unowned self] _ in isDownloadingForPlayer },
+                cancelAudioDownload: { [unowned self] id in
+                    cancelledDownloads.append(id)
+                    downloads.remove(id)
+                },
+                languageCode: { _ in "ko" },
+                holdAudio: { [unowned self] id, held in audioHolds[id, default: 0] += held ? 1 : -1 })
+        }
+
+        func labels(_ id: UUID) -> NoteSpeakerLabels? {
+            controller.labels(for: id, transcript: transcripts[id] ?? "")
+        }
+    }
+
+    @MainActor
+    static func wait(_ what: String, until condition: @MainActor () -> Bool) async throws {
+        for _ in 0..<1_000 {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        preconditionFailure("timed out: \(what)")
+    }
+
+    @MainActor
+    static func testLabelsAreMadeAndKept() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let app = App(root)
+        app.transcripts[id] = transcript
+        app.controller.start(id)
+        precondition(app.controller.isBusy(id))
+        try await wait("labels") { !app.controller.isBusy(id) }
+        guard let labels = app.labels(id) else { preconditionFailure("no labels") }
+        precondition(labels.speakers.count == 2 && labels.turns.count == 3)
+        precondition(app.audioHolds[id] == 0, "the recording is let go again")
+
+        let before = app.controller.edit(id, transcript: transcript) { $0.rename(1, to: "민지") }
+        precondition(before != nil && app.labels(id)?.speaker(1)?.name == "민지")
+        precondition(app.controller.edit(id, transcript: transcript) { $0.rename(1, to: "민지") } == nil,
+                     "no change, nothing to undo")
+        precondition(app.controller.edit(id, transcript: "다른 글") { $0.rename(1, to: "준호") } == nil,
+                     "labels that aren't on screen aren't changed")
+
+        // Another launch reads them back.
+        let again = App(root)
+        again.transcripts[id] = transcript
+        precondition(again.labels(id) == nil)
+        again.controller.update(id, transcript: transcript)
+        precondition(again.labels(id)?.speaker(1)?.name == "민지")
+        let names = await again.controller.recentNames(excluding: UUID())
+        precondition(names.map(\.name) == ["민지"])
+        let own = await again.controller.recentNames(excluding: id)
+        precondition(own.isEmpty)
+
+        app.controller.restore(before!, for: id, transcript: transcript)
+        precondition(app.labels(id)?.speaker(1)?.name == nil, "undo puts the labels back")
+    }
+
+    @MainActor
+    static func testTranscriptChangesAreFittedFromTheSavedLabels() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let app = App(root)
+        app.transcripts[id] = transcript
+        app.controller.start(id)
+        try await wait("labels") { !app.controller.isBusy(id) }
+        app.controller.edit(id, transcript: transcript) { $0.rename(2, to: "준호") }
+        let original = app.labels(id)
+
+        app.transcripts[id] = "전혀 다른 글로 바뀌었어요"
+        app.controller.update(id, transcript: app.transcripts[id]!)
+        try await wait("fitting") { app.labels(id) != nil }
+        app.transcripts[id] = transcript
+        app.controller.update(id, transcript: transcript)
+        precondition(app.labels(id) == original, "going back to the text brings every label back")
+
+        app.controller.update(id, transcript: "")
+        precondition(app.labels(id) == original, "clearing the transcript doesn't delete them")
+
+        // Only the newest of two quick changes shows.
+        let newest = transcript + " 끝"
+        app.controller.update(id, transcript: transcript + " 중간")
+        app.controller.update(id, transcript: newest)
+        app.transcripts[id] = newest
+        try await wait("newest") { app.labels(id) != nil }
+        precondition(app.labels(id)?.speaker(2)?.name == "준호")
+    }
+
+    /// Holds each analysis until it's let go.
+    final class Gate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var isOpen = false
+        private(set) var running = 0
+        private(set) var most = 0
+
+        func open() { lock.withLock { isOpen = true } }
+
+        func pass() async throws {
+            lock.withLock {
+                running += 1
+                most = max(most, running)
+            }
+            defer { lock.withLock { running -= 1 } }
+            while !lock.withLock({ isOpen }) { try await Task.sleep(nanoseconds: 2_000_000) }
+        }
+
+        var started: Bool { lock.withLock { most > 0 } }
+    }
+
+    @MainActor
+    static func testCancellingAndDeleting() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gate = Gate()
+        let app = App(root, analyze: { _, _, _ in
+            try await gate.pass()
+            return timeline
+        })
+        let id = UUID()
+        app.transcripts[id] = transcript
+        app.controller.start(id)
+        try await wait("start") { gate.started }
+        precondition(app.audioHolds[id] == 1)
+        app.controller.cancel(id)
+        precondition(!app.controller.isBusy(id) && app.controller.notices[id] == nil)
+        try await wait("release") { app.audioHolds[id] == 0 }
+        precondition(app.labels(id) == nil && app.controller.notices[id] == nil, "cancelling isn't a failure")
+
+        // Started again right away, then the note is deleted while it runs.
+        app.controller.start(id)
+        app.transcripts[id] = nil
+        gate.open()
+        try await wait("end") { !app.controller.isBusy(id) }
+        precondition(SpeakerLabelStore(directory: root.appendingPathComponent("Notes")).load(id) == nil,
+                     "a deleted note gets no labels")
+
+        app.transcripts[id] = transcript
+        app.controller.start(id)
+        try await wait("labels") { !app.controller.isBusy(id) }
+        precondition(app.labels(id) != nil)
+        app.controller.forget(id)
+        precondition(app.labels(id) == nil)
+        precondition(SpeakerLabelStore(directory: root.appendingPathComponent("Notes")).load(id) == nil,
+                     "the file goes with the note")
+    }
+
+    @MainActor
+    static func testFailureAndSingleSpeaker() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let failing = App(root, analyze: { _, _, _ in throw SpeakerLabelRuntimeError.failed })
+        failing.transcripts[id] = transcript
+        failing.controller.start(id)
+        try await wait("failure") { !failing.controller.isBusy(id) }
+        precondition(failing.controller.notices[id] == .failed && failing.labels(id) == nil)
+        failing.controller.dismissNotice(id)
+        precondition(failing.controller.notices[id] == nil)
+
+        failing.hasAudio = false
+        failing.controller.start(id)
+        try await wait("no audio") { !failing.controller.isBusy(id) }
+        precondition(failing.controller.notices[id] == .failed)
+
+        let alone = App(root, analyze: { _, _, _ in
+            .init(duration: 3, segments: [.init(start: 0, end: 3, speaker: 0)], words: [])
+        })
+        alone.transcripts[id] = transcript
+        alone.controller.start(id)
+        try await wait("single") { !alone.controller.isBusy(id) }
+        precondition(alone.controller.notices[id] == .singleSpeaker && !alone.controller.hasLabels(id))
+    }
+
+    @MainActor
+    static func testOneNoteAtATime() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gate = Gate()
+        let app = App(root, analyze: { _, _, _ in
+            try await gate.pass()
+            return timeline
+        })
+        let ids = [UUID(), UUID(), UUID()]
+        for id in ids {
+            app.transcripts[id] = transcript
+            app.controller.start(id)
+        }
+        try await wait("start") { gate.started }
+        app.controller.cancel(ids[1])
+        gate.open()
+        try await wait("all") { app.controller.work.isEmpty }
+        precondition(gate.most == 1, "\(gate.most) ran at once")
+        precondition(app.labels(ids[0]) != nil && app.labels(ids[1]) == nil && app.labels(ids[2]) != nil)
+    }
+
+    @MainActor
+    static func testCancellingADownload() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = App(root)
+        let remote = UUID(), here = UUID()
+        app.transcripts = [remote: transcript, here: transcript]
+        app.downloads = [remote]
+        app.controller.start(remote)
+        try await wait("download") { app.audioHolds[remote] == 1 }
+        app.controller.cancel(remote)
+        precondition(app.cancelledDownloads == [remote], "its download stops with it")
+        app.controller.start(here)
+        try await wait("the next note") { !app.controller.isBusy(here) }
+        precondition(app.labels(here) != nil)
+
+        // The player's own download goes on.
+        app.isDownloadingForPlayer = true
+        app.downloads = [remote]
+        app.controller.start(remote)
+        try await wait("download") { app.audioHolds[remote] == 1 }
+        app.controller.cancel(remote)
+        precondition(app.cancelledDownloads == [remote])
+        app.downloads = []
+        try await wait("release") { app.audioHolds[remote] == 0 }
+    }
+
+    @MainActor
+    static func testFindingSpeakersAgainEndsUndo() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (app, id) = try await labelled(root)
+        guard let undo = app.controller.edit(id, transcript: transcript, { $0.merge(2, into: 1) }) else {
+            preconditionFailure("merged")
+        }
+        app.controller.start(id)
+        try await wait("again") { !app.controller.isBusy(id) }
+        app.controller.edit(id, transcript: transcript) { $0.rename(1, to: "민지") }
+        app.controller.restore(undo, for: id, transcript: transcript)
+        precondition(app.labels(id)?.speaker(1)?.name == "민지", "an earlier run's undo doesn't replace new labels")
+
+        // A summary right after the transcript changed still gets the names.
+        let changed = transcript + " 끝이에요"
+        let fitted = await app.controller.fittedLabels(for: id, transcript: changed)
+        precondition(fitted?.transcript == changed && fitted?.speaker(1)?.name == "민지")
+        let none = await app.controller.fittedLabels(for: UUID(), transcript: changed)
+        precondition(none == nil)
+    }
+
+    @MainActor
+    static func testSummaryNames() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let app = App(root)
+        app.transcripts[id] = transcript
+        app.controller.start(id)
+        try await wait("labels") { !app.controller.isBusy(id) }
+        precondition(!app.controller.summaryNamesChanged(id, transcript: transcript), "no summary used the names")
+        app.controller.summaryMade(id, names: SpeakerLabelController.summaryNames(app.labels(id)!))
+        precondition(!app.controller.summaryNamesChanged(id, transcript: transcript))
+        app.controller.edit(id, transcript: transcript) { $0.rename(1, to: "민지") }
+        precondition(app.controller.summaryNamesChanged(id, transcript: transcript))
+        app.controller.acceptSummaryNames(id, transcript: transcript)
+        precondition(!app.controller.summaryNamesChanged(id, transcript: transcript))
+    }
+
+    @MainActor
+    static func labelled(_ root: URL) async throws -> (App, UUID) {
+        let id = UUID()
+        let app = App(root)
+        app.transcripts[id] = transcript
+        app.controller.start(id)
+        try await wait("labels") { !app.controller.isBusy(id) }
+        return (app, id)
+    }
+
+    @MainActor
+    static func testTypingInTurns() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (app, id) = try await labelled(root)
+        let turns = app.labels(id)!.turns.map(\.id)
+        let typed = app.controller.type("네 저는 목요일까지 할게요", in: turns[1], of: id, transcript: transcript)
+        precondition(typed == transcript.replacingOccurrences(of: "금요일", with: "목요일"))
+        app.transcripts[id] = typed
+        precondition(app.labels(id)?.turns.map(\.id) == turns)
+        precondition(app.controller.type("네 저는 목요일까지 할게요", in: turns[1], of: id, transcript: typed!) == nil,
+                     "nothing to save")
+
+        // The transcript was replaced while something typed waited.
+        precondition(app.controller.type("옛 글", in: turns[0], of: id, transcript: "다른 기기에서 온 새 글") == nil,
+                     "what was typed in the old transcript never replaces the new one")
+
+        // Every turn cleared: the labels go, and the note can have new ones.
+        var text = typed!
+        while let turn = app.controller.labels(for: id, transcript: text)?.turns.first {
+            text = app.controller.type("", in: turn.id, of: id, transcript: text)!
+        }
+        precondition(text.trimmingCharacters(in: .whitespaces).isEmpty && !app.controller.hasLabels(id))
+        precondition(SpeakerLabelStore(directory: root.appendingPathComponent("Notes")).load(id) == nil)
+    }
+
+    @MainActor
+    static func testUndoAfterTyping() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (app, id) = try await labelled(root)
+        app.controller.summaryMade(id, names: ["화자 1"])
+        guard let before = app.controller.edit(id, transcript: transcript, { $0.rename(1, to: "민지") }) else {
+            preconditionFailure("renamed")
+        }
+        app.controller.summaryMade(id, names: ["민지"])
+        let turn = app.labels(id)!.turns[1].id
+        let typed = app.controller.type("네 저는 목요일까지 할게요", in: turn, of: id, transcript: transcript)!
+        app.transcripts[id] = typed
+
+        app.controller.restore(before, for: id, transcript: typed)
+        precondition(app.labels(id)?.speaker(1)?.name == "민지", "the labels on screen stay until the others fit")
+        try await wait("undo") { app.labels(id)?.speaker(1)?.name == nil }
+        precondition(app.labels(id)?.transcript == typed, "what was typed stays")
+        precondition(app.controller.summaryNamesChanged(id, transcript: typed),
+                     "the summary still says the name that was undone")
+    }
+
+    @MainActor
+    static func testHiding() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (app, id) = try await labelled(root)
+        precondition(app.controller.hiddenSpeakerCount(id) == nil)
+        app.controller.setHidden(true, for: id)
+        precondition(app.controller.hiddenSpeakerCount(id) == 2 && app.labels(id)?.isHidden == true)
+        let typed = transcript + " 끝"
+        app.controller.update(id, transcript: typed)
+        precondition(app.controller.hiddenSpeakerCount(id) == 2, "the row stays while labels are fitted")
+        app.transcripts[id] = typed
+        try await wait("fitting") { app.labels(id) != nil }
+        precondition(app.labels(id)?.isHidden == true)
+        app.controller.setHidden(false, for: id)
+        precondition(app.labels(id)?.isHidden == false)
+    }
+
+    static func file(_ path: String, _ text: String) -> (SpeakerLabelModelFile, Data) {
+        let data = Data(text.utf8)
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return (.init(source: .speaker, remotePath: path, path: path, bytes: Int64(data.count), sha256: hash), data)
+    }
+
+    final class Downloads: @unchecked Sendable {
+        private let lock = NSLock()
+        private var contents: [String: Data]
+        private var requested: [String] = []
+
+        init(_ contents: [String: Data]) { self.contents = contents }
+
+        var requests: [String] { lock.withLock { requested } }
+        func set(_ path: String, _ data: Data?) { lock.withLock { contents[path] = data } }
+
+        func fetch(_ source: URL, _ destination: URL, _ progress: (Int64) -> Void) throws {
+            let path = source.lastPathComponent
+            let data = lock.withLock {
+                requested.append(path)
+                return contents[path]
+            }
+            guard let data else { throw URLError(.notConnectedToInternet) }
+            progress(Int64(data.count))
+            try data.write(to: destination)
+        }
+    }
+
+    @MainActor
+    static func testModelDownload() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (first, firstData) = file("speaker/a.bin", "synthetic one")
+        let (second, secondData) = file("words/nested/b.bin", "synthetic two")
+        let downloads = Downloads(["a.bin": firstData])
+        let store = SpeakerLabelModelStore(rootDirectory: root, files: [first, second])
+        let installer = SpeakerLabelModelInstaller(store: store) { try downloads.fetch($0, $1, $2) }
+
+        do {
+            try await installer.install { _ in }
+            preconditionFailure("the second file can't be downloaded")
+        } catch { precondition(error as? SpeakerLabelModelInstallError == .download) }
+        precondition(!store.isInstalled, "half a model isn't installed")
+
+        downloads.set("b.bin", Data("synthetic 2wo".utf8))
+        do {
+            try await installer.install { _ in }
+            preconditionFailure("a changed file is refused")
+        } catch { precondition(error as? SpeakerLabelModelInstallError == .verification) }
+        precondition(!store.isInstalled)
+
+        downloads.set("b.bin", secondData)
+        try await installer.install { _ in }
+        precondition(store.isInstalled && !FileManager.default.fileExists(atPath: store.partialDirectory.path))
+        precondition(downloads.requests.filter { $0 == "a.bin" }.count == 1, "a checked file isn't downloaded again")
+        precondition(first.downloadURL.absoluteString.contains(SpeakerLabelModelFile.Source.speaker.revision))
+
+        try store.delete()
+        precondition(!store.isInstalled)
+
+        // The shipped list: unique places, real checksums.
+        let files = SpeakerLabelModel.files
+        precondition(Set(files.map(\.path)).count == files.count)
+        precondition(files.allSatisfy { $0.sha256.count == 64 && $0.bytes > 0 && !$0.path.contains("..") })
+        precondition(SpeakerLabelModel.totalBytes > 700_000_000)
+    }
+
+    @MainActor
+    static func testDownloadThenLabel() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (model, data) = file("speaker/a.bin", "synthetic")
+        let downloads = Downloads([:])
+        let app = App(root, files: [model], download: { try downloads.fetch($0, $1, $2) })
+        let id = UUID()
+        app.transcripts[id] = transcript
+        precondition(app.controller.model == .notInstalled)
+        app.controller.start(id)
+        precondition(app.controller.isWaitingForModel(id))
+        try await wait("failed download") { !app.controller.isBusy(id) }
+        precondition(app.controller.notices[id] == .modelDownloadFailed(.download))
+        precondition(app.controller.modelError == .download && app.controller.model == .notInstalled)
+        precondition(app.controller.hasPartialModel, "the next try continues from it")
+        app.controller.deleteModel()
+        precondition(!app.controller.hasPartialModel && app.controller.modelError == nil)
+
+        downloads.set("a.bin", data)
+        app.controller.start(id)
+        try await wait("labels") { !app.controller.isBusy(id) }
+        precondition(app.controller.model == .installed && app.labels(id) != nil, "labelling follows the download")
+        app.controller.deleteModel()
+        precondition(app.controller.model == .notInstalled && app.labels(id) != nil, "labels outlive the model")
+
+        // Cancelling leaves nothing behind.
+        let slow = App(root, files: [model], download: { _, destination, _ in
+            try data.write(to: destination)
+            try await Task.sleep(nanoseconds: 60_000_000_000)
+        })
+        slow.controller.installModel()
+        let partial = SpeakerLabelModelStore(rootDirectory: root.appendingPathComponent("Models"), files: [model])
+        try await wait("download") {
+            FileManager.default.fileExists(atPath: partial.partialDirectory.appendingPathComponent("speaker/a.bin").path)
+        }
+        slow.controller.cancelModelInstall()
+        try await wait("cancel") { slow.controller.model == .notInstalled }
+        precondition(!partial.hasPartial && slow.controller.modelError == nil)
+    }
+
+    static func testStore() {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SpeakerLabelStore(directory: root)
+        guard case .labels(let labels) = NoteSpeakerLabels.make(transcript: transcript, timeline: timeline) else {
+            preconditionFailure("no labels")
+        }
+        let kept = UUID(), gone = UUID(), broken = UUID()
+        try! store.save(.init(labels: labels), for: kept)
+        try! store.save(.init(labels: labels), for: gone)
+        try! Data("{}".utf8).write(to: root.appendingPathComponent("\(broken.uuidString).json"))
+        try! Data().write(to: root.appendingPathComponent("other.json"))
+        precondition(store.load(broken) == nil)
+        store.sweep(keeping: [kept], savedBefore: Date().addingTimeInterval(-60))
+        precondition(store.load(gone) != nil, "a file newer than the list of notes stays")
+        store.sweep(keeping: [kept], savedBefore: Date().addingTimeInterval(60))
+        precondition(store.load(kept) != nil && store.load(gone) == nil)
+        precondition(FileManager.default.fileExists(atPath: root.appendingPathComponent("other.json").path),
+                     "only note files are swept")
+    }
+
+    static func testHelperProgress() {
+        precondition(SpeakerLabelRuntime.modelLanguage("ko") == "ko")
+        precondition(SpeakerLabelRuntime.modelLanguage("zh-Hans") == "zh" && SpeakerLabelRuntime.modelLanguage("zh_TW") == "zh")
+        precondition(SpeakerLabelRuntime.modelLanguage("auto") == nil && SpeakerLabelRuntime.modelLanguage("") == nil)
+        precondition(SpeakerLabelRuntime.modelLanguage(nil) == nil)
+        precondition(SpeakerLabelRuntime.progress(inLine: "progress 0.250") == 0.25)
+        for line in ["progress", "progress x", "progress 2", "error audio", ""] {
+            precondition(SpeakerLabelRuntime.progress(inLine: line) == nil, line)
+        }
+    }
+}

@@ -30,7 +30,7 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         precondition(!source.contains(".help(\"Transcription failed\")"))
         // Downloading only downloads; the player waits for the user to press play.
         precondition(!source.contains("playsOnAppear"))
-        precondition(source.contains("NoteAudioBar(item: item, downloader: appState.noteAudioDownloader, onMessage: { showToast($0) })"))
+        precondition(source.contains("NoteAudioBar(item: item, downloader: appState.noteAudioDownloader, onMessage: { showToast($0) }, position: playback)"))
         precondition(source.contains("appState.retryTranscription(item: item, choice: nil, comparesFirst: true)"))
         precondition(source.contains("case .needsModelSelection, .needsProviderConfiguration:"))
         precondition(source.contains("appState.openProviderSettings()"))
@@ -484,7 +484,7 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         precondition(!source.contains("LiveRecordingBadge"))
 
         // Increase Contrast: row date, badges, and detail metadata strengthen.
-        let row = block(source, from: "private struct NoteListRow: View {", to: "private struct SidebarCapsuleButtonStyle")
+        let row = block(source, from: "private struct NoteListRow: View {", to: "struct SidebarCapsuleButtonStyle")
         precondition(row.contains("@Environment(\\.colorSchemeContrast) private var colorSchemeContrast"))
         precondition(row.contains(": Color.secondary.opacity(metaOpacity(0.7))"))
         // The row draws from the shared tokens (#736 step 5), not literals;

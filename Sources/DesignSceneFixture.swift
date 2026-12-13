@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import QuillAITextCore
 import QuillAudioFormatCore
+import QuillNoteCore
 import QuillNoteSyncCore
 import QuillSummaryFormatCore
 import QuillUserIssueCore
@@ -35,6 +36,12 @@ enum DesignSceneFixture {
         /// A Hebrew title wider than the field, to check it opens at its
         /// first words (#866).
         case rightToLeftTitle
+        /// A note with speaker labels (#190), and its states: several turns
+        /// being chosen, the Edit Speakers sheet, one speaker being split,
+        /// a speaker being named, and labels hidden.
+        case speakers, speakersSelecting, speakersManage, speakersDivide, speakersRename, speakersHidden
+
+        var showsSpeakers: Bool { rawValue.hasPrefix("speakers") }
     }
 
     struct BrowserState {
@@ -98,6 +105,7 @@ enum DesignSceneFixture {
     /// selection, once the window shows the loaded list.
     @MainActor
     static func present(_ scene: Scene, in appState: AppState) {
+        saveSnapshotsIfAsked()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             MainActor.assumeIsolated {
                 appState.applyDesignScene(transcriptionCandidate: candidateTranscript, noteID: focusedNoteID)
@@ -124,6 +132,31 @@ enum DesignSceneFixture {
     static func takePendingBrowserState() -> BrowserState? {
         defer { pendingBrowserState = nil }
         return pendingBrowserState
+    }
+
+    /// With `-QuillDesignSnapshot <path prefix>`, draws each window into a
+    /// PNG and quits, for a Mac whose screen is locked. Glass and materials
+    /// don't draw this way.
+    @MainActor
+    static func saveSnapshotsIfAsked() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-QuillDesignSnapshot"),
+              arguments.indices.contains(index + 1) else { return }
+        let prefix = arguments[index + 1]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            MainActor.assumeIsolated {
+                for (number, window) in NSApp.windows.filter({ $0.isVisible && $0.frame.height > 90 }).enumerated() {
+                    guard let view = window.contentView?.superview ?? window.contentView,
+                          let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                    view.cacheDisplay(in: view.bounds, to: image)
+                    try? image.representation(using: .png, properties: [:])?
+                        .write(to: URL(fileURLWithPath: "\(prefix)-\(number).png"))
+                }
+                // Asking to quit would wait here for the app's own checks.
+                removeTemporaryFiles()
+                exit(0)
+            }
+        }
     }
 
     static func removeTemporaryFiles() {
@@ -156,6 +189,39 @@ enum DesignSceneFixture {
     """
 
     private static let lunchTranscript = "점심은 근처 국숫집으로 가기로 했어요. 열두 시 반에 일 층에서 만나요."
+
+    private static let speakerTurns: [(speaker: Int, text: String)] = [
+        (0, "그럼 시작할게요. 오늘은 출시 일정이랑 QA 범위, 두 가지만 정하면 될 것 같아요."),
+        (1, "QA는 이번 주 금요일까지 끝낼 수 있어요. 다만 iPad 쪽은 아직 손을 못 댔어요."),
+        (2, "iPad는 제가 볼게요."),
+        (0, "좋아요. 그러면 출시는 다음 주 수요일로 잡고, 문제가 생기면 월요일에 다시 이야기해요. 혹시 그 전에 확인해야 할 것이 더 있으면 지금 말씀해 주세요. 없으면 다음 안건으로 넘어갈게요."),
+        (1, "네, 알겠습니다."),
+        (2, "온보딩 문구도 그때 같이 확인하면 좋겠어요."),
+    ]
+    private static let speakerTranscript = speakerTurns.map(\.text).joined(separator: " ")
+
+    private static func seedSpeakers(_ id: UUID, layout: AppStateStorageLayout, isHidden: Bool) {
+        var segments: [SpeakerTimeline.Segment] = []
+        var words: [SpeakerTimeline.Word] = []
+        var time = 0.5
+        for turn in speakerTurns {
+            let start = time
+            for word in turn.text.split(separator: " ") {
+                words.append(.init(text: String(word), start: time, end: time + 0.35))
+                time += 0.4
+            }
+            segments.append(.init(start: start, end: time, speaker: turn.speaker))
+        }
+        guard case .labels(var labels) = NoteSpeakerLabels.make(
+            transcript: speakerTranscript, timeline: .init(duration: time, segments: segments, words: words))
+        else { return }
+        labels.rename(1, to: "민지")
+        labels.rename(2, to: "준호")
+        labels.isHidden = isHidden
+        try? SpeakerLabelStore(
+            directory: layout.speakerLabelsDirectory.appendingPathComponent(SpeakerLabelController.notesFolderName)
+        ).save(.init(labels: labels), for: id)
+    }
 
     private static func seed(_ scene: Scene, layout: AppStateStorageLayout) {
         if scene == .noRecordings { return }
@@ -207,6 +273,11 @@ enum DesignSceneFixture {
         case .summary:
             focused = note(title: "주간 제품 회의", transcript: weeklyTranscript, minutesAgo: 25, hasAudio: true)
             focused = focused.map(withSummary)
+        case .speakers, .speakersSelecting, .speakersManage, .speakersDivide, .speakersRename, .speakersHidden:
+            let item = withSummary(note(
+                title: "주간 제품 회의", transcript: speakerTranscript, minutesAgo: 25, hasAudio: true))
+            seedSpeakers(item.id, layout: layout, isHidden: scene == .speakersHidden)
+            focused = item
         case .metaLine:
             focused = note(
                 title: "주간 제품 회의",
