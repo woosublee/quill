@@ -17,12 +17,47 @@ struct CanonicalPCM16WAVTests {
             try canonicalCopyRejectsOtherFormats()
             try acceptanceStaysFixed()
             try sharedOnlyRulesHold()
+            try onlyAudioWithNoSoundIsSilent()
             print("CanonicalPCM16WAVTests passed")
         } catch {
             fputs("CanonicalPCM16WAVTests failed: \(error)\n", stderr)
             exit(1)
         }
     }
+
+    /// #959: a chunk is silent only when no 20 ms of it has sound.
+    private static func onlyAudioWithNoSoundIsSilent() throws {
+        func isSilent(_ samples: [Int16]) throws -> Bool {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(UUID().uuidString).wav")
+            defer { try? FileManager.default.removeItem(at: url) }
+            var data = try CanonicalPCM16WAV.header(dataByteCount: UInt32(samples.count * 2))
+            for sample in samples {
+                withUnsafeBytes(of: sample.littleEndian) { data.append(contentsOf: $0) }
+            }
+            try data.write(to: url)
+            return try CanonicalPCM16WAV.isSilent(at: url)
+        }
+        func check(_ samples: [Int16], _ expected: Bool, _ label: String) throws {
+            guard try isSilent(samples) == expected else {
+                throw SilenceFailure(description: label)
+            }
+        }
+        let second = 16_000
+        try check([Int16](repeating: 0, count: second), true, "digital silence")
+        try check((0..<second).map { $0 % 2 == 0 ? 2 : -2 }, true, "converter hiss")
+        // Loudest at -66 dBFS: speech this quiet was still transcribed.
+        try check((0..<second).map { $0 % 2 == 0 ? 16 : -16 }, false, "very quiet speech level")
+        var blip = [Int16](repeating: 0, count: second * 10)
+        for index in (second * 5)..<(second * 5 + 640) { blip[index] = index % 2 == 0 ? 60 : -60 }
+        try check(blip, false, "one 40 ms sound in ten seconds")
+        var tail = [Int16](repeating: 0, count: second + 100)
+        for index in second..<(second + 100) { tail[index] = 500 }
+        try check(tail, false, "sound in the last partial window")
+        try check([Int16](repeating: .min, count: 320), false, "full scale doesn't overflow")
+    }
+
+    private struct SilenceFailure: Error, CustomStringConvertible { let description: String }
 
     private static func chunk(_ id: String, _ payload: Data) -> Data {
         var data = Data(id.utf8)
