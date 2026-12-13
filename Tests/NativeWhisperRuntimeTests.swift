@@ -1,5 +1,6 @@
 import Foundation
 import QuillAITextCore
+import QuillAudioFormatCore
 import QuillUserIssueCore
 
 @main
@@ -18,6 +19,8 @@ struct NativeWhisperRuntimeTests {
         try await testRuntimeKeepsOutputJSONWithInvalidUTF8Bytes()
         try await testRuntimeKeepsStdoutWithInvalidUTF8Bytes()
         try await testRuntimeRejectsPunctuationOnlyOutputJSON()
+        try await testRuntimeDropsTextTimedInSilence()
+        try await testRuntimeReturnsNoTextForASilentRecording()
         try await testRuntimeUsesTimestampDecodingKeepsGPUEnabledAndDisablesTextContext()
         try await testRuntimePassesExplicitLanguage()
         try await testRuntimeRejectsMissingRunner()
@@ -297,6 +300,77 @@ struct NativeWhisperRuntimeTests {
                 return
             }
         }
+    }
+
+    /// #960: Whisper writes subtitle-style text for stretches with no sound.
+    /// Text timed at least half a second away from any sound goes; the rest stays.
+    private static func testRuntimeDropsTextTimedInSilence() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Sound for 2 s, silence for 6 s, sound for 2 s.
+        let audio = try writeRecording(root: root, soundSeconds: [0, 1, 8, 9], seconds: 10)
+        let before = try Data(contentsOf: audio)
+        let helper = try writeJSONHelper(root: root, segments: [
+            (0, 2_000, "첫 문장."),
+            // Words timed just inside the pause may belong to the sound.
+            (2_300, 2_300, "네."),
+            (2_600, 7_000, "자막 문구."),
+            (5_000, 5_000, "감사합니다."),
+            (7_000, 7_700, "맞아요."),
+            (8_000, 10_000, "둘째 문장."),
+            (12_000, 14_000, "끝을 넘긴 시간.")
+        ])
+        let model = try writeFile(root.appendingPathComponent("model.bin"), data: Data([1]))
+        let result = try await NativeWhisperRuntime(runnerURL: helper)
+            .transcribe(audioURL: audio, modelURL: model, languageCode: "ko")
+        assert(result.text == "첫 문장. 네. 맞아요. 둘째 문장. 끝을 넘긴 시간.", "got \(result.text)")
+        assert(try! Data(contentsOf: audio) == before, "the recording keeps its silence")
+
+        // Without times, or with audio that can't be checked, nothing goes.
+        let unreadable = try writeFile(root.appendingPathComponent("other.wav"), data: Data([2]))
+        let kept = try await NativeWhisperRuntime(runnerURL: helper)
+            .transcribe(audioURL: unreadable, modelURL: model, languageCode: "ko")
+        assert(kept.text.contains("자막 문구."), "got \(kept.text)")
+    }
+
+    /// The helper also prints its text; that copy must not come back.
+    private static func testRuntimeReturnsNoTextForASilentRecording() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let audio = try writeRecording(root: root, soundSeconds: [], seconds: 5)
+        let helper = try writeJSONHelper(root: root, segments: [(0, 5_000, "자막 문구.")])
+        let model = try writeFile(root.appendingPathComponent("model.bin"), data: Data([1]))
+        let result = try await NativeWhisperRuntime(runnerURL: helper)
+            .transcribe(audioURL: audio, modelURL: model, languageCode: "ko")
+        assert(result.text.isEmpty, "got \(result.text)")
+    }
+
+    private static func writeRecording(root: URL, soundSeconds: Set<Int>, seconds: Int) throws -> URL {
+        var data = try CanonicalPCM16WAV.header(dataByteCount: UInt32(seconds * 32_000))
+        for second in 0..<seconds {
+            let sample: Int16 = soundSeconds.contains(second) ? 2_000 : 0
+            for _ in 0..<16_000 { withUnsafeBytes(of: sample.littleEndian) { data.append(contentsOf: $0) } }
+        }
+        return try writeFile(root.appendingPathComponent("recording.wav"), data: data)
+    }
+
+    private static func writeJSONHelper(root: URL, segments: [(Int, Int, String)]) throws -> URL {
+        let json = segments
+            .map { #"{"offsets":{"from":\#($0.0),"to":\#($0.1)},"text":" \#($0.2)"}"# }
+            .joined(separator: ",")
+        return try writeHelper(root: root, body: """
+        #!/bin/sh
+        echo "[00:00:00.000 --> 00:00:05.000]  자막 문구."
+        while [ "$#" -gt 0 ]; do
+          if [ "$1" = "-of" ]; then
+            shift
+            printf '%s' '{"result":{"language":"ko"},"transcription":[\(json)]}' > "$1.json"
+            exit 0
+          fi
+          shift
+        done
+        exit 2
+        """)
     }
 
     private static func testRuntimeUsesTimestampDecodingKeepsGPUEnabledAndDisablesTextContext() async throws {
