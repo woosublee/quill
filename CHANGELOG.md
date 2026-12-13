@@ -8,6 +8,16 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.6.3] - 2026-12-13
+
+### Fixed
+
+- **On-device transcription no longer makes up text for silence.** When a recording had a long stretch with no sound at all, Qwen3-ASR and Gemma could add a short reply nobody said, and Whisper could add a subtitle credit or a thank-you. Those stretches now give no text. The recording keeps its silence, length, and playback positions.
+- **A long silence no longer makes a Qwen3-ASR 1.7B transcription fail.** The model could get stuck on a silent stretch, and the whole recording ended up without a transcript.
+
+Quiet background noise without speech can still produce a few made-up words.
+
+
 ## [1.6.2] - 2026-12-13
 
 ### Changed
