@@ -8,6 +8,21 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.6.2] - 2026-12-13
+
+### Changed
+
+- **Recordings you start inside Quill no longer type into other apps.** A recording started from the menu bar, the Note Browser's record button, a meeting reminder, or an AI tool no longer turns the selected text in the app in front into an Edit Mode instruction, and doesn't paste or copy its transcript when it stops. Its note opens as before. Recordings started with a dictation shortcut work as they did.
+- **Quill follows your accent color.** Selection rows, notices, badges, and icons that stayed blue now use the accent color set in System Settings › Appearance.
+- **The calendar title suggestion looks like the note's other notices.** It is a one-line banner with a gray calendar icon, the suggested title, Apply, and a close button.
+- **Settings reads more consistently.** Every page starts with its first card, without a large page title. "Mute audio when dictation starts", "Enable Edit Mode", and "Remind me before meetings to record" are switches, like the other controls that turn a whole feature on or off.
+- **The note's date line is easier to read.** The date, the dots between tags, and the tags are a step darker, and VoiceOver reads the whole line at once.
+
+### Fixed
+
+- **Note titles hold up better when they change on another Mac.** A title whose save failed is kept and saved again when the note closes, and a trailing space you were typing no longer saves over a rename made elsewhere.
+
+
 ## [1.6.1] - 2026-12-09
 
 ### Fixed
