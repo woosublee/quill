@@ -3211,7 +3211,7 @@ private struct NoteDetailView: View {
                     label: localizedCatalogString("Calendar suggested title"),
                     title: suggestedCalendarTitleInfo.suggested,
                     applyLabel: localizedCatalogString("Apply"),
-                    dismissLabel: localizedCatalogString("Dismiss"),
+                    strings: .mac,
                     onApply: {
                         updateTitleEditor { $0.draft = suggestedCalendarTitleInfo.applied }
                         appState.applyCalendarTitleSuggestion(item, title: suggestedCalendarTitleInfo.applied)
