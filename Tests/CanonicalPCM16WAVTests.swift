@@ -85,6 +85,25 @@ struct CanonicalPCM16WAVTests {
                 throw SilenceFailure(description: label)
             }
         }
+        // Text needs half a second of silence around it; the sound is at 2-3 s.
+        let texts: [(Int64, Int64, Bool, String)] = [
+            (0, 1_500, true, "text ending half a second before the sound"),
+            (0, 1_600, false, "text ending close to the sound"),
+            (3_500, 4_000, true, "text starting half a second after the sound"),
+            (3_300, 3_300, false, "text with no length, close to the sound"),
+            (1_000, 500, false, "text ending before it starts"),
+            (-1, 500, false, "text with a negative start"),
+            (0, .max, false, "text with a time too large to check")
+        ]
+        for (start, end, expected, label) in texts {
+            guard try CanonicalPCM16WAV.isTextTimedInSilence(
+                at: url,
+                startMilliseconds: start,
+                endMilliseconds: end
+            ) == expected else {
+                throw SilenceFailure(description: label)
+            }
+        }
     }
 
     private struct SilenceFailure: Error, CustomStringConvertible { let description: String }

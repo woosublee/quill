@@ -351,10 +351,6 @@ struct NativeWhisperRuntime {
         let language: String?
     }
 
-    /// Whisper's times can be slightly off, so a short reply next to a pause
-    /// may be timed just inside it. Text this close to any sound stays.
-    private static let silenceMarginMilliseconds: Int64 = 500
-
     /// Whisper writes subtitle credits and thanks for stretches with no sound
     /// (#960), so text timed well inside silence isn't speech. Text without
     /// times, or whose audio can't be checked, stays.
@@ -362,13 +358,11 @@ struct NativeWhisperRuntime {
         _ segment: WhisperCLIJSONV191.Segment,
         audioURL: URL
     ) -> Bool {
-        guard let offsets = segment.offsets, offsets.from >= 0,
-              offsets.from <= offsets.to,
-              offsets.to < Int64.max - silenceMarginMilliseconds else { return false }
-        return (try? CanonicalPCM16WAV.isSilent(
+        guard let offsets = segment.offsets else { return false }
+        return (try? CanonicalPCM16WAV.isTextTimedInSilence(
             at: audioURL,
-            milliseconds: max(0, offsets.from - silenceMarginMilliseconds)
-                ..< offsets.to + silenceMarginMilliseconds
+            startMilliseconds: offsets.from,
+            endMilliseconds: offsets.to
         )) ?? false
     }
 

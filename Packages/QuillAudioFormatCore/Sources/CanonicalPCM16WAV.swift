@@ -238,6 +238,26 @@ public enum CanonicalPCM16WAV {
         )
     }
 
+    /// A model's times can be slightly off, so a short reply next to a pause
+    /// may be timed just inside it. Text this close to any sound stays.
+    private static let silentTextMarginMilliseconds: Int64 = 500
+
+    /// Whether a model timed this text well inside silence, so nobody said it
+    /// (#960). Times that make no sense leave the text alone.
+    public static func isTextTimedInSilence(
+        at url: URL,
+        startMilliseconds: Int64,
+        endMilliseconds: Int64
+    ) throws -> Bool {
+        guard startMilliseconds >= 0, startMilliseconds <= endMilliseconds,
+              endMilliseconds < Int64.max - silentTextMarginMilliseconds else { return false }
+        return try isSilent(
+            at: url,
+            milliseconds: max(0, startMilliseconds - silentTextMarginMilliseconds)
+                ..< endMilliseconds + silentTextMarginMilliseconds
+        )
+    }
+
     private static func isSilent(
         at url: URL,
         layout: CanonicalPCM16WAVLayout,
