@@ -250,7 +250,7 @@ otherwise.
   `NoteEmptyStateCopy`, #697);
   the two-line settings row with one button (`QuillTwoLineActionRow`, the
   consent rows on both apps); the calendar title suggestion row with Apply and
-  close (`NoteCalendarTitleSuggestionRow`, #832); a note's two tabs (`NoteContentMode`) and the
+  close, drawn as a `NoteBanner` like the other notices (`NoteCalendarTitleSuggestionRow`, #832); a note's two tabs (`NoteContentMode`) and the
   summary field being edited (`NoteSummaryField`); the Keep/Use comparison's
   layout (side by side unless the window is compact, where a segmented picker
   shows the new side first: `NoteComparisonLayout`, `NoteComparisonSides`), its
