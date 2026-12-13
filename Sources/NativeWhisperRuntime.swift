@@ -1,5 +1,6 @@
 import Foundation
 import QuillAITextCore
+import QuillAudioFormatCore
 import QuillUserIssueCore
 
 enum NativeWhisperRuntimeError: LocalizedError, Equatable {
@@ -219,7 +220,12 @@ struct NativeWhisperRuntime {
                 throw NativeWhisperRuntimeError.processFailed(exitCode: process.terminationStatus, output: combinedOutput)
             }
 
-            if let jsonTranscript = Self.transcriptFromJSON(at: outputBase.appendingPathExtension("json")), !jsonTranscript.text.isEmpty {
+            // Text dropped as silence leaves nothing: that is the answer, not
+            // a reason to read the same text back from standard output.
+            if let jsonTranscript = Self.transcriptFromJSON(
+                at: outputBase.appendingPathExtension("json"),
+                audioURL: audioURL
+            ), !jsonTranscript.text.isEmpty || jsonTranscript.droppedSilentText {
                 return TranscriptionResult(
                     text: jsonTranscript.text,
                     spokenLanguage: SpokenLanguageResolver.resolve(
@@ -317,6 +323,7 @@ struct NativeWhisperRuntime {
     private struct JSONTranscript {
         let text: String
         let languageCode: String?
+        let droppedSilentText: Bool
     }
 
     private struct WhisperCLIJSONV191: Decodable {
@@ -325,7 +332,14 @@ struct NativeWhisperRuntime {
         }
 
         struct Segment: Decodable {
+            struct Offsets: Decodable {
+                let from: Int64
+                let to: Int64
+            }
+
             let text: String?
+            /// Milliseconds from the start of the recording.
+            let offsets: Offsets?
         }
 
         let result: Result?
@@ -337,7 +351,22 @@ struct NativeWhisperRuntime {
         let language: String?
     }
 
-    private static func transcriptFromJSON(at url: URL) -> JSONTranscript? {
+    /// Whisper writes subtitle credits and thanks for stretches with no sound
+    /// (#960), so text timed well inside silence isn't speech. Text without
+    /// times, or whose audio can't be checked, stays.
+    private static func isTimedInSilence(
+        _ segment: WhisperCLIJSONV191.Segment,
+        audioURL: URL
+    ) -> Bool {
+        guard let offsets = segment.offsets else { return false }
+        return (try? CanonicalPCM16WAV.isTextTimedInSilence(
+            at: audioURL,
+            startMilliseconds: offsets.from,
+            endMilliseconds: offsets.to
+        )) ?? false
+    }
+
+    private static func transcriptFromJSON(at url: URL, audioURL: URL) -> JSONTranscript? {
         guard let data = try? Data(contentsOf: url),
               let payload = try? JSONDecoder().decode(
                 WhisperCLIJSONV191.self,
@@ -345,14 +374,17 @@ struct NativeWhisperRuntime {
               ) else {
             return nil
         }
-        let rawText = payload.text ?? payload.transcription?
+        let segments = payload.transcription?.filter { !isTimedInSilence($0, audioURL: audioURL) }
+        let rawText = payload.text ?? segments?
             .compactMap(\.text)
             .map(WhisperDialogueDashes.removed(from:))
             .joined(separator: " ")
         guard let rawText else { return nil }
         return JSONTranscript(
             text: normalizedTranscript(rawText),
-            languageCode: payload.result?.language ?? payload.language
+            languageCode: payload.result?.language ?? payload.language,
+            droppedSilentText: payload.text == nil
+                && segments?.count != payload.transcription?.count
         )
     }
 

@@ -18,6 +18,7 @@ struct CanonicalPCM16WAVTests {
             try acceptanceStaysFixed()
             try sharedOnlyRulesHold()
             try onlyAudioWithNoSoundIsSilent()
+            try silenceIsCheckedInATimeRange()
             print("CanonicalPCM16WAVTests passed")
         } catch {
             fputs("CanonicalPCM16WAVTests failed: \(error)\n", stderr)
@@ -55,6 +56,54 @@ struct CanonicalPCM16WAVTests {
         for index in second..<(second + 100) { tail[index] = 500 }
         try check(tail, false, "sound in the last partial window")
         try check([Int16](repeating: .min, count: 320), false, "full scale doesn't overflow")
+    }
+
+    /// #960: Whisper text is checked against its own time range.
+    private static func silenceIsCheckedInATimeRange() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        // Silent except for the third second of four.
+        var data = try CanonicalPCM16WAV.header(dataByteCount: 4 * 32_000)
+        for frame in 0..<64_000 {
+            let sample: Int16 = (32_000..<48_000).contains(frame) ? 500 : 0
+            withUnsafeBytes(of: sample.littleEndian) { data.append(contentsOf: $0) }
+        }
+        try data.write(to: url)
+        let cases: [(Range<Int64>, Bool, String)] = [
+            (0..<2_000, true, "before the sound"),
+            (3_000..<4_000, true, "after the sound"),
+            (0..<2_020, false, "touching the sound"),
+            (2_500..<2_500, false, "no length, inside the sound"),
+            (1_000..<1_000, true, "no length, in silence"),
+            (3_500..<9_000, true, "running past the end"),
+            (4_000..<5_000, false, "after the end: nothing to judge"),
+            (-100..<1_000, false, "a negative start: nothing to judge")
+        ]
+        for (range, expected, label) in cases {
+            guard try CanonicalPCM16WAV.isSilent(at: url, milliseconds: range) == expected else {
+                throw SilenceFailure(description: label)
+            }
+        }
+        // Text needs half a second of silence around it; the sound is at 2-3 s.
+        let texts: [(Int64, Int64, Bool, String)] = [
+            (0, 1_500, true, "text ending half a second before the sound"),
+            (0, 1_600, false, "text ending close to the sound"),
+            (3_500, 4_000, true, "text starting half a second after the sound"),
+            (3_300, 3_300, false, "text with no length, close to the sound"),
+            (1_000, 500, false, "text ending before it starts"),
+            (-1, 500, false, "text with a negative start"),
+            (0, .max, false, "text with a time too large to check")
+        ]
+        for (start, end, expected, label) in texts {
+            guard try CanonicalPCM16WAV.isTextTimedInSilence(
+                at: url,
+                startMilliseconds: start,
+                endMilliseconds: end
+            ) == expected else {
+                throw SilenceFailure(description: label)
+            }
+        }
     }
 
     private struct SilenceFailure: Error, CustomStringConvertible { let description: String }

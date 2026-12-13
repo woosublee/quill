@@ -215,24 +215,76 @@ public enum CanonicalPCM16WAV {
     /// one short sound is enough to keep the audio. The file isn't changed.
     public static func isSilent(at url: URL) throws -> Bool {
         let layout = try validateFile(at: url, requireNonEmpty: false)
+        return try isSilent(at: url, layout: layout, frames: 0..<layout.frameCount)
+    }
+
+    /// The same check for one stretch of the recording, such as the time a
+    /// model gave its text (#960). A range with no length is judged by the
+    /// window it starts in, and one that starts outside the recording isn't
+    /// silent: there is nothing to judge it by.
+    public static func isSilent(at url: URL, milliseconds: Range<Int64>) throws -> Bool {
+        let layout = try validateFile(at: url, requireNonEmpty: false)
+        let framesPerMillisecond = UInt64(sampleRate) / 1_000
+        let duration = layout.frameCount / framesPerMillisecond
+        guard milliseconds.lowerBound >= 0,
+              UInt64(milliseconds.lowerBound) < duration else { return false }
+        let start = UInt64(milliseconds.lowerBound) * framesPerMillisecond
+        let end = min(UInt64(milliseconds.upperBound), duration) * framesPerMillisecond
+        let minimumEnd = start + UInt64(silentWindowFrameCount)
+        return try isSilent(
+            at: url,
+            layout: layout,
+            frames: start..<min(max(end, minimumEnd), layout.frameCount)
+        )
+    }
+
+    /// A model's times can be slightly off, so a short reply next to a pause
+    /// may be timed just inside it. Text this close to any sound stays.
+    private static let silentTextMarginMilliseconds: Int64 = 500
+
+    /// Whether a model timed this text well inside silence, so nobody said it
+    /// (#960). Times that make no sense leave the text alone.
+    public static func isTextTimedInSilence(
+        at url: URL,
+        startMilliseconds: Int64,
+        endMilliseconds: Int64
+    ) throws -> Bool {
+        guard startMilliseconds >= 0, startMilliseconds <= endMilliseconds,
+              endMilliseconds < Int64.max - silentTextMarginMilliseconds else { return false }
+        return try isSilent(
+            at: url,
+            milliseconds: max(0, startMilliseconds - silentTextMarginMilliseconds)
+                ..< endMilliseconds + silentTextMarginMilliseconds
+        )
+    }
+
+    private static func isSilent(
+        at url: URL,
+        layout: CanonicalPCM16WAVLayout,
+        frames: Range<UInt64>
+    ) throws -> Bool {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        try handle.seek(toOffset: layout.dataOffset)
-        let windowByteCount = silentWindowFrameCount * Int(bytesPerFrame)
-        while let data = try handle.read(upToCount: windowByteCount), !data.isEmpty {
+        try handle.seek(toOffset: layout.dataOffset + frames.lowerBound * UInt64(bytesPerFrame))
+        var remainingFrameCount = frames.upperBound - frames.lowerBound
+        while remainingFrameCount > 0 {
+            let windowFrameCount = min(remainingFrameCount, UInt64(silentWindowFrameCount))
+            remainingFrameCount -= windowFrameCount
+            let byteCount = Int(windowFrameCount) * Int(bytesPerFrame)
+            guard let data = try handle.read(upToCount: byteCount), data.count == byteCount else {
+                throw CanonicalPCM16WAVError.truncatedPayload
+            }
             var squareSum: Int64 = 0
-            var frameCount: Int64 = 0
             data.withUnsafeBytes { bytes in
-                for offset in stride(from: 0, to: bytes.count - 1, by: Int(bytesPerFrame)) {
+                for offset in stride(from: 0, to: byteCount, by: Int(bytesPerFrame)) {
                     let sample = Int64(Int16(littleEndian: bytes.loadUnaligned(
                         fromByteOffset: offset,
                         as: Int16.self
                     )))
                     squareSum += sample * sample
-                    frameCount += 1
                 }
             }
-            if squareSum > silentWindowRMS * silentWindowRMS * frameCount { return false }
+            if squareSum > silentWindowRMS * silentWindowRMS * Int64(windowFrameCount) { return false }
         }
         return true
     }
