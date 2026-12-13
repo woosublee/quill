@@ -146,7 +146,9 @@ otherwise.
 - `Packages/QuillAudioFormatCore/`: the canonical recording file (16 kHz mono
   16-bit PCM with the 44-byte WAV header), shared with the iPhone app: the
   header, validation, the canonical copy of other PCM WAV layouts, and how
-  much of a cut-off recording can be read. It also holds the audio import
+  much of a cut-off recording can be read, and whether audio has no sound at
+  all (`CanonicalPCM16WAV.isSilent`, #959: the Mac doesn't send such a chunk
+  to a Local AI model; the recording keeps its silence). It also holds the audio import
   rules (#308 on the iPhone): the import file types
   (`AudioImportFileTypes`), an imported file's recording time
   (`AudioFileRecordingTime`: its embedded date read as the end, or as the

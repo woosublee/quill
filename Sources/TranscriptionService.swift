@@ -519,7 +519,10 @@ class TranscriptionService {
                 sizing: .rawWAV,
                 checkpointStore: checkpointStore,
                 request: { chunkURL, timeout in
-                    try await execution.transcribeChunk(chunkURL, requestLanguage, timeout)
+                    // Every Local AI model can make up text for a chunk with
+                    // no sound, or loop until the whole note fails (#959).
+                    if try CanonicalPCM16WAV.isSilent(at: chunkURL) { return "" }
+                    return try await execution.transcribeChunk(chunkURL, requestLanguage, timeout)
                 },
                 progress: cloudExecutionContext?.progress ?? { _ in }
             )

@@ -203,6 +203,40 @@ public enum CanonicalPCM16WAV {
         return layout
     }
 
+    /// About -75 dBFS. Speech turned down until its loudest moment was
+    /// -66 dBFS was still transcribed, so this sits well below that (#959).
+    private static let silentWindowRMS: Int64 = 6
+    /// 20 ms.
+    private static let silentWindowFrameCount = 320
+
+    /// Whether no 20 ms window of a canonical recording is louder than about
+    /// -75 dBFS. Speech models make up text for such audio, so a caller can
+    /// skip the request. It judges by the loudest window, not the average, so
+    /// one short sound is enough to keep the audio. The file isn't changed.
+    public static func isSilent(at url: URL) throws -> Bool {
+        let layout = try validateFile(at: url, requireNonEmpty: false)
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        try handle.seek(toOffset: layout.dataOffset)
+        let windowByteCount = silentWindowFrameCount * Int(bytesPerFrame)
+        while let data = try handle.read(upToCount: windowByteCount), !data.isEmpty {
+            var squareSum: Int64 = 0
+            var frameCount: Int64 = 0
+            data.withUnsafeBytes { bytes in
+                for offset in stride(from: 0, to: bytes.count - 1, by: Int(bytesPerFrame)) {
+                    let sample = Int64(Int16(littleEndian: bytes.loadUnaligned(
+                        fromByteOffset: offset,
+                        as: Int16.self
+                    )))
+                    squareSum += sample * sample
+                    frameCount += 1
+                }
+            }
+            if squareSum > silentWindowRMS * silentWindowRMS * frameCount { return false }
+        }
+        return true
+    }
+
     /// Copies 16 kHz mono 16-bit PCM audio from a WAV file whose header is
     /// not the plain 44-byte form (for example extra JUNK or LIST chunks, or
     /// WAVE_FORMAT_EXTENSIBLE) into a canonical WAV. Other formats are

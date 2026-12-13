@@ -8,6 +8,7 @@ import QuillProviderCore
 struct TranscriptionServiceLocalAITests {
     static func main() async throws {
         try await routesWAVThroughChunkedLocalAI()
+        try await silentChunksAreNotSentToTheModel()
         try await missingModelStopsBeforeAudioPreparation()
         try await convertedImportUsesInMemoryCheckpointAndCleansUp()
         try await runtimeFailureMapsToLocalIssueWithoutContent()
@@ -40,6 +41,37 @@ struct TranscriptionServiceLocalAITests {
             "60 s cap and fixed local timeout"
         )
         try expectEqual(store.savedCount(), 3, "durable checkpoint used for canonical WAV")
+    }
+
+    /// #959: models make up text for a chunk with no sound, or loop until the
+    /// whole transcription fails. Such a chunk counts as done with no text.
+    private static func silentChunksAreNotSentToTheModel() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let calls = CallLog()
+        let execution = makeExecution(
+            prepareAudio: { url in .init(fileURL: url, cleanup: {}) },
+            transcribeChunk: { url, _, _ in
+                calls.append("\(try frameCount(url))")
+                return "part"
+            }
+        )
+        // 60 s of tone, 150 s of silence, 60 s of tone.
+        let mixed = try writeTone(in: root, seconds: 270, silentSeconds: 60..<210)
+        let before = try Data(contentsOf: mixed)
+        let store = RecordingCheckpointStore()
+        let result = try await makeService(execution: execution, checkpointStore: store)
+            .transcribe(fileURL: mixed)
+        let sent = calls.values().count
+        try expectEqual(result.text, Array(repeating: "part", count: sent).joined(separator: " "), "only sent chunks give text")
+        try expectEqual(sent >= 2 && sent < store.savedCount(), true, "silent chunks are saved as done but not sent")
+        try expectEqual(try Data(contentsOf: mixed) == before, true, "the recording keeps its silence")
+
+        let silent = try writeTone(in: root, seconds: 90, silentSeconds: 0..<90)
+        let empty = try await makeService(execution: execution, checkpointStore: RecordingCheckpointStore())
+            .transcribe(fileURL: silent)
+        try expectEqual(empty.text, "", "a silent recording has no transcript")
+        try expectEqual(calls.values().count, sent, "a silent recording sends nothing")
     }
 
     private static func missingModelStopsBeforeAudioPreparation() async throws {
@@ -225,13 +257,19 @@ struct TranscriptionServiceLocalAITests {
         ).makeTranscriptionService(cloudExecutionContext: context)
     }
 
-    private static func writeTone(in root: URL, seconds: Int) throws -> URL {
+    private static func writeTone(
+        in root: URL,
+        seconds: Int,
+        silentSeconds: Range<Int> = 0..<0
+    ) throws -> URL {
         let frames = seconds * 16_000
         var data = try CanonicalPCM16WAV.header(dataByteCount: UInt32(frames * 2))
         var payload = Data(count: frames * 2)
         payload.withUnsafeMutableBytes { raw in
             let samples = raw.bindMemory(to: Int16.self)
-            for index in 0..<frames { samples[index] = Int16(littleEndian: 2_000) }
+            for index in 0..<frames {
+                samples[index] = silentSeconds.contains(index / 16_000) ? 0 : Int16(littleEndian: 2_000)
+            }
         }
         data.append(payload)
         let url = root.appendingPathComponent("\(UUID().uuidString).wav")
