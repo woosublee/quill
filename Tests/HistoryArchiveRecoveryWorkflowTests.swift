@@ -3,6 +3,8 @@ import Foundation
 #if !QUILL_GROUPED_TEST_RUNNER
 @main
 #endif
+/// On the main actor, where the workflow changes its state (#964).
+@MainActor
 struct HistoryArchiveRecoveryWorkflowTests {
     static func main() async throws {
         try testArchiveAdmissionRejectsEveryApplicationActivity()
@@ -888,7 +890,7 @@ struct HistoryArchiveRecoveryWorkflowTests {
         }
     }
 
-    private static func recoverySnapshotDescriptor(
+    nonisolated private static func recoverySnapshotDescriptor(
         id: UUID,
         root: URL,
         status: HistoryRecoverySnapshotStatus = .available,
@@ -960,7 +962,7 @@ struct HistoryArchiveRecoveryWorkflowTests {
         }
     }
 
-    private static func archiveDependencies(
+    nonisolated private static func archiveDependencies(
         root: URL,
         storeRecorder: ArchiveStoreFactoryRecorder,
         transitionRecorder: ArchiveTransitionRecorder
@@ -982,7 +984,7 @@ struct HistoryArchiveRecoveryWorkflowTests {
         return dependencies
     }
 
-    private static func archiveTransitionResult(
+    nonisolated private static func archiveTransitionResult(
         root: URL
     ) -> HistoryArchiveTransitionResult {
         let snapshotID = UUID()
@@ -1004,7 +1006,7 @@ struct HistoryArchiveRecoveryWorkflowTests {
 
     private static func waitUntil(
         timeout: TimeInterval = 2,
-        _ condition: @escaping @Sendable () -> Bool
+        _ condition: @MainActor () -> Bool
     ) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
