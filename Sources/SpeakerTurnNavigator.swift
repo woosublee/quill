@@ -16,8 +16,8 @@ final class SpeakerTurnNavigator {
     var selection: (anchor: SpeakerTextPlace, head: SpeakerTextPlace)?
     /// The end of a turn's own selection that stays while Shift extends it.
     var extendedFrom: SpeakerTextPlace?
-    /// Where the cursor was before a click, by the click's number.
-    var left: (anchor: SpeakerTextPlace, event: Int)?
+    /// What was selected before a click, by the click's number.
+    var left: (turn: UUID, range: NSRange, event: Int)?
     /// Has the keyboard while a selection runs over several turns.
     weak var host: SpeakerSelectionHost?
     /// How long a turn's text is, also for one that has no view.

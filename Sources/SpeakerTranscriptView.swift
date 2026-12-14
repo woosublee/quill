@@ -502,9 +502,7 @@ private struct SpeakerTurnText: NSViewRepresentable {
         }
 
         func leave() {
-            if let view, let parent {
-                parent.navigator.leaves(.init(turn: parent.id, offset: view.selectedRange().location))
-            }
+            if let view, let parent { parent.navigator.leaves(parent.id, view.selectedRange()) }
             commit(isLeaving: true)
         }
 

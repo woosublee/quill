@@ -261,6 +261,19 @@ struct SpeakerTurnNavigatorTests {
         list.put(1, in: 1)
         precondition(list.painted.isEmpty && list.navigator.selection == nil, "Another place takes the keyboard")
         precondition(!list.host.acceptsFirstResponder)
+
+        // Shift-click: what was selected stays, whichever way it goes.
+        list.navigator.left = (list.ids[1], NSRange(location: 1, length: 2), 0)
+        precondition(list.navigator.extend(to: .init(turn: list.ids[0], offset: 2), in: list.views[0]))
+        list.expectSelection([0: NSRange(location: 2, length: 1), 1: NSRange(location: 0, length: 3)], "Upwards")
+        list.navigator.left = (list.ids[1], NSRange(location: 1, length: 2), 0)
+        precondition(list.navigator.extend(to: .init(turn: list.ids[2], offset: 2), in: list.views[2]))
+        list.expectSelection([1: NSRange(location: 1, length: 2), 2: NSRange(location: 0, length: 2)], "Downwards")
+        // Back in the turn a selection over several started in.
+        list.put(0, in: 2)
+        list.navigator.left = (list.ids[2], NSRange(location: 1, length: 0), 0)
+        precondition(list.navigator.extend(to: .init(turn: list.ids[2], offset: 4), in: list.views[2]))
+        precondition(list.views[2].selectedRange() == NSRange(location: 1, length: 3) && list.painted.isEmpty)
         _ = list.navigator.selectAll()
         list.navigator.order.removeLast()
         precondition(list.navigator.selectedPlaces == nil, "Its last turn is gone")
