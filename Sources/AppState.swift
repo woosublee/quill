@@ -552,6 +552,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private let disableAutoPasteStorageKey = "disable_auto_paste"
     private let disablePostProcessingStorageKey = "disable_post_processing"
     private let disableMeetingSummaryStorageKey = "disable_meeting_summary"
+    private static let disableSpeakerLabelsStorageKey = "disable_speaker_labels"
     private let transcriptionLanguageStorageKey = "transcription_language"
     private let outputLanguageStorageKey = "output_language"
     private let localTranscriptionModelStorageKey = AppState.localTranscriptionModelStorageKeyName
@@ -1311,6 +1312,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
         didSet {
             UserDefaults.standard.set(disablePostProcessing, forKey: disablePostProcessingStorageKey)
             noteWorkSettingChanged()
+        }
+    }
+
+    /// Hides the speaker button (#190). Speakers already found stay.
+    @Published var disableSpeakerLabels = UserDefaults.standard.bool(forKey: AppState.disableSpeakerLabelsStorageKey) {
+        didSet {
+            UserDefaults.standard.set(disableSpeakerLabels, forKey: Self.disableSpeakerLabelsStorageKey)
         }
     }
 

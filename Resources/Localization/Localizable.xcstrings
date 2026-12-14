@@ -15219,6 +15219,22 @@
         }
       }
     },
+    "Cancel speaker model download": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel speaker model download"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화자 모델 다운로드 취소"
+          }
+        }
+      }
+    },
     "No Fallback Model": {
       "localizations": {
         "en": {
@@ -23727,6 +23743,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "화자 나누기"
+          }
+        }
+      }
+    },
+    "Delete Speakers…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Speakers…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화자 정보 삭제…"
+          }
+        }
+      }
+    },
+    "Delete the speakers?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the speakers?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화자 정보를 삭제할까요?"
+          }
+        }
+      }
+    },
+    "The names and corrections you made are deleted. The transcript stays the same, and you can find the speakers again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The names and corrections you made are deleted. The transcript stays the same, and you can find the speakers again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "붙인 이름과 고친 내용이 삭제돼요. 전사문은 그대로 남고, 화자는 다시 나눌 수 있어요."
+          }
+        }
+      }
+    },
+    "Speakers are off. Speakers already labelled in your notes stay.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speakers are off. Speakers already labelled in your notes stay."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화자 분리가 꺼져 있어요. 이미 나눈 화자는 그대로 남아요."
+          }
+        }
+      }
+    },
+    "Show the speakers first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the speakers first."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "먼저 화자 보기를 눌러 주세요."
+          }
+        }
+      }
+    },
+    "Turn on Speakers in Settings › Models first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Speakers in Settings › Models first."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "먼저 설정 › 모델에서 화자 분리를 켜 주세요."
           }
         }
       }

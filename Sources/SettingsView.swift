@@ -1850,7 +1850,11 @@ struct ModelsSettingsView: View {
                     meetingSummaryFeatureSection
                 }
                 SettingsCard("Speakers", icon: "person.2") {
-                    SpeakerLabelSettingsSection(speakers: appState.speakerLabels)
+                    SpeakerLabelSettingsSection(
+                        speakers: appState.speakerLabels,
+                        isOn: Binding(
+                            get: { !appState.disableSpeakerLabels },
+                            set: { appState.disableSpeakerLabels = !$0 }))
                 }
                 if !cleanupOnlyLocalAIModels.isEmpty {
                     SettingsCard("On-device model storage", icon: "internaldrive") {

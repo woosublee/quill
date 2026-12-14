@@ -17,6 +17,8 @@ public struct NoteToolbarLabels {
     /// The speaker button's label, and why it's off when it is.
     public var labelSpeakers = ""
     public var labelSpeakersUnavailable: String?
+    /// The same button's label once the note has speakers and it opens a menu.
+    public var speakers = ""
     public var delete: String
     /// Optional accessibility hints, for VoiceOver.
     public var firstActionHint: (NoteToolbarFirstAction) -> String?
@@ -88,12 +90,28 @@ public struct NoteToolbarColors {
     }
 }
 
+/// One command in a toolbar button's menu.
+public struct NoteToolbarMenuItem {
+    public var title: String
+    /// Why it can't be chosen now, or nil when it can.
+    public var unavailable: String?
+    public var action: () -> Void
+
+    public init(_ title: String, unavailable: String? = nil, action: @escaping () -> Void) {
+        self.title = title
+        self.unavailable = unavailable
+        self.action = action
+    }
+}
+
 public struct NoteToolbarActions {
     public var firstAction: (NoteToolbarFirstAction) -> Void
     public var copy: () -> Void
     public var save: () -> Void
     public var createSummary: () -> Void
     public var labelSpeakers: () -> Void
+    /// The menu of a note with speakers, in groups with a line between them.
+    public var speakerMenu: [[NoteToolbarMenuItem]]
     public var delete: () -> Void
 
     public init(
@@ -102,6 +120,7 @@ public struct NoteToolbarActions {
         save: @escaping () -> Void,
         createSummary: @escaping () -> Void,
         labelSpeakers: @escaping () -> Void = {},
+        speakerMenu: [[NoteToolbarMenuItem]] = [],
         delete: @escaping () -> Void
     ) {
         self.firstAction = firstAction
@@ -109,6 +128,7 @@ public struct NoteToolbarActions {
         self.save = save
         self.createSummary = createSummary
         self.labelSpeakers = labelSpeakers
+        self.speakerMenu = speakerMenu
         self.delete = delete
     }
 }
@@ -208,7 +228,14 @@ public struct NoteFloatingToolbar: View {
                 }
             }
 
-            if case .button(let isEnabled) = state.speakerLabels {
+            switch state.speakerLabels {
+            case .none:
+                EmptyView()
+            case .menu(let isEnabled):
+                NoteToolbarIconMenu(groups: actions.speakerMenu, isEnabled: isEnabled, label: labels.speakers) {
+                    icon("person.2", color: isEnabled ? .primary : .secondary)
+                }
+            case .button(let isEnabled):
                 NoteToolbarIconButton(
                     action: actions.labelSpeakers,
                     isEnabled: isEnabled,
@@ -335,6 +362,56 @@ struct NoteToolbarIconButton<Label: View>: View {
         // Each button needs an AppKit view of its own for its help tag to
         // show over the transcript's text view, as before #698. The
         // toolbar-wide override already answers the text view's lookup.
+        .background(CursorView(cursor: .arrow, isInLookup: false))
+        #endif
+    }
+}
+
+/// A slot that opens a menu, looking like the buttons beside it.
+struct NoteToolbarIconMenu<Label: View>: View {
+    let groups: [[NoteToolbarMenuItem]]
+    let isEnabled: Bool
+    let label: String
+    @ViewBuilder let content: () -> Label
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Menu {
+            ForEach(groups.indices, id: \.self) { group in
+                if group > 0 { Divider() }
+                ForEach(groups[group].indices, id: \.self) { index in
+                    let item = groups[group][index]
+                    Button(action: item.action) {
+                        Text(item.title)
+                        // A second line under the title.
+                        if let unavailable = item.unavailable { Text(unavailable) }
+                    }
+                    .disabled(item.unavailable != nil)
+                }
+            }
+        } label: {
+            content()
+                #if os(macOS)
+                .frame(width: NoteFloatingToolbar.buttonSize, height: NoteFloatingToolbar.buttonSize)
+                #else
+                .frame(minWidth: NoteFloatingToolbar.buttonSize, minHeight: NoteFloatingToolbar.buttonSize)
+                #endif
+                .opacity(isEnabled ? 1 : 0.35)
+                .contentShape(Circle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(NoteToolbarButtonStyle(isHovered: isHovered && isEnabled))
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(!isEnabled)
+        .accessibilityLabel(Text(label))
+        .onHover { hovering in
+            isHovered = hovering && isEnabled
+        }
+        #if os(macOS)
+        .help(label)
+        .contentShape(Circle())
         .background(CursorView(cursor: .arrow, isInLookup: false))
         #endif
     }

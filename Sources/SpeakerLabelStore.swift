@@ -39,12 +39,30 @@ struct SpeakerLabelStore: Sendable {
         try? FileManager.default.removeItem(at: url(noteID))
     }
 
+    /// An empty file: the note's summary used speaker names that were deleted
+    /// since. The names themselves aren't kept.
+    private func namedSummaryURL(_ noteID: UUID) -> URL {
+        directory.appendingPathComponent(noteID.uuidString).appendingPathExtension("named-summary")
+    }
+
+    func hasNamedSummary(_ noteID: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: namedSummaryURL(noteID).path)
+    }
+
+    func setNamedSummary(_ isNamed: Bool, for noteID: UUID) {
+        if isNamed {
+            try? Data().write(to: namedSummaryURL(noteID))
+        } else {
+            try? FileManager.default.removeItem(at: namedSummaryURL(noteID))
+        }
+    }
+
     /// Removes files of notes that are gone. A file saved after `date`, when
     /// the notes were listed, stays: its note may be newer than the list.
     func sweep(keeping noteIDs: Set<UUID>, savedBefore date: Date) {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        for file in files where file.pathExtension == "json" {
+        for file in files where ["json", "named-summary"].contains(file.pathExtension) {
             guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
                   !noteIDs.contains(id),
                   let saved = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
@@ -59,7 +77,7 @@ struct SpeakerLabelStore: Sendable {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         let newest = files.compactMap { file -> (UUID, Date)? in
-            guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent), id != noteID,
+            guard file.pathExtension == "json", let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent), id != noteID,
                   let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             else { return nil }
             return (id, date)

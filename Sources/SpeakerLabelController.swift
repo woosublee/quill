@@ -229,7 +229,11 @@ final class SpeakerLabelController: ObservableObject {
         save(current, for: noteID)
     }
 
-    private func removeLabels(_ noteID: UUID) {
+    /// The note goes back to its plain transcript, as before its speakers
+    /// were found.
+    func removeLabels(_ noteID: UUID) {
+        // Speakers found later still differ from the ones the summary used.
+        if stored[noteID]?.summaryNames != nil { store.setNamedSummary(true, for: noteID) }
         stored[noteID] = nil
         fitted[noteID] = nil
         fitting[noteID] = nil
@@ -238,7 +242,8 @@ final class SpeakerLabelController: ObservableObject {
 
     /// The names a summary that was just made used.
     func summaryMade(_ noteID: UUID, names: [String]?) {
-        guard var current = stored[noteID], current.summaryNames != names else { return }
+        guard var current = stored[noteID] else { return store.setNamedSummary(false, for: noteID) }
+        guard current.summaryNames != names else { return }
         current.summaryNames = names
         stored[noteID] = current
         save(current, for: noteID)
@@ -358,7 +363,9 @@ final class SpeakerLabelController: ObservableObject {
         case .labels(let labels):
             loaded.insert(noteID)
             runs[noteID, default: 0] += 1
-            set(StoredSpeakerLabels(labels: labels, summaryNames: stored[noteID]?.summaryNames), for: noteID)
+            let names = stored[noteID]?.summaryNames ?? (store.hasNamedSummary(noteID) ? [] : nil)
+            set(StoredSpeakerLabels(labels: labels, summaryNames: names), for: noteID)
+            store.setNamedSummary(false, for: noteID)
             if let now = host.transcript(noteID) { update(noteID, transcript: now) }
         case .singleSpeaker:
             // Labels someone already has stay; nothing better was found.
@@ -373,6 +380,7 @@ final class SpeakerLabelController: ObservableObject {
         notices[noteID] = nil
         loaded.remove(noteID)
         removeLabels(noteID)
+        store.setNamedSummary(false, for: noteID)
     }
 
     /// When the app quits: the helper mustn't keep running without it.

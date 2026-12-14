@@ -2579,6 +2579,8 @@ private struct NoteDetailView: View {
     @State private var isSelectingTurns = false
     @State private var showSpeakerModelSheet = false
     @State private var showSpeakerSheet = false
+    @State private var asksToRedoSpeakers = false
+    @State private var asksToDeleteSpeakers = false
     @State private var recentSpeakerNames: [SpeakerNameSuggestions.Item] = []
     /// The title field's draft and what was saved, under the rules both apps
     /// share (`NoteTitleEditorState`, #697). Set to this note on appear.
@@ -3031,13 +3033,16 @@ private struct NoteDetailView: View {
         .onAppear { updateSpeakerLabels() }
         .onDisappear { undoManager?.removeAllActions(withTarget: speakerUndoTarget) }
         // New speakers end the undo steps of the earlier ones.
-        .onChange(of: speakerLabels.runs[item.id]) { _ in
-            undoManager?.removeAllActions(withTarget: speakerUndoTarget)
-            if toastUndo != nil {
-                toastMessage = nil
-                toastUndo = nil
-            }
-        }
+        .onChange(of: speakerLabels.runs[item.id]) { _ in endSpeakerUndo() }
+        .modifier(SpeakerConfirmations(
+            asksToRedo: $asksToRedoSpeakers, asksToDelete: $asksToDeleteSpeakers,
+            onRedo: requestSpeakerLabels,
+            onDelete: {
+                // Saves what was typed, such as a turn left empty, first.
+                NSApp.mainWindow?.makeFirstResponder(nil)
+                endSpeakerUndo()
+                speakerLabels.removeLabels(item.id)
+            }))
         // The transcript changed under the sheet, such as from another Mac.
         .onChange(of: noteSpeakerLabels == nil) { isGone in
             if isGone { showSpeakerSheet = false }
@@ -3064,16 +3069,7 @@ private struct NoteDetailView: View {
                 SpeakerManageSheet(
                     labels: labels,
                     suggestions: speakerNameSuggestions,
-                    redoUnavailable: speakerLabelsUnavailable(actionState),
                     onEdit: editSpeakers,
-                    onHide: {
-                        showSpeakerSheet = false
-                        speakerLabels.setHidden(true, for: item.id)
-                    },
-                    onRedo: {
-                        showSpeakerSheet = false
-                        requestSpeakerLabels()
-                    },
                     onClose: { showSpeakerSheet = false }
                 )
             }
@@ -3597,6 +3593,43 @@ private struct NoteDetailView: View {
         undoManager?.setActionName(message)
     }
 
+    private func endSpeakerUndo() {
+        undoManager?.removeAllActions(withTarget: speakerUndoTarget)
+        if toastUndo != nil {
+            toastMessage = nil
+            toastUndo = nil
+        }
+    }
+
+    /// The speaker button's menu once the note has speakers.
+    private func speakerMenu(_ actionState: NoteBrowserActionState) -> [[NoteToolbarMenuItem]] {
+        let isHidden = speakerLabels.hiddenSpeakerCount(item.id) != nil
+        let editUnavailable: String? = if isHidden {
+            localizedCatalogString("Show the speakers first.")
+        } else if noteSpeakerLabels == nil {
+            localizedCatalogString("Wait for the current work to finish.")
+        } else {
+            nil
+        }
+        return [
+            [
+                .init(localizedCatalogString("Edit Speakers…"), unavailable: editUnavailable) {
+                    showSpeakerSheet = true
+                },
+                .init(
+                    localizedCatalogString("Find Speakers Again…"),
+                    unavailable: speakerLabelsUnavailable(actionState)
+                ) { asksToRedoSpeakers = true },
+            ],
+            [
+                .init(localizedCatalogString(isHidden ? "Show Speakers" : "Hide Speakers")) {
+                    speakerLabels.setHidden(!isHidden, for: item.id)
+                },
+                .init(localizedCatalogString("Delete Speakers…")) { asksToDeleteSpeakers = true },
+            ],
+        ]
+    }
+
     /// Typing in a turn changes the note's transcript, as in the plain one.
     private func saveTyped(_ text: String, in turn: UUID) {
         guard let transcript = speakerLabels.type(text, in: turn, of: item.id, transcript: displayContent)
@@ -3607,6 +3640,12 @@ private struct NoteDetailView: View {
 
     /// Why the speakers can't be found now, or nil when they can.
     private func speakerLabelsUnavailable(_ actionState: NoteBrowserActionState) -> String? {
+        if !speakerLabels.isSupported {
+            return localizedCatalogString("Speaker labels need macOS 14 or later on a Mac with Apple silicon.")
+        }
+        if appState.disableSpeakerLabels {
+            return localizedCatalogString("Turn on Speakers in Settings › Models first.")
+        }
         if isDisplayedTranscriptBlank { return localizedCatalogString("Speakers need a transcript first.") }
         if noteWork.isActive || isGeneratingSummary || speakerLabels.isBusy(item.id)
             || appState.postProcessingNoteIDs.contains(item.id) {
@@ -3620,6 +3659,8 @@ private struct NoteDetailView: View {
     }
 
     private func requestSpeakerLabels() {
+        // A notice's Try Again can outlast the setting.
+        guard !appState.disableSpeakerLabels else { return appState.openProviderSettings() }
         if speakerLabels.model == .notInstalled {
             showSpeakerModelSheet = true
         } else {
@@ -4269,6 +4310,7 @@ private struct NoteDetailView: View {
                 save: { showFileExportSheet = true },
                 createSummary: { handleSummaryAction() },
                 labelSpeakers: { requestSpeakerLabels() },
+                speakerMenu: speakerMenu(actionState),
                 delete: { requestDelete() }
             ),
             showsCopyConfirmation: isCopied,
@@ -4290,8 +4332,10 @@ private struct NoteDetailView: View {
     /// What this note's toolbar shows, for the shared #690 table.
     private func toolbarInput(_ actionState: NoteBrowserActionState) -> NoteToolbarInput {
         var input = baseToolbarInput(actionState)
-        // Gone once the note has speakers, like ✨ with a summary.
-        if speakerLabels.isSupported, !isAudioOnly, !speakerLabels.hasLabels(item.id) || speakerLabels.isBusy(item.id) {
+        // Off in Settings, a note that has speakers keeps their menu.
+        input.hasSpeakers = speakerLabels.hasLabels(item.id)
+        if speakerLabels.isSupported, !isAudioOnly,
+           speakerLabels.isBusy(item.id) || !appState.disableSpeakerLabels {
             input.canLabelSpeakers = speakerLabelsUnavailable(actionState) == nil
         }
         input.isLabellingSpeakers = speakerLabels.isBusy(item.id)
@@ -4361,6 +4405,7 @@ private struct NoteDetailView: View {
     private func toolbarLabels(_ actionState: NoteBrowserActionState) -> NoteToolbarLabels {
         var labels = baseToolbarLabels(actionState)
         labels.labelSpeakers = localizedCatalogString("Find Speakers")
+        labels.speakers = localizedCatalogString("Speakers")
         labels.labelSpeakersUnavailable = speakerLabelsUnavailable(actionState)
         return labels
     }

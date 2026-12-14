@@ -132,21 +132,15 @@ struct SpeakerNameEditor: View {
     }
 }
 
-/// Edit Speakers: names, merging, splitting one in two, hiding, and labelling
-/// again.
+/// Edit Speakers: names, merging, and splitting one in two.
 struct SpeakerManageSheet: View {
     let labels: NoteSpeakerLabels
     let suggestions: SpeakerNameSuggestions
-    /// Why the speakers can't be found again now, or nil when they can.
-    let redoUnavailable: String?
     let onEdit: SpeakerEdit
-    let onHide: () -> Void
-    let onRedo: () -> Void
     let onClose: () -> Void
 
     @State private var renamed: Int?
     @State private var divided: Int?
-    @State private var asksToRedo = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -181,12 +175,8 @@ struct SpeakerManageSheet: View {
                 }
             }
             .frame(height: min(CGFloat(labels.speakers.count) * 56, 340))
-            HStack(spacing: QuillSpacing.space8) {
-                Button("Find Speakers Again…") { asksToRedo = true }
-                    .disabled(redoUnavailable != nil)
-                    .help(redoUnavailable ?? "")
+            HStack {
                 Spacer()
-                Button("Hide Speakers", action: onHide)
                 Button("Done", action: onClose)
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
@@ -195,12 +185,6 @@ struct SpeakerManageSheet: View {
         .padding(QuillSpacing.space24)
         .frame(width: 460)
         .onExitCommand(perform: onClose)
-        .confirmationDialog("Find the speakers again?", isPresented: $asksToRedo, titleVisibility: .visible) {
-            Button("Find Again", role: .destructive, action: onRedo)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The names and corrections you made are replaced. The transcript stays the same.")
-        }
     }
 
     private func row(_ speaker: NoteSpeakerLabels.Speaker) -> some View {
@@ -352,6 +336,35 @@ private struct SpeakerDivideView: View {
     }
 }
 
+/// The confirmations of the speaker button's menu.
+struct SpeakerConfirmations: ViewModifier {
+    @Binding var asksToRedo: Bool
+    @Binding var asksToDelete: Bool
+    let onRedo: () -> Void
+    let onDelete: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog("Find the speakers again?", isPresented: $asksToRedo, titleVisibility: .visible) {
+                Button("Find Again", role: .destructive, action: onRedo)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The names and corrections you made are replaced. The transcript stays the same.")
+            }
+            // A view of its own: two dialogs on one view show only the last.
+            .background {
+                Color.clear.confirmationDialog(
+                    "Delete the speakers?", isPresented: $asksToDelete, titleVisibility: .visible
+                ) {
+                    Button("Delete", role: .destructive, action: onDelete)
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("The names and corrections you made are deleted. The transcript stays the same, and you can find the speakers again.")
+                }
+            }
+    }
+}
+
 /// Shown the first time, before the models are here.
 struct SpeakerModelSheet: View {
     let onDownload: () -> Void
@@ -410,14 +423,22 @@ struct SpeakerModelDescription: View {
 /// Settings › Models › Speakers.
 struct SpeakerLabelSettingsSection: View {
     @ObservedObject var speakers: SpeakerLabelController
+    @Binding var isOn: Bool
     @State private var asksToDelete = false
 
     var body: some View {
         if speakers.isSupported {
-            Text("Listens to a recording and labels who said what. It runs only when you press the speaker button in a note.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("Listens to a recording and labels who said what. It runs only when you press the speaker button in a note.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Toggle("", isOn: $isOn)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .accessibilityLabel("Speakers")
+            }
             VStack(alignment: .leading, spacing: QuillSpacing.space6) {
                 HStack(spacing: QuillSpacing.space10) {
                     SpeakerModelDescription().frame(maxWidth: .infinity, alignment: .leading)
@@ -439,7 +460,9 @@ struct SpeakerLabelSettingsSection: View {
             } message: {
                 Text("Speakers already labelled in your notes stay.")
             }
-            Text("People talking at the same time may be labelled wrong.")
+            Text(isOn
+                ? "People talking at the same time may be labelled wrong."
+                : "Speakers are off. Speakers already labelled in your notes stay.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else {
@@ -465,19 +488,18 @@ struct SpeakerLabelSettingsSection: View {
                     .accessibilityLabel("Delete Model")
             }
         case .downloading(let bytes):
-            HStack(spacing: QuillSpacing.space8) {
-                Text(verbatim: LocalAIDownloadProgress(
-                    downloadedBytes: bytes, totalBytes: SpeakerLabelModel.totalBytes).localizedDisplayText())
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Button("Cancel") { speakers.cancelModelInstall() }
-                    .font(.caption)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+            ModelDownloadProgressView(
+                progress: LocalAIDownloadProgress(
+                    downloadedBytes: bytes, totalBytes: SpeakerLabelModel.totalBytes),
+                cancelLabel: "Cancel speaker model download"
+            ) {
+                speakers.cancelModelInstall()
             }
         case .notInstalled:
             HStack(spacing: QuillSpacing.space8) {
+                // Off, the model can still be deleted to free its space.
                 Button("Download") { speakers.installModel() }
+                    .disabled(!isOn)
                 if speakers.hasPartialModel {
                     Button { speakers.deleteModel() } label: { Image(systemName: "trash") }
                         .help("Delete the part already downloaded")

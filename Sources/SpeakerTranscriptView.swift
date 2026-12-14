@@ -69,6 +69,7 @@ struct SpeakerTranscriptView: View {
     @State private var lastSelected: UUID?
     @State private var playingTurn: UUID?
     @State private var canPlay = false
+    @State private var navigator = SpeakerTurnNavigator()
     @State private var renamedOnStrip: Int?
     @State private var renamedOnTurn: UUID?
     @Environment(\.colorScheme) private var colorScheme
@@ -82,6 +83,7 @@ struct SpeakerTranscriptView: View {
             .padding(.horizontal, QuillSpacing.space40)
             .padding(.top, QuillSpacing.space10)
             ScrollViewReader { scroll in
+                let _ = prepareNavigator(scroll)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: QuillSpacing.space4) {
                         ForEach(rows) { row in
@@ -156,6 +158,13 @@ struct SpeakerTranscriptView: View {
         highlightedQuote
             .flatMap { MeetingSummarySourceLocatorBridge.range(of: $0, in: labels.transcript) }
             .map { NSRange($0, in: labels.transcript) }
+    }
+
+    private func prepareNavigator(_ scroll: ScrollViewProxy) {
+        navigator.order = labels.turns.map(\.id)
+        navigator.reveal = { scroll.scrollTo($0) }
+        navigator.coveredTop = topFadeHeight
+        navigator.coveredBottom = bottomInset
     }
 
     private func show(quote: String?, _ scroll: ScrollViewProxy) {
@@ -238,6 +247,8 @@ struct SpeakerTranscriptView: View {
                 }
                 .frame(height: 20)
                 SpeakerTurnText(
+                    id: row.id,
+                    navigator: navigator,
                     text: row.text,
                     highlight: row.highlight,
                     isEditable: !isSelecting,
@@ -411,6 +422,8 @@ struct SpeakerTranscriptView: View {
 /// One turn's text, editable in place. "Different Speaker from Here" in its
 /// menu cuts it at the cursor.
 private struct SpeakerTurnText: NSViewRepresentable {
+    let id: UUID
+    let navigator: SpeakerTurnNavigator
     let text: String
     let highlight: NSRange?
     let isEditable: Bool
@@ -474,6 +487,7 @@ private struct SpeakerTurnText: NSViewRepresentable {
             }
             coordinator.shownHighlight = highlight
         }
+        navigator.register(view, for: id)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: TurnTextView, context: Context) -> CGSize? {
@@ -499,6 +513,11 @@ private struct SpeakerTurnText: NSViewRepresentable {
         var isFocused: Bool { view.map { $0.window?.firstResponder === $0 } ?? false }
 
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
+
+        func textView(_ textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            guard let parent else { return false }
+            return parent.navigator.handle(command, in: textView, of: parent.id)
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let view else { return }

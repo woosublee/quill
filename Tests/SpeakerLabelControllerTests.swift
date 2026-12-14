@@ -19,6 +19,7 @@ struct SpeakerLabelControllerTests {
         try await testTypingInTurns()
         try await testUndoAfterTyping()
         try await testHiding()
+        try await testDeletingLabels()
         try await testModelDownload()
         try await testDownloadThenLabel()
         testStore()
@@ -409,6 +410,37 @@ struct SpeakerLabelControllerTests {
         precondition(app.labels(id)?.isHidden == true)
         app.controller.setHidden(false, for: id)
         precondition(app.labels(id)?.isHidden == false)
+    }
+
+    @MainActor
+    static func testDeletingLabels() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (app, id) = try await labelled(root)
+        app.controller.setHidden(true, for: id)
+        app.controller.removeLabels(id)
+        precondition(app.labels(id) == nil && app.controller.hiddenSpeakerCount(id) == nil)
+        precondition(app.transcripts[id] == transcript, "The transcript stays")
+        precondition(App(root).labels(id) == nil, "The saved labels are gone too")
+        app.controller.start(id)
+        try await wait("labelling again") { app.labels(id) != nil }
+        precondition(app.labels(id)?.isHidden == false)
+        precondition(!app.controller.summaryNamesChanged(id, transcript: transcript), "no summary used names")
+
+        // A summary made with the deleted names is still out of date.
+        app.controller.summaryMade(id, names: SpeakerLabelController.summaryNames(app.labels(id)!))
+        app.controller.removeLabels(id)
+        let later = App(root)
+        later.transcripts[id] = transcript
+        later.controller.start(id)
+        try await wait("labelling after a restart") { later.labels(id) != nil }
+        precondition(later.controller.summaryNamesChanged(id, transcript: transcript))
+        // One made in between, without names, isn't.
+        later.controller.removeLabels(id)
+        later.controller.summaryMade(id, names: nil)
+        later.controller.start(id)
+        try await wait("labelling after a plain summary") { later.labels(id) != nil }
+        precondition(!later.controller.summaryNamesChanged(id, transcript: transcript))
     }
 
     static func file(_ path: String, _ text: String) -> (SpeakerLabelModelFile, Data) {

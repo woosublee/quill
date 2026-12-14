@@ -1027,6 +1027,16 @@ struct ModelsSettingsUIContractTests {
         precondition(modelDropdown.contains("isEditing = focused"))
 
         precondition(!localAIModelRow.isEmpty, "Missing LocalAIModelRowView source")
+        precondition(localAIModelRow.contains("ModelDownloadProgressView("))
+        precondition(
+            ((try? source("Sources/SpeakerLabelSheets.swift")) ?? "").contains("ModelDownloadProgressView("),
+            "The speaker model's download shows the same ring and cancel as the other models"
+        )
+        precondition(
+            ((try? source("Sources/NoteBrowserView.swift")) ?? "")
+                .contains("speakerLabels.isBusy(item.id) || !appState.disableSpeakerLabels {"),
+            "Turning Speakers off hides the button, except while a note is being labelled"
+        )
         precondition(localAIModelRow.contains("appState.localAIInstallState(for: model)"))
         precondition(localAIModelRow.contains("appState.pendingLocalAIModelID(for: feature)"))
         precondition(localAIModelRow.contains("model.localizedDescription()"))
@@ -1036,7 +1046,8 @@ struct ModelsSettingsUIContractTests {
         precondition(localAIModelRow.contains("appState.localAIReplacementInProgress(for: model) ?? model"))
         precondition(localAIModelRow.contains("appState.deleteLocalAIModel(model)"))
         precondition(localAIModelRow.contains("if state.isInstalling, state.progress.isCancelled"))
-        precondition(localAIModelRow.contains(".accessibilityLabel(\"Cancel Local AI model download\")"))
+        precondition(localAIModelRow.contains("cancelLabel: \"Cancel Local AI model download\""))
+        precondition(localAIModelRow.contains(".accessibilityLabel(cancelLabel)"))
         precondition(localAIModelRow.contains(".accessibilityLabel(\"Delete Model\")"))
         precondition(localAIModelRow.contains("localizedCatalogString(isSelected ? \"Selected\" : \"Not selected\")"))
         precondition(localAIModelRow.contains("QuillUserIssueView("))

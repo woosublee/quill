@@ -91,9 +91,11 @@ public struct NoteToolbarInput: Equatable, Sendable {
     /// the summary fields from `NoteToolbarSummaryInput` (#782).
     public var canCreateSummary: Bool?
     /// The transcript tab's speaker button (#190), which follows ✨'s rule:
-    /// nil when the app has none or the note already has speakers, else
+    /// nil when the app has none, else
     /// whether it can run now, before the work rules apply.
     public var canLabelSpeakers: Bool? = nil
+    /// The note has speakers: the speaker button opens their menu instead.
+    public var hasSpeakers = false
     /// The note's speakers are being found.
     public var isLabellingSpeakers = false
     /// The transcript has text to copy: a cleared transcript, or one of only
@@ -163,7 +165,10 @@ public struct NoteToolbarState: Equatable, Sendable {
     /// The speaker button, after ✨ on the transcript tab.
     public enum SpeakerLabelsSlot: Equatable, Sendable {
         case none
+        /// Finds the speakers.
         case button(isEnabled: Bool)
+        /// The note has speakers: edit, find again, hide, or delete them.
+        case menu(isEnabled: Bool)
     }
 
     public var firstSlot: FirstSlot
@@ -220,9 +225,11 @@ public struct NoteToolbarState: Equatable, Sendable {
                 isCopyEnabled: input.hasTranscriptToCopy && !work.isRunning,
                 isSaveEnabled: isSaveEnabled,
                 createSummary: createSummarySlot(input),
-                speakerLabels: input.canLabelSpeakers.map {
-                    .button(isEnabled: $0 && input.hasTranscriptToCopy && !isAnyWork)
-                } ?? .none,
+                speakerLabels: input.hasSpeakers
+                    ? .menu(isEnabled: !isAnyWork)
+                    : input.canLabelSpeakers.map {
+                        .button(isEnabled: $0 && input.hasTranscriptToCopy && !isAnyWork)
+                    } ?? .none,
                 isDeleteEnabled: isDeleteEnabled
             )
         case .summary:

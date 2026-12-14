@@ -74,8 +74,6 @@ struct LocalAIModelRowView: View {
     let selectsOnDownload: Bool
 
     @State private var showDeleteConfirmation = false
-    @State private var isHoveringProgress = false
-    @FocusState private var isCancelFocused: Bool
 
     init(
         feature: AIProcessingFeature?,
@@ -315,8 +313,28 @@ struct LocalAIModelRowView: View {
     }
 
     private var progressView: some View {
+        ModelDownloadProgressView(
+            progress: state.progress,
+            cancelLabel: "Cancel Local AI model download"
+        ) {
+            appState.cancelLocalAIInstall(installingModel)
+        }
+    }
+}
+
+/// A running model download: its size text and a ring that turns into a
+/// cancel button when hovered or focused.
+struct ModelDownloadProgressView: View {
+    let progress: LocalAIDownloadProgress
+    let cancelLabel: LocalizedStringKey
+    let onCancel: () -> Void
+
+    @State private var isHoveringProgress = false
+    @FocusState private var isCancelFocused: Bool
+
+    var body: some View {
         HStack(spacing: 8) {
-            Text(state.progress.localizedDisplayText())
+            Text(progress.localizedDisplayText())
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -324,7 +342,7 @@ struct LocalAIModelRowView: View {
                 .frame(minWidth: 104, alignment: .trailing)
 
             ZStack {
-                if let fraction = state.progress.fractionCompleted {
+                if let fraction = progress.fractionCompleted {
                     DonutProgressView(fractionCompleted: fraction)
                         .opacity((isHoveringProgress || isCancelFocused) ? 0.25 : 1)
                 } else {
@@ -332,9 +350,7 @@ struct LocalAIModelRowView: View {
                         .controlSize(.small)
                         .opacity((isHoveringProgress || isCancelFocused) ? 0.25 : 1)
                 }
-                Button {
-                    appState.cancelLocalAIInstall(installingModel)
-                } label: {
+                Button(action: onCancel) {
                     Image(systemName: "xmark")
                         .font(.system(size: 8, weight: .bold))
                 }
@@ -342,7 +358,7 @@ struct LocalAIModelRowView: View {
                 .foregroundStyle(.secondary)
                 .focused($isCancelFocused)
                 .opacity((isHoveringProgress || isCancelFocused) ? 1 : 0.001)
-                .accessibilityLabel("Cancel Local AI model download")
+                .accessibilityLabel(cancelLabel)
             }
             .frame(width: 24, height: 24)
             .contentShape(Circle())
