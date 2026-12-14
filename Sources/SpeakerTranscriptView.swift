@@ -164,14 +164,29 @@ struct SpeakerTranscriptView: View {
 
     private var strip: some View {
         HStack(spacing: QuillSpacing.space6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: QuillSpacing.space6) {
-                    ForEach(labels.speakers) { speaker in chip(speaker) }
-                }
+            // The button follows the last name, and stays in view when the
+            // names don't fit and scroll.
+            ViewThatFits(in: .horizontal) {
+                chips
+                ScrollView(.horizontal, showsIndicators: false) { chips }
             }
-            Button("Edit Speakers…", action: onManage)
-                .buttonStyle(SidebarCapsuleButtonStyle())
-                .fixedSize()
+            Button(action: onManage) {
+                Image(systemName: "pencil")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 24, height: 24)
+                    .background(QuillColor.fillChip.color(for: colorScheme), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Edit Speakers")
+            .accessibilityLabel("Edit Speakers")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var chips: some View {
+        HStack(spacing: QuillSpacing.space6) {
+            ForEach(labels.speakers) { speaker in chip(speaker) }
         }
     }
 
