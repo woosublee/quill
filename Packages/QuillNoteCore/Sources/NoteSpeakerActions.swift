@@ -38,9 +38,10 @@ public enum NoteSpeakerCommand: String, CaseIterable, Sendable {
         }
     }
 
-    /// In groups, with a line between them.
-    public static func menu(isHidden: Bool) -> [[NoteSpeakerCommand]] {
-        [[.edit, .findAgain], [isHidden ? .show : .hide, .delete]]
+    /// In groups, with a line between them. `canFind` is false on a device
+    /// that only shows and corrects speakers found elsewhere.
+    public static func menu(isHidden: Bool, canFind: Bool = true) -> [[NoteSpeakerCommand]] {
+        [canFind ? [.edit, .findAgain] : [.edit], [isHidden ? .show : .hide, .delete]]
     }
 
     /// Why Edit can't be chosen, as a copy key. `isFitting`: the labels are

@@ -184,8 +184,8 @@ otherwise.
   note's `speakers` bytes, so keep its keys), the names offered while naming
   one (`NoteSpeakerNameSuggestions`), and the menu, confirmations, names, and
   reasons the speakers can't be found (`NoteSpeakerCommand`,
-  `NoteSpeakerConfirmation`, `NoteSpeakersUnavailable`; the iPhone doesn't use
-  these yet),
+  `NoteSpeakerConfirmation`, `NoteSpeakersUnavailable`; the iPhone shows and
+  corrects speakers, and doesn't find them),
   how a note's date reads in a list row, its detail, and as an untitled
   note's name (`NoteTimestampFormatter`), a title as one line wherever it
   shows, is saved, or names a file (`NoteTitleText`: each run of line
