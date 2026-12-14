@@ -151,8 +151,11 @@ enum DesignSceneFixture {
                           let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
                     view.cacheDisplay(in: view.bounds, to: image)
                     do {
-                        try image.representation(using: .png, properties: [:])?
-                            .write(to: URL(fileURLWithPath: "\(prefix)-\(number).png"))
+                        guard let data = image.representation(using: .png, properties: [:]) else {
+                            isSaved = false
+                            continue
+                        }
+                        try data.write(to: URL(fileURLWithPath: "\(prefix)-\(number).png"))
                     } catch { isSaved = false }
                 }
                 // Asking to quit would wait here for the app's own checks.

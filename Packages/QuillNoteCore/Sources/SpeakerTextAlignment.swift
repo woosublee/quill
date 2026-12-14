@@ -43,19 +43,21 @@ enum SpeakerTextAlignment {
             previous = (anchor.source + runLength, anchor.target + runLength)
         }
         matchGap(source, previous.source..<sourceEnd, target, previous.target..<targetEnd, into: &matches)
-        return (filled(matches, sourceCount: source.count), matchedInRuns(matches))
+        return (filled(matches, sourceCount: source.count), matchedInRuns(matches, sourceCount: source.count))
     }
 
     /// How many characters match with their neighbours. Single letters match
-    /// here and there in any two texts of the same script.
-    private static func matchedInRuns(_ matches: [Int?]) -> Int {
+    /// here and there in any two texts of the same script. A text shorter than
+    /// a run counts when all of it is there.
+    private static func matchedInRuns(_ matches: [Int?], sourceCount: Int) -> Int {
+        let shortest = min(shortestRun, sourceCount, matches.count)
         var total = 0, length = 0
         var previous: Int?
         for match in matches + [nil] {
             if let match, let previous, match == previous + 1 {
                 length += 1
             } else {
-                if length >= shortestRun { total += length }
+                if length >= shortest { total += length }
                 length = match == nil ? 0 : 1
             }
             previous = match

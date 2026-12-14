@@ -264,8 +264,11 @@ struct NoteSpeakerLabelsTests {
             NoteSpeakerLabels.self, from: JSONSerialization.data(withJSONObject: object))
         precondition(!huge.isValid, "a broken length doesn't overflow")
         // Very short, but word for word the same.
-        guard case .labels = NoteSpeakerLabels.make(transcript: "I do", timeline: timeline([(0, "I"), (1, "do")], gap: 0.2).longer())
+        guard case .labels(let short) = NoteSpeakerLabels.make(
+            transcript: "I do", timeline: timeline([(0, "I"), (1, "do")], gap: 0.2).longer())
         else { preconditionFailure("an exact match is enough") }
+        precondition(short.fitted(to: "I do too")?.speakers.count == 2, "also once something is added")
+        precondition(short.fitted(to: "Something else") == nil)
     }
 
     /// Another language in the same script shares letters, not words.
@@ -309,8 +312,14 @@ struct NoteSpeakerLabelsTests {
         labels.rename(1, to: "Mina")
         record.setLabels(labels, at: later)
         precondition(record.editedAt == later && record.summarySpeakersChanged(now: labels))
-        precondition(labels.summarySpeakers.contains("Mina") && labels.summarySpeakers.contains("\n2"),
+        precondition(labels.summarySpeakers[0].hasPrefix("Mina\n") && labels.summarySpeakers[1].hasPrefix("\n2\n"),
                      "numbers don't depend on the app's language")
+
+        // Part of a turn given to the next speaker: the same order of speakers.
+        var moved = labels
+        moved.split(moved.turns[0].id, at: moved.turns[0].length / 2, to: .speaker(2))
+        precondition(moved.turns.map(\.speaker) == labels.turns.map(\.speaker))
+        precondition(moved.summarySpeakers != labels.summarySpeakers, "the summary may name the wrong one")
 
         let data = try! JSONEncoder().encode(record)
         precondition(try! JSONDecoder().decode(NoteSpeakerRecord.self, from: data) == record && record.isValid)

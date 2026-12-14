@@ -59,6 +59,9 @@ struct SpeakerLabelControllerTests {
         var transcripts: [UUID: String] = [:]
         var audioHolds: [UUID: Int] = [:]
         var hasAudio = true
+        /// Requests for a recording: all so far, and those still waiting.
+        var audioAsked = 0
+        var audioRequests = 0
         /// While set, the recording is in iCloud and its download hangs.
         var downloads = Set<UUID>()
         var isDownloadingForPlayer = false
@@ -73,6 +76,9 @@ struct SpeakerLabelControllerTests {
             controller.host = .init(
                 transcript: { [unowned self] in transcripts[$0] },
                 audio: { [unowned self] id in
+                    audioAsked += 1
+                    audioRequests += 1
+                    defer { audioRequests -= 1 }
                     while downloads.contains(id) { try? await Task.sleep(nanoseconds: 2_000_000) }
                     return hasAudio ? URL(fileURLWithPath: "/synthetic.wav") : nil
                 },
@@ -708,6 +714,15 @@ struct SpeakerLabelControllerTests {
         try await wait("the next note") { app.labels(ready) != nil }
         precondition(app.downloads == [slow] && app.cancelledDownloads.isEmpty, "the player's download goes on")
         app.downloads = []
+        try await wait("the player's download") { app.audioRequests == 0 }
+
+        // Cancelled right away, before its download was asked for.
+        app.isDownloadingForPlayer = false
+        let asked = app.audioAsked
+        app.controller.start(slow)
+        app.controller.cancel(slow)
+        try await Task.sleep(nanoseconds: 30_000_000)
+        precondition(app.audioAsked == asked, "nothing is downloaded")
     }
 
     static func testStore() {

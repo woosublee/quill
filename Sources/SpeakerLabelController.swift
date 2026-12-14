@@ -158,13 +158,14 @@ final class SpeakerLabelController: ObservableObject {
             fitting[noteID] = nil
             return
         }
-        guard fitting[noteID] != transcript else { return }
+        func isWaiting() -> Bool { fitting[noteID].map { $0.utf16.elementsEqual(transcript.utf16) } ?? false }
+        guard !isWaiting() else { return }
         fitting[noteID] = transcript
         Task {
             let result = await Task.detached(priority: .userInitiated) { base.fitted(to: transcript) }.value
             // Only the newest transcript's answer, for labels that are still
             // the ones it started from.
-            guard fitting[noteID] == transcript else { return }
+            guard isWaiting() else { return }
             fitting[noteID] = nil
             guard stored[noteID]?.labels == base else { return update(noteID, transcript: transcript) }
             if let result { fitted[noteID] = result }
@@ -378,10 +379,12 @@ final class SpeakerLabelController: ObservableObject {
         // Someone else's download goes on after a cancel, but the next note
         // doesn't wait for it.
         let waiting = AsyncStream<URL?> { continuation in
-            Task {
-                continuation.yield(await host.audio(noteID))
+            let request = Task {
+                // Cancelled before it began: no download starts.
+                if !Task.isCancelled { continuation.yield(await host.audio(noteID)) }
                 continuation.finish()
             }
+            continuation.onTermination = { if case .cancelled = $0 { request.cancel() } }
         }
         var audio: URL?
         for await url in waiting { audio = url }
