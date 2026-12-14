@@ -8,13 +8,15 @@ import Foundation
 /// the gaps between those are compared character by character.
 enum SpeakerTextAlignment {
     private static let runLength = 6
+    private static let shortestRun = 4
     private static let largestGap = 1_500_000
 
     /// For each character of `target`, the index in `source` it matches or
-    /// sits next to, in order. Nil only when `source` is empty.
-    static func sourceIndices(for target: [Character], in source: [Character]) -> [Int]? {
+    /// sits next to, in order, and how many match in runs. Nil only when
+    /// `source` is empty.
+    static func align(_ target: [Character], to source: [Character]) -> (indices: [Int], matched: Int)? {
         guard !source.isEmpty else { return nil }
-        guard !target.isEmpty else { return [] }
+        guard !target.isEmpty else { return ([], 0) }
         var matches = [Int?](repeating: nil, count: target.count)
 
         var start = 0
@@ -40,7 +42,24 @@ enum SpeakerTextAlignment {
             previous = (anchor.source + runLength, anchor.target + runLength)
         }
         matchGap(source, previous.source..<sourceEnd, target, previous.target..<targetEnd, into: &matches)
-        return filled(matches, sourceCount: source.count)
+        return (filled(matches, sourceCount: source.count), matchedInRuns(matches))
+    }
+
+    /// How many characters match with their neighbours. Single letters match
+    /// here and there in any two texts of the same script.
+    private static func matchedInRuns(_ matches: [Int?]) -> Int {
+        var total = 0, length = 0
+        var previous: Int?
+        for match in matches + [nil] {
+            if let match, let previous, match == previous + 1 {
+                length += 1
+            } else {
+                if length >= shortestRun { total += length }
+                length = match == nil ? 0 : 1
+            }
+            previous = match
+        }
+        return total
     }
 
     private struct Anchor { let source: Int; let target: Int }

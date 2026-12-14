@@ -3062,8 +3062,7 @@ private struct NoteDetailView: View {
             asksToRedo: $asksToRedoSpeakers, asksToDelete: $asksToDeleteSpeakers,
             onRedo: requestSpeakerLabels,
             onDelete: {
-                // Saves what was typed, such as a turn left empty, first.
-                NSApp.mainWindow?.makeFirstResponder(nil)
+                SpeakerLabelController.askToSaveTyping(in: item.id)
                 endSpeakerUndo()
                 speakerLabels.removeLabels(item.id)
             }))
@@ -3533,6 +3532,7 @@ private struct NoteDetailView: View {
                 }
                 if let labels = noteSpeakerLabels, !labels.isHidden {
                     SpeakerTranscriptView(
+                        noteID: item.id,
                         labels: labels,
                         suggestions: speakerNameSuggestions,
                         highlightedQuote: highlightedSourceQuote,
@@ -3627,32 +3627,27 @@ private struct NoteDetailView: View {
     /// The speaker button's menu once the note has speakers.
     private func speakerMenu(_ actionState: NoteBrowserActionState) -> [[NoteToolbarMenuItem]] {
         let isHidden = speakerLabels.hiddenSpeakerCount(item.id) != nil
-        let editUnavailable: String? = if isHidden {
-            localizedCatalogString("Show the speakers first.")
-        } else if noteSpeakerLabels == nil {
-            localizedCatalogString("Wait for the current work to finish.")
-        } else {
-            nil
+        return NoteSpeakerCommand.menu(isHidden: isHidden).map { group in
+            group.map { command in
+                let unavailable: String? = switch command {
+                case .edit:
+                    NoteSpeakerCommand.editUnavailableKey(isHidden: isHidden, isFitting: noteSpeakerLabels == nil)
+                        .map { localizedCatalogString($0) }
+                case .findAgain: speakerLabelsUnavailable(actionState)
+                case .hide, .show, .delete: nil
+                }
+                return .init(localizedCatalogString(command.titleKey), unavailable: unavailable) { run(command) }
+            }
         }
-        return [
-            [
-                .init(localizedCatalogString("Edit Speakers…"), unavailable: editUnavailable) {
-                    showSpeakerSheet = true
-                },
-                .init(
-                    localizedCatalogString("Find Speakers Again…"),
-                    unavailable: speakerLabelsUnavailable(actionState)
-                ) {
-                    if !tellsSpeakersAreOff() { asksToRedoSpeakers = true }
-                },
-            ],
-            [
-                .init(localizedCatalogString(isHidden ? "Show Speakers" : "Hide Speakers")) {
-                    speakerLabels.setHidden(!isHidden, for: item.id)
-                },
-                .init(localizedCatalogString("Delete Speakers…")) { asksToDeleteSpeakers = true },
-            ],
-        ]
+    }
+
+    private func run(_ command: NoteSpeakerCommand) {
+        switch command {
+        case .edit: showSpeakerSheet = true
+        case .findAgain: if !tellsSpeakersAreOff() { asksToRedoSpeakers = true }
+        case .hide, .show: speakerLabels.setHidden(command == .hide, for: item.id)
+        case .delete: asksToDeleteSpeakers = true
+        }
     }
 
     /// Typing in a turn changes the note's transcript, as in the plain one.
@@ -3665,19 +3660,23 @@ private struct NoteDetailView: View {
 
     /// Why the speakers can't be found now, or nil when they can.
     private func speakerLabelsUnavailable(_ actionState: NoteBrowserActionState) -> String? {
-        if !speakerLabels.isSupported {
+        let reason = NoteSpeakersUnavailable.reason(
+            isSupported: speakerLabels.isSupported,
+            hasTranscript: !isDisplayedTranscriptBlank,
+            isWorkRunning: noteWork.isActive || isGeneratingSummary || speakerLabels.isBusy(item.id)
+                || appState.postProcessingNoteIDs.contains(item.id),
+            supportsLanguage: SpeakerLabelRuntime.supports(
+                language: item.spokenLanguage?.languageCode ?? item.transcriptionLanguageCode),
+            hasRecording: storedAudioURL != nil || appState.noteAudioState(for: item).isInICloud)
+        switch reason {
+        case nil: return nil
+        case .device:
             return localizedCatalogString("Speaker labels need macOS 14 or later on a Mac with Apple silicon.")
+        case .noRecording:
+            if let message = actionState.audioUnavailableMessage { return message }
+            fallthrough
+        default: return reason?.reasonKey.map { localizedCatalogString($0) }
         }
-        if isDisplayedTranscriptBlank { return localizedCatalogString("Speakers need a transcript first.") }
-        if noteWork.isActive || isGeneratingSummary || speakerLabels.isBusy(item.id)
-            || appState.postProcessingNoteIDs.contains(item.id) {
-            return localizedCatalogString("Wait for the current work to finish.")
-        }
-        if storedAudioURL == nil, !appState.noteAudioState(for: item).isInICloud {
-            return actionState.audioUnavailableMessage
-                ?? localizedCatalogString("There's no recording to find speakers in.")
-        }
-        return nil
     }
 
     /// Off in Settings, the button stays and says how to turn it on, like
@@ -3937,7 +3936,7 @@ private struct NoteDetailView: View {
     private var summaryNotices: some View {
         let notices = visibleSummaryNotices
         if notices.isEmpty, !isGeneratingSummary,
-           speakerLabels.summaryNamesChanged(item.id, transcript: displayContent) {
+           speakerLabels.summarySpeakersChanged(item.id, transcript: displayContent) {
             // The same look as the stale notice, after the others.
             QuillStatusBanner(
                 systemImage: "exclamationmark.triangle.fill", tint: QuillStatusBanner.warningTint,
@@ -3945,7 +3944,7 @@ private struct NoteDetailView: View {
                 action: summaryReadiness == .ready
                     ? NoteBannerAction(title: localizedCatalogString("Regenerate Summary")) { handleSummaryAction() }
                     : nil,
-                onDismiss: { speakerLabels.acceptSummaryNames(item.id, transcript: displayContent) }
+                onDismiss: { speakerLabels.acceptSummarySpeakers(item.id, transcript: displayContent) }
             )
         }
         if let first = notices.first {

@@ -1,16 +1,6 @@
 import Foundation
 import QuillNoteCore
 
-/// What is kept about one note's speakers.
-struct StoredSpeakerLabels: Codable, Equatable, Sendable {
-    /// As they were last made or corrected, with the transcript they fit. A
-    /// later change to the transcript is fitted from here each time, so
-    /// undoing that change brings every label back.
-    var labels: NoteSpeakerLabels
-    /// The names the note's summary was made with, to tell when they changed.
-    var summaryNames: [String]?
-}
-
 /// Speaker labels in files of their own, one per note, beside the note store
 /// (#190): the note itself doesn't change, and deleting the folder takes
 /// nothing else with it. They stay on this Mac.
@@ -22,14 +12,14 @@ struct SpeakerLabelStore: Sendable {
     }
 
     /// Nil when there is none, or when the file can't be used.
-    func load(_ noteID: UUID) -> StoredSpeakerLabels? {
+    func load(_ noteID: UUID) -> NoteSpeakerRecord? {
         guard let data = try? Data(contentsOf: url(noteID)),
-              let stored = try? JSONDecoder().decode(StoredSpeakerLabels.self, from: data),
-              stored.labels.isValid else { return nil }
+              let stored = try? JSONDecoder().decode(NoteSpeakerRecord.self, from: data),
+              stored.isValid else { return nil }
         return stored
     }
 
-    func save(_ stored: StoredSpeakerLabels, for noteID: UUID) throws {
+    func save(_ stored: NoteSpeakerRecord, for noteID: UUID) throws {
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try JSONEncoder().encode(stored).write(to: url(noteID), options: .atomic)

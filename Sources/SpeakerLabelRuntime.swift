@@ -32,6 +32,17 @@ struct SpeakerLabelRuntime: Sendable {
         return primary
     }
 
+    /// What the word model knows. In any other language its words wouldn't
+    /// match the transcript.
+    private static let languages: Set<String> = [
+        "en", "fr", "de", "es", "it", "pt", "nl", "pl", "el", "ar", "ja", "zh", "vi", "ko",
+    ]
+
+    /// True when the language isn't known, so the model finds it itself.
+    static func supports(language code: String?) -> Bool {
+        modelLanguage(code).map(languages.contains) ?? true
+    }
+
     /// The fraction in one of the helper's progress lines.
     static func progress(inLine line: some StringProtocol) -> Double? {
         guard line.hasPrefix("progress "), let value = Double(line.dropFirst(9)), (0...1).contains(value)

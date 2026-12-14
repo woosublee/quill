@@ -22,6 +22,10 @@ struct NoteSpeakerLabelsTests {
         testNamedText()
         testStoredForm()
         testNameSuggestions()
+        testUnrelatedText()
+        testRecord()
+        testDisplayTurns()
+        testActions()
         testLongTranscripts()
         print("NoteSpeakerLabelsTests passed")
     }
@@ -220,6 +224,13 @@ struct NoteSpeakerLabelsTests {
         let lines = labels.transcript.replacingOccurrences(of: "있어요 좋아요", with: "있어요\n\n좋아요")
         precondition(labels.fitted(to: lines)?.transcriptQuote("화자 2: 끝낼 수 있어요\n민지: 좋아요 다음", name: name)
             == "끝낼 수 있어요\n\n좋아요 다음", "a quote over two turns keeps the transcript's line breaks")
+        // Chinese and Japanese have no space where the turns meet.
+        let chinese = [(0, "今天开会讨论计划。"), (1, "好的明白没有问题。")]
+        guard case .labels(let joined) = NoteSpeakerLabels.make(
+            transcript: chinese.map(\.1).joined(),
+            timeline: timeline(chinese.map { ($0.0, $0.1.map(String.init).joined(separator: " ")) })) else { preconditionFailure("two speakers") }
+        precondition(joined.transcriptQuote("화자 1: 今天开会讨论计划。\n화자 2: 好的明白", name: name)
+            == "今天开会讨论计划。好的明白", "the quote is found in the transcript")
         precondition(labels.turn(atUTF16Offset: 0)?.speaker == 1)
         precondition(labels.turn(atUTF16Offset: labels.turns[0].length)?.speaker == 2)
         precondition(labels.turn(atUTF16Offset: labels.transcript.utf16.count) == nil)
@@ -234,6 +245,72 @@ struct NoteSpeakerLabelsTests {
         let broken = try! JSONDecoder().decode(
             NoteSpeakerLabels.self, from: JSONSerialization.data(withJSONObject: object))
         precondition(!broken.isValid, "labels that don't fit their text are refused")
+    }
+
+    /// Another language in the same script shares letters, not words.
+    static func testUnrelatedText() {
+        let heard = [(0, "der neue plan ist fertig und wir beginnen am montag mit der arbeit an dem bericht"),
+                     (1, "das klingt gut ich schreibe heute noch die liste und schicke sie dann an alle")]
+        let unrelated = "vi har talat om resan till sjön och barnen ville gärna bada hela dagen fast vattnet var kallt "
+            + "sedan åt vi middag hos mormor som hade lagat fisk med potatis och färska bär från trädgården"
+        guard case .noMatch = NoteSpeakerLabels.make(transcript: unrelated, timeline: timeline(heard)) else {
+            preconditionFailure("labels would be guesses")
+        }
+        // One word in four heard differently is still the same recording.
+        let words = heard.flatMap { $0.1.split(separator: " ") }.enumerated().map { $0 % 4 == 3 ? "something" : String($1) }
+        guard case .labels = NoteSpeakerLabels.make(
+            transcript: words.joined(separator: " "), timeline: timeline(heard)) else { preconditionFailure("the same talk") }
+    }
+
+    static func testRecord() {
+        var labels = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        let made = Date(timeIntervalSince1970: 1_000), later = Date(timeIntervalSince1970: 2_000)
+        var record = NoteSpeakerRecord(labels: labels, editedAt: made)
+        precondition(!record.summarySpeakersChanged(now: labels), "no summary used them")
+        record.summarySpeakers = labels.summarySpeakers
+        record.setLabels(labels, at: later)
+        precondition(record.editedAt == made && !record.summarySpeakersChanged(now: labels), "nothing changed")
+        labels.rename(1, to: "Mina")
+        record.setLabels(labels, at: later)
+        precondition(record.editedAt == later && record.summarySpeakersChanged(now: labels))
+        precondition(labels.summarySpeakers.contains("Mina") && labels.summarySpeakers.contains("#2"),
+                     "numbers don't depend on the app's language")
+
+        let data = try! JSONEncoder().encode(record)
+        precondition(try! JSONDecoder().decode(NoteSpeakerRecord.self, from: data) == record && record.isValid)
+        var object = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+        func decoded() -> NoteSpeakerRecord {
+            try! JSONDecoder().decode(NoteSpeakerRecord.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        object["version"] = 2
+        precondition(!decoded().isValid, "a newer format isn't shown")
+        object["version"] = nil
+        object["editedAt"] = nil
+        precondition(decoded().isValid && decoded().editedAt == .distantPast, "files from before both were kept")
+    }
+
+    static func testDisplayTurns() {
+        let labels = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        let turns = labels.displayTurns()
+        precondition(turns.map(\.text) == labels.turnTexts.map(\.text) && turns.allSatisfy { $0.highlight == nil })
+        // A quote over two turns is marked in both.
+        let length = labels.turns[0].length
+        let marked = labels.displayTurns(highlighting: NSRange(location: length - 4, length: 8))
+        precondition(marked[0].highlight != nil && marked[1].highlight?.location == 0 && marked[2].highlight == nil)
+        precondition(labels.turn(atTime: labels.turns[1].start)?.id == labels.turns[1].id)
+        precondition(labels.turn(atTime: -1) == nil)
+    }
+
+    static func testActions() {
+        precondition(NoteSpeakerCommand.menu(isHidden: false) == [[.edit, .findAgain], [.hide, .delete]])
+        precondition(NoteSpeakerCommand.menu(isHidden: true)[1] == [.show, .delete])
+        precondition(NoteSpeakerCommand.editUnavailableKey(isHidden: false, isFitting: false) == nil)
+        func reason(_ supported: Bool = true, _ text: Bool = true, _ works: Bool = false, _ language: Bool = true, _ audio: Bool = true) -> NoteSpeakersUnavailable? {
+            .reason(isSupported: supported, hasTranscript: text, isWorkRunning: works, supportsLanguage: language, hasRecording: audio)
+        }
+        precondition(reason() == nil && reason(false, false) == .device && reason(true, false, true) == .noTranscript)
+        precondition(reason(true, true, true) == .workRunning && reason(true, true, false, false) == .language)
+        precondition(reason(true, true, false, true, false) == .noRecording)
     }
 
     static func testNameSuggestions() {

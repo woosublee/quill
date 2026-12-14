@@ -56,7 +56,7 @@ let package = Package(
         ),
         .target(
             name: "QuillSummaryGenerationCore",
-            dependencies: ["QuillAITextCore", "QuillUserIssueCore", "QuillSummaryFormatCore"],
+            dependencies: ["QuillAITextCore", "QuillUserIssueCore", "QuillSummaryFormatCore", "QuillNoteCore"],
             path: "Packages/QuillSummaryGenerationCore/Sources",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),

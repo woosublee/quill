@@ -28,40 +28,10 @@ struct MeetingSummaryWorkflowRequest {
     /// Keeps a successful result as a candidate instead of saving it, so the
     /// person can compare it with an edited summary first (#262).
     var deliversCandidate = false
-    /// Who says what (#190). The generator reads the transcript with names,
-    /// so action items can name their owner. The saved summary doesn't: its
-    /// quotes and fingerprint stay those of the plain transcript, which other
-    /// devices have.
-    var speakerLabels: NoteSpeakerLabels?
-
-    /// Labels made for another transcript aren't used.
-    private func labels(for source: MeetingSummarySource) -> NoteSpeakerLabels? {
-        speakerLabels.flatMap {
-            $0.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-                == source.transcript.trimmingCharacters(in: .whitespacesAndNewlines) ? $0 : nil
-        }
-    }
-
-    /// What the generator reads in place of the plain source.
-    func generationSource(_ source: MeetingSummarySource) -> MeetingSummarySource {
-        guard let labels = labels(for: source) else { return source }
-        return MeetingSummarySource(
-            transcript: labels.summaryText(name: SpeakerLabelController.name),
-            calendar: source.calendar,
-            languageContext: source.languageContext
-        )
-    }
-
-    /// The result with quotes the plain transcript has.
-    func plainQuotes(
-        _ result: MeetingSummaryGenerationResult, of source: MeetingSummarySource
-    ) -> MeetingSummaryGenerationResult {
-        guard let labels = labels(for: source) else { return result }
-        func plain(_ quote: String) -> String {
-            labels.transcriptQuote(quote, name: SpeakerLabelController.name)
-        }
-        return result.replacingSourceQuotes(plain)
-    }
+    /// Who says what (#190), for the transcript as it is now. Asked for once
+    /// the note shows as being summarized, since fitting labels to a changed
+    /// transcript can take a moment.
+    var speakerLabels: (@MainActor @Sendable () async -> NoteSpeakerLabels?)?
 }
 
 /// A newly generated summary waiting for the person to keep it or not.
@@ -221,9 +191,12 @@ final class MeetingSummaryWorkflow: @unchecked Sendable {
         )
         let result: MeetingSummaryGenerationResult
         do {
-            result = request.plainQuotes(
-                try await generator.generate(source: request.generationSource(source)), of: source
-            )
+            let speakers = await request.speakerLabels?().flatMap { labels in
+                MeetingSummarySpeakers(labels: labels, source: source) { SpeakerLabelController.name(of: $0) }
+            }
+            try Task.checkCancellation()
+            let generated = try await generator.generate(source: speakers?.namedSource ?? source)
+            result = speakers?.plainQuotes(generated) ?? generated
         } catch {
             return persistFailure(
                 error,

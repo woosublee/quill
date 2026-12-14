@@ -3986,8 +3986,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         )
         return controller
     }()
-    /// The speaker names a summary waiting to be chosen was made with.
-    @MainActor private var candidateSummarySpeakerNames: [UUID: [String]] = [:]
+    /// The speakers a summary waiting to be chosen was made with.
+    @MainActor private var candidateSummarySpeakers: [UUID: [String]] = [:]
     private var recordingJournalStore: RecordingJournalStore
     private var cloudTranscriptionJobStore: CloudTranscriptionJobStore
     @MainActor private let cloudTranscriptionHistoryCoordinator =
@@ -4605,8 +4605,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
                             .appendingPathComponent(SpeakerLabelController.notesFolderName, isDirectory: true)
                     )
                     let storedNoteIDs = Set(savedHistory.map(\.id))
-                    Task.detached(priority: .background) {
-                        speakerLabelStore.sweep(keeping: storedNoteIDs, savedBefore: sweepNow)
+                    // Notes in an archived history can still come back, and
+                    // their labels aren't in the archive.
+                    if historyStartup.state.snapshots.isEmpty {
+                        Task.detached(priority: .background) {
+                            speakerLabelStore.sweep(keeping: storedNoteIDs, savedBefore: sweepNow)
+                        }
                     }
                     Task.detached(priority: .background) {
                         startupNoteAssetStore.sweepOrphans(
@@ -10304,13 +10308,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// `meetingSummaryCandidates` instead of replacing the saved summary.
     @MainActor
     func generateMeetingSummary(id: UUID, asCandidate: Bool = false) async throws {
-        // The names for the transcript as it is now, which a retranscription
-        // or an edit may have just changed (#190). The note is read after.
-        var labels: NoteSpeakerLabels?
-        if let transcript = pipelineHistory.first(where: { $0.id == id })?.displayedTranscript {
-            labels = await speakerLabels.fittedLabels(for: id, transcript: transcript)
-            if labels?.isHidden == true { labels = nil }
-        }
         guard let startItem = pipelineHistory.first(where: { $0.id == id }) else {
             throw MeetingSummaryError.invalidInput
         }
@@ -10320,7 +10317,15 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
         var request = meetingSummaryWorkflowRequest(for: startItem)
         request.deliversCandidate = asCandidate
-        request.speakerLabels = labels
+        // The names for the transcript being summarized, which a
+        // retranscription or an edit may have just changed (#190).
+        var usedLabels: NoteSpeakerLabels?
+        let transcript = startItem.displayedTranscript
+        request.speakerLabels = { [speakerLabels] in
+            let labels = await speakerLabels.fittedLabels(for: id, transcript: transcript)
+            usedLabels = labels?.isHidden == true ? nil : labels
+            return usedLabels
+        }
         // A new summary ends the "same summary" notice on every device.
         clearUnchangedMeetingSummary(noteID: id)
         let history = meetingSummaryHistoryAccess()
@@ -10338,11 +10343,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         switch outcome {
         case .verifiedSuccess, .unverifiedSuccess:
-            let names = request.speakerLabels.map(SpeakerLabelController.summaryNames)
+            let speakers = usedLabels?.summarySpeakers
             if meetingSummaryCandidates[id] != nil {
-                candidateSummarySpeakerNames[id] = names
+                candidateSummarySpeakers[id] = speakers
             } else {
-                speakerLabels.summaryMade(id, names: names)
+                speakerLabels.summaryMade(id, speakers: speakers)
             }
             return
         case .invalidInput:
@@ -10434,7 +10439,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         pipelineHistory[noteIndex] = updated
         meetingSummaryWorkflow.discardCandidate(noteID: noteID)
-        speakerLabels.summaryMade(noteID, names: candidateSummarySpeakerNames.removeValue(forKey: noteID))
+        speakerLabels.summaryMade(noteID, speakers: candidateSummarySpeakers.removeValue(forKey: noteID))
     }
 
     /// Keeps the current summary and drops the waiting new one.

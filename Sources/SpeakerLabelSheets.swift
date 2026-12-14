@@ -1,5 +1,6 @@
 import QuillDesignTokens
 import QuillNoteCore
+import QuillNoteUI
 import SwiftUI
 
 /// The popover that names a speaker.
@@ -144,7 +145,7 @@ struct SpeakerManageSheet: View {
 
     private func row(_ speaker: NoteSpeakerLabels.Speaker) -> some View {
         HStack(spacing: QuillSpacing.space10) {
-            SpeakerDot(speaker: speaker.id, size: 10)
+            NoteSpeakerDot(speaker: speaker.id, size: 10)
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: SpeakerLabelController.name(of: speaker))
                     .font(.system(size: 13, weight: .semibold))
@@ -299,24 +300,23 @@ struct SpeakerConfirmations: ViewModifier {
     let onDelete: () -> Void
 
     func body(content: Content) -> some View {
-        content
-            .confirmationDialog("Find the speakers again?", isPresented: $asksToRedo, titleVisibility: .visible) {
-                Button("Find Again", role: .destructive, action: onRedo)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("The names and corrections you made are replaced. The transcript stays the same.")
-            }
+        ask(.findAgain, on: content, isPresented: $asksToRedo, onConfirm: onRedo)
             // A view of its own: two dialogs on one view show only the last.
-            .background {
-                Color.clear.confirmationDialog(
-                    "Delete the speakers?", isPresented: $asksToDelete, titleVisibility: .visible
-                ) {
-                    Button("Delete", role: .destructive, action: onDelete)
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("The names and corrections you made are deleted. The transcript stays the same, and you can find the speakers again.")
-                }
-            }
+            .background { ask(.delete, on: Color.clear, isPresented: $asksToDelete, onConfirm: onDelete) }
+    }
+
+    private func ask(
+        _ confirmation: NoteSpeakerConfirmation, on view: some View, isPresented: Binding<Bool>,
+        onConfirm: @escaping () -> Void
+    ) -> some View {
+        view.confirmationDialog(
+            localizedCatalogString(confirmation.titleKey), isPresented: isPresented, titleVisibility: .visible
+        ) {
+            Button(localizedCatalogString(confirmation.confirmKey), role: .destructive, action: onConfirm)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(verbatim: localizedCatalogString(confirmation.messageKey))
+        }
     }
 }
 

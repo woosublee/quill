@@ -265,9 +265,11 @@ public enum QuillColor {
             dark: RGB(red: 0xA3 / 255.0, green: 0xAB / 255.0, blue: 0xFF / 255.0))
     ]
 
-    /// A speaker's color by number, from 1. A ninth speaker starts over.
-    public static func speaker(_ number: Int) -> Color {
-        speakerRGBs[max(0, number - 1) % speakerRGBs.count].dynamicColor
+    /// A speaker's color by number, from 1. A ninth speaker starts over;
+    /// nil is someone unknown.
+    public static func speaker(_ number: Int?) -> Color {
+        guard let number else { return .secondary }
+        return speakerRGBs[max(0, number - 1) % speakerRGBs.count].dynamicColor
     }
 
     /// The system hues a status color keeps in dark mode.

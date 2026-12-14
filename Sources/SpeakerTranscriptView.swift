@@ -15,29 +15,13 @@ final class NotePlaybackPosition: ObservableObject {
     @Published var playFrom: ((TimeInterval) -> Void)?
 }
 
-/// Each speaker's color. Names always go with it, so color is never the only
-/// difference.
-enum SpeakerColor {
-    static func color(_ speaker: Int?) -> Color {
-        speaker.map(QuillColor.speaker) ?? .secondary
-    }
-}
-
-struct SpeakerDot: View {
-    let speaker: Int?
-    var size: CGFloat = 8
-
-    var body: some View {
-        Circle().fill(SpeakerColor.color(speaker)).frame(width: size, height: size).accessibilityHidden(true)
-    }
-}
-
 /// A correction the person made, with what to tell them.
 typealias SpeakerEdit = (_ message: String, _ change: (inout NoteSpeakerLabels) -> Void) -> Void
 
 /// The transcript as turns: the speaker above what they say. The text stays
 /// editable in place, like the plain transcript.
 struct SpeakerTranscriptView: View {
+    let noteID: UUID
     let labels: NoteSpeakerLabels
     /// Who the calendar says was there, then names from other notes.
     let suggestions: NoteSpeakerNameSuggestions
@@ -90,7 +74,7 @@ struct SpeakerTranscriptView: View {
             if isSelecting { moveBar }
         }
         .onReceive(position.$playingTime) { time in
-            let turn = time.flatMap { time in labels.turns.last { $0.start <= time + 0.05 }?.id }
+            let turn = time.flatMap { time in labels.turn(atTime: time)?.id }
             if turn != playingTurn { playingTurn = turn }
         }
         .onReceive(position.$playFrom) { canPlay = $0 != nil }
@@ -113,33 +97,7 @@ struct SpeakerTranscriptView: View {
         #endif
     }
 
-    private struct Row: Identifiable {
-        let turn: NoteSpeakerLabels.Turn
-        let text: String
-        /// The spaces before the text in the turn's part of the transcript.
-        let leading: Int
-        let highlight: NSRange?
-        var id: UUID { turn.id }
-    }
-
-    private var rows: [Row] {
-        let transcript = labels.transcript as NSString
-        let quote = quoteRange
-        var location = 0
-        return labels.turns.map { turn in
-            defer { location += turn.length }
-            let part = transcript.substring(with: NSRange(location: location, length: turn.length))
-            let leading = part.prefix { $0.isWhitespace }.utf16.count
-            let text = part.trimmingCharacters(in: .whitespacesAndNewlines)
-            let shown = NSRange(location: location + leading, length: text.utf16.count)
-            let shared = quote.map { NSIntersectionRange($0, shown) }
-            return Row(
-                turn: turn, text: text, leading: leading,
-                highlight: shared.flatMap {
-                    $0.length > 0 ? NSRange(location: $0.location - shown.location, length: $0.length) : nil
-                })
-        }
-    }
+    private var rows: [NoteSpeakerLabels.DisplayTurn] { labels.displayTurns(highlighting: quoteRange) }
 
     private var quoteRange: NSRange? {
         highlightedQuote
@@ -192,19 +150,9 @@ struct SpeakerTranscriptView: View {
 
     private func chip(_ speaker: NoteSpeakerLabels.Speaker) -> some View {
         Button { renamedOnStrip = speaker.id } label: {
-            HStack(spacing: QuillSpacing.space6) {
-                SpeakerDot(speaker: speaker.id)
-                Text(verbatim: SpeakerLabelController.name(of: speaker))
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                Text(verbatim: NoteAudioDuration.text(labels.talkTime(of: speaker.id)))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, QuillSpacing.space10)
-            .frame(height: 24)
-            .background(QuillColor.fillChip.color(for: colorScheme), in: Capsule())
-            .contentShape(Capsule())
+            NoteSpeakerChip(
+                speaker: speaker.id, name: SpeakerLabelController.name(of: speaker),
+                time: NoteAudioDuration.text(labels.talkTime(of: speaker.id)))
         }
         .buttonStyle(.plain)
         .help("Name this speaker")
@@ -227,7 +175,7 @@ struct SpeakerTranscriptView: View {
 
     // MARK: A turn
 
-    private func turnRow(_ row: Row) -> some View {
+    private func turnRow(_ row: NoteSpeakerLabels.DisplayTurn) -> some View {
         let isSelected = selection.contains(row.id)
         let isPlaying = playingTurn == row.id
         return HStack(alignment: .top, spacing: QuillSpacing.space10) {
@@ -239,17 +187,14 @@ struct SpeakerTranscriptView: View {
                     speakerButton(row.turn)
                     timeButton(row.turn, isPlaying: isPlaying)
                     if row.turn.overlaps {
-                        Text("Overlap")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, QuillSpacing.space6)
-                            .background(QuillColor.fillBadge.color(for: colorScheme), in: Capsule())
+                        NoteSpeakerOverlapBadge(localizedCatalogString("Overlap"))
                             .help("People talk at the same time here, so the speaker may be wrong.")
                     }
                 }
                 .frame(height: 20)
                 SpeakerTurnText(
                     id: row.id,
+                    noteID: noteID,
                     navigator: navigator,
                     text: row.text,
                     highlight: row.highlight,
@@ -307,13 +252,7 @@ struct SpeakerTranscriptView: View {
                 isSelecting = true
             }
         } label: {
-            HStack(spacing: QuillSpacing.space6) {
-                SpeakerDot(speaker: turn.speaker)
-                Text(verbatim: name(turn.speaker))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(SpeakerColor.color(turn.speaker))
-            }
-            .contentShape(Rectangle())
+            NoteSpeakerName(speaker: turn.speaker, name: name(turn.speaker))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -363,7 +302,7 @@ struct SpeakerTranscriptView: View {
                     ForEach(targets) { speaker in
                         Button { moveSelection(to: .speaker(speaker.id)) } label: {
                             HStack(spacing: QuillSpacing.space6) {
-                                SpeakerDot(speaker: speaker.id)
+                                NoteSpeakerDot(speaker: speaker.id)
                                 Text(verbatim: SpeakerLabelController.name(of: speaker))
                             }
                         }
@@ -425,6 +364,7 @@ struct SpeakerTranscriptView: View {
 /// menu cuts it at the cursor.
 private struct SpeakerTurnText: NSViewRepresentable {
     let id: UUID
+    let noteID: UUID
     let navigator: SpeakerTurnNavigator
     let text: String
     let highlight: NSRange?
@@ -510,6 +450,24 @@ private struct SpeakerTurnText: NSViewRepresentable {
         private var timer: Timer?
         private var pending: String?
         private let undo = UndoManager()
+        private var saveTyping: NSObjectProtocol?
+
+        override init() {
+            super.init()
+            saveTyping = NotificationCenter.default.addObserver(
+                forName: SpeakerLabelController.saveTyping, object: nil, queue: nil
+            ) { [weak self] notification in
+                let noteID = notification.object as? UUID
+                MainActor.assumeIsolated {
+                    guard let self, self.parent?.noteID == noteID else { return }
+                    self.commit(isLeaving: true)
+                }
+            }
+        }
+
+        deinit {
+            if let saveTyping { NotificationCenter.default.removeObserver(saveTyping) }
+        }
 
         var hasPendingEdit: Bool { pending != nil }
         var isFocused: Bool { view.map { $0.window?.firstResponder === $0 } ?? false }

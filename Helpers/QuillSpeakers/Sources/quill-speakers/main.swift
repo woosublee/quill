@@ -80,7 +80,10 @@ func run() async throws {
     var words: [Output.Word] = []
     if Set(segments.map(\.speaker)).count > 1 {
         let directory = URL(fileURLWithPath: wordPath)
-        let language = argument("--language").flatMap { CohereAsrConfig.Language(rawValue: $0) }
+        let code = argument("--language")
+        let language = code.flatMap { CohereAsrConfig.Language(rawValue: $0) }
+        // Guessing another language would give words the transcript doesn't have.
+        guard code == nil || language != nil else { throw HelperFailure(code: "language") }
         do {
             let models = try await CoherePipeline.loadModels(
                 encoderDir: directory, decoderDir: directory, vocabDir: directory, model: .transcribe2Nano)

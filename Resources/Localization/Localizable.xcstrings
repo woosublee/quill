@@ -23827,6 +23827,22 @@
         }
       }
     },
+    "Speakers can't be found in this language yet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speakers can't be found in this language yet."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 언어는 아직 화자를 나눌 수 없어요."
+          }
+        }
+      }
+    },
     "Speakers are off. Turn them on in Model Settings to find speakers.": {
       "localizations": {
         "en": {

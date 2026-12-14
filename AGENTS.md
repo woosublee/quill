@@ -25,7 +25,10 @@ otherwise.
   models (about 801 MB) are pinned by commit and SHA-256 in
   `SpeakerLabelModel.swift` and downloaded only when the person asks. Labels
   are never part of the note: they are one file per note in
-  `SpeakerLabels/Notes/`, stay on this Mac, and are deleted with the note. A
+  `SpeakerLabels/Notes/`, stay on this Mac, and are deleted with the note
+  (files of notes that are gone are swept only while no archived history could
+  bring them back). Turns on screen save what was typed when
+  `SpeakerLabelController.saveTyping` is posted, before labels are replaced. A
   summary reads the transcript with names, but its saved quotes and
   fingerprint are the plain transcript's, so other devices don't see it as
   stale. `make SPEAKER_LABELS=0` with a new `BUILD_DIR` leaves the helper out.
@@ -116,7 +119,8 @@ otherwise.
 - `Packages/QuillSummaryGenerationCore/`: how a meeting summary is made: the
   prompts, chunking (which, like cleanup, splits again any chunk whose
   counted prompt doesn't fit) and merging, the strict draft decoder,
-  evidence repair and output checks, and the summary errors. Model
+  evidence repair and output checks, the summary errors, and a summary of a
+  transcript with speakers (`MeetingSummarySpeakers`, #190). Model
   requests, fallbacks, and cooldowns stay in
   `Sources/MeetingSummaryService.swift`, which plugs into the generator as
   its draft requester.
@@ -174,9 +178,13 @@ otherwise.
 - `Packages/QuillNoteCore/`: note data and rules shared with the iPhone app:
   a note's speaker labels (`NoteSpeakerLabels`, #190: the model's speakers and
   timed words put on the note's own transcript, corrections, and
-  `fitted(to:)`, which moves them to an edited or new transcript) and the names
-  offered while naming one (`NoteSpeakerNameSuggestions`; the iPhone doesn't
-  use either yet),
+  `fitted(to:)`, which moves them to an edited or new transcript), what is kept
+  for a note (`NoteSpeakerRecord`: the labels, when they were last edited, and
+  the speakers its summary used; keep its keys), the names offered while naming
+  one (`NoteSpeakerNameSuggestions`), and the menu, confirmations, names, and
+  reasons the speakers can't be found (`NoteSpeakerCommand`,
+  `NoteSpeakerConfirmation`, `NoteSpeakersUnavailable`; the iPhone doesn't use
+  these yet),
   how a note's date reads in a list row, its detail, and as an untitled
   note's name (`NoteTimestampFormatter`), a title as one line wherever it
   shows, is saved, or names a file (`NoteTitleText`: each run of line
@@ -299,6 +307,8 @@ otherwise.
   indicator, and toolbar read it. The Mac uses only the layout's list
   column width; its note column keeps its own margins. Each app passes the note's state, its localized
   strings, and the actions; the views hold no app state and run no work.
+  A transcript with speakers shares its small parts (`NoteSpeakerName`,
+  `NoteSpeakerChip`, `NoteSpeakerDot`, `NoteSpeakerOverlapBadge`, #190).
   Platform differences stay in small `#if os` branches. The Mac's note
   window, shortcuts, and the work itself stay in `Sources/`.
 - `Packages/QuillDesignTokens/`: design tokens shared with the iPhone app

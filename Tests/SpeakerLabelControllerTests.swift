@@ -22,6 +22,9 @@ struct SpeakerLabelControllerTests {
         try await testDeletingLabels()
         try await testModelDownload()
         try await testDownloadThenLabel()
+        try await testCancellingTheWaitForTheModel()
+        try await testTypingIsSavedBeforeNewLabels()
+        try await testTextThatDoesNotMatch()
         testStore()
         testHelperProgress()
         print("SpeakerLabelControllerTests passed")
@@ -327,13 +330,13 @@ struct SpeakerLabelControllerTests {
         app.transcripts[id] = transcript
         app.controller.start(id)
         try await wait("labels") { !app.controller.isBusy(id) }
-        precondition(!app.controller.summaryNamesChanged(id, transcript: transcript), "no summary used the names")
-        app.controller.summaryMade(id, names: SpeakerLabelController.summaryNames(app.labels(id)!))
-        precondition(!app.controller.summaryNamesChanged(id, transcript: transcript))
+        precondition(!app.controller.summarySpeakersChanged(id, transcript: transcript), "no summary used the names")
+        app.controller.summaryMade(id, speakers: app.labels(id)!.summarySpeakers)
+        precondition(!app.controller.summarySpeakersChanged(id, transcript: transcript))
         app.controller.edit(id, transcript: transcript) { $0.rename(1, to: "민지") }
-        precondition(app.controller.summaryNamesChanged(id, transcript: transcript))
-        app.controller.acceptSummaryNames(id, transcript: transcript)
-        precondition(!app.controller.summaryNamesChanged(id, transcript: transcript))
+        precondition(app.controller.summarySpeakersChanged(id, transcript: transcript))
+        app.controller.acceptSummarySpeakers(id, transcript: transcript)
+        precondition(!app.controller.summarySpeakersChanged(id, transcript: transcript))
     }
 
     @MainActor
@@ -377,11 +380,11 @@ struct SpeakerLabelControllerTests {
         let root = temporaryFolder()
         defer { try? FileManager.default.removeItem(at: root) }
         let (app, id) = try await labelled(root)
-        app.controller.summaryMade(id, names: ["화자 1"])
+        app.controller.summaryMade(id, speakers: ["화자 1"])
         guard let before = app.controller.edit(id, transcript: transcript, { $0.rename(1, to: "민지") }) else {
             preconditionFailure("renamed")
         }
-        app.controller.summaryMade(id, names: ["민지"])
+        app.controller.summaryMade(id, speakers: ["민지"])
         let turn = app.labels(id)!.turns[1].id
         let typed = app.controller.type("네 저는 목요일까지 할게요", in: turn, of: id, transcript: transcript)!
         app.transcripts[id] = typed
@@ -390,7 +393,7 @@ struct SpeakerLabelControllerTests {
         precondition(app.labels(id)?.speaker(1)?.name == "민지", "the labels on screen stay until the others fit")
         try await wait("undo") { app.labels(id)?.speaker(1)?.name == nil }
         precondition(app.labels(id)?.transcript == typed, "what was typed stays")
-        precondition(app.controller.summaryNamesChanged(id, transcript: typed),
+        precondition(app.controller.summarySpeakersChanged(id, transcript: typed),
                      "the summary still says the name that was undone")
     }
 
@@ -425,22 +428,22 @@ struct SpeakerLabelControllerTests {
         app.controller.start(id)
         try await wait("labelling again") { app.labels(id) != nil }
         precondition(app.labels(id)?.isHidden == false)
-        precondition(!app.controller.summaryNamesChanged(id, transcript: transcript), "no summary used names")
+        precondition(!app.controller.summarySpeakersChanged(id, transcript: transcript), "no summary used names")
 
         // A summary made with the deleted names is still out of date.
-        app.controller.summaryMade(id, names: SpeakerLabelController.summaryNames(app.labels(id)!))
+        app.controller.summaryMade(id, speakers: app.labels(id)!.summarySpeakers)
         app.controller.removeLabels(id)
         let later = App(root)
         later.transcripts[id] = transcript
         later.controller.start(id)
         try await wait("labelling after a restart") { later.labels(id) != nil }
-        precondition(later.controller.summaryNamesChanged(id, transcript: transcript))
+        precondition(later.controller.summarySpeakersChanged(id, transcript: transcript))
         // One made in between, without names, isn't.
         later.controller.removeLabels(id)
-        later.controller.summaryMade(id, names: nil)
+        later.controller.summaryMade(id, speakers: nil)
         later.controller.start(id)
         try await wait("labelling after a plain summary") { later.labels(id) != nil }
-        precondition(!later.controller.summaryNamesChanged(id, transcript: transcript))
+        precondition(!later.controller.summarySpeakersChanged(id, transcript: transcript))
     }
 
     static func file(_ path: String, _ text: String) -> (SpeakerLabelModelFile, Data) {
@@ -551,6 +554,108 @@ struct SpeakerLabelControllerTests {
         precondition(!partial.hasPartial && slow.controller.modelError == nil)
     }
 
+    @MainActor
+    static func testCancellingTheWaitForTheModel() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (model, data) = file("speaker/a.bin", "synthetic")
+        let gate = DownloadGate()
+        let app = App(root, files: [model], download: { _, destination, _ in
+            // Like hashing a large file, the first one doesn't notice a cancel.
+            await gate.pass()
+            try data.write(to: destination)
+        })
+        let first = UUID(), second = UUID()
+        for id in [first, second] { app.transcripts[id] = transcript }
+
+        // The download goes on for another note, and ends with the last one.
+        app.controller.start(first)
+        app.controller.start(second)
+        try await wait("download") { gate.count == 1 }
+        app.controller.cancel(first)
+        precondition(app.controller.isWaitingForModel(second))
+        app.controller.cancel(second)
+        precondition(app.controller.work.isEmpty)
+
+        // Asked for again before the cancelled download has ended.
+        app.controller.start(first)
+        gate.open()
+        try await wait("labels") { !app.controller.isBusy(first) }
+        precondition(app.labels(first) != nil && app.labels(second) == nil, "the new request isn't dropped")
+        precondition(gate.count == 2, "the cancelled download ended")
+
+        // Cancelled in Settings while an earlier cancel still winds down.
+        app.controller.deleteModel()
+        gate.close()
+        app.controller.start(second)
+        try await wait("another download") { gate.count == 3 }
+        app.controller.cancel(second)
+        app.controller.start(second)
+        app.controller.cancelModelInstall()
+        gate.open()
+        try await wait("cancel") { app.controller.model == .notInstalled }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        precondition(app.controller.work.isEmpty && gate.count == 3, "no download starts again")
+
+        // One started in Settings isn't a note's to cancel.
+        gate.close()
+        app.controller.installModel()
+        app.controller.start(second)
+        app.controller.cancel(second)
+        gate.open()
+        try await wait("install") { app.controller.model == .installed }
+    }
+
+    @MainActor
+    final class DownloadGate {
+        private(set) var count = 0
+        private var isOpen = false
+        func open() { isOpen = true }
+        func close() { isOpen = false }
+        func pass() async {
+            count += 1
+            while !isOpen { try? await Task.sleep(nanoseconds: 2_000_000); await Task.yield() }
+        }
+    }
+
+    @MainActor
+    static func testTypingIsSavedBeforeNewLabels() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (app, id) = try await labelled(root)
+        let turn = app.labels(id)!.turns[0].id
+        // As a turn on screen does with what was typed in it.
+        var typed: String? = ""
+        let observer = NotificationCenter.default.addObserver(
+            forName: SpeakerLabelController.saveTyping, object: nil, queue: nil
+        ) { notification in
+            let noteID = notification.object as? UUID
+            MainActor.assumeIsolated {
+                precondition(noteID == id, "only the note's own turns save")
+                guard let text = typed else { return }
+                typed = nil
+                app.transcripts[id] = app.controller.type(text, in: turn, of: id, transcript: transcript)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        app.controller.start(id)
+        try await wait("labelling again") { !app.controller.isBusy(id) }
+        precondition(typed == nil && app.transcripts[id] != nil && app.transcripts[id] != transcript,
+                     "a turn left empty stays deleted")
+    }
+
+    @MainActor
+    static func testTextThatDoesNotMatch() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = App(root)
+        let id = UUID()
+        app.transcripts[id] = "Это совсем другой текст на другом языке"
+        app.controller.start(id)
+        try await wait("end") { !app.controller.isBusy(id) }
+        precondition(app.labels(id) == nil && app.controller.notices[id] == .failed, "no guessed labels")
+    }
+
     static func testStore() {
         let root = temporaryFolder()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -559,8 +664,8 @@ struct SpeakerLabelControllerTests {
             preconditionFailure("no labels")
         }
         let kept = UUID(), gone = UUID(), broken = UUID()
-        try! store.save(.init(labels: labels), for: kept)
-        try! store.save(.init(labels: labels), for: gone)
+        try! store.save(.init(labels: labels, editedAt: Date()), for: kept)
+        try! store.save(.init(labels: labels, editedAt: Date()), for: gone)
         try! Data("{}".utf8).write(to: root.appendingPathComponent("\(broken.uuidString).json"))
         try! Data().write(to: root.appendingPathComponent("other.json"))
         precondition(store.load(broken) == nil)
@@ -577,6 +682,8 @@ struct SpeakerLabelControllerTests {
         precondition(SpeakerLabelRuntime.modelLanguage("zh-Hans") == "zh" && SpeakerLabelRuntime.modelLanguage("zh_TW") == "zh")
         precondition(SpeakerLabelRuntime.modelLanguage("auto") == nil && SpeakerLabelRuntime.modelLanguage("") == nil)
         precondition(SpeakerLabelRuntime.modelLanguage(nil) == nil)
+        precondition(["ko", "en-US", "zh-Hans", "auto", nil].allSatisfy { SpeakerLabelRuntime.supports(language: $0) })
+        precondition(["ru", "he", "th-TH"].allSatisfy { !SpeakerLabelRuntime.supports(language: $0) })
         precondition(SpeakerLabelRuntime.progress(inLine: "progress 0.250") == 0.25)
         for line in ["progress", "progress x", "progress 2", "error audio", ""] {
             precondition(SpeakerLabelRuntime.progress(inLine: line) == nil, line)

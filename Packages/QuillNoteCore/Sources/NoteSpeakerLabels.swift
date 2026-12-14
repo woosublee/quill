@@ -151,21 +151,63 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
     /// names, and with the transcript's own line breaks, so it's found there
     /// letter for letter.
     public func transcriptQuote(_ quote: String, name: (Speaker?) -> String) -> String {
-        let plain = quoteWithoutNames(quote, name: name)
-        let pattern = plain.split(whereSeparator: \.isWhitespace)
-            .map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s+")
+        let lines = quoteLines(quote, name: name)
+        let plain = lines.joined(separator: " ")
+        // Where one turn ends and the next starts, Chinese and Japanese have
+        // no space.
+        let pattern = lines.map { line in
+            line.split(whereSeparator: \.isWhitespace)
+                .map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s+")
+        }.joined(separator: "\\s*")
         guard !pattern.isEmpty, let range = transcript.range(of: pattern, options: .regularExpression)
         else { return plain }
         return String(transcript[range])
     }
 
-    func quoteWithoutNames(_ quote: String, name: (Speaker?) -> String) -> String {
+    /// The quote's lines without the names that start them.
+    private func quoteLines(_ quote: String, name: (Speaker?) -> String) -> [String] {
         let prefixes = (speakers.map { name($0) } + [name(nil)]).map { $0 + ":" }.sorted { $0.count > $1.count }
         return quote.split(whereSeparator: \.isNewline).map { line -> String in
             let line = line.trimmingCharacters(in: .whitespaces)
             guard let prefix = prefixes.first(where: { line.hasPrefix($0) }) else { return line }
             return line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
-        }.filter { !$0.isEmpty }.joined(separator: " ")
+        }.filter { !$0.isEmpty }
+    }
+
+    /// One turn as the transcript shows it.
+    public struct DisplayTurn: Identifiable, Equatable, Sendable {
+        public let turn: Turn
+        /// Without the spaces around it.
+        public let text: String
+        /// The spaces before the text in the turn's part of the transcript.
+        public let leading: Int
+        /// The part of `text` to highlight, in UTF-16.
+        public let highlight: NSRange?
+        public var id: UUID { turn.id }
+    }
+
+    /// `highlighted` is a part of the transcript, such as a summary's quote.
+    public func displayTurns(highlighting highlighted: NSRange? = nil) -> [DisplayTurn] {
+        let whole = transcript as NSString
+        var location = 0
+        return turns.map { turn in
+            defer { location += turn.length }
+            let part = whole.substring(with: NSRange(location: location, length: turn.length))
+            let leading = part.prefix { $0.isWhitespace }.utf16.count
+            let text = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            let shown = NSRange(location: location + leading, length: text.utf16.count)
+            let shared = highlighted.map { NSIntersectionRange($0, shown) }
+            return DisplayTurn(
+                turn: turn, text: text, leading: leading,
+                highlight: shared.flatMap {
+                    $0.length > 0 ? NSRange(location: $0.location - shown.location, length: $0.length) : nil
+                })
+        }
+    }
+
+    /// The turn playing at a time in the recording.
+    public func turn(atTime time: Double) -> Turn? {
+        turns.last { $0.start <= time + 0.05 }
     }
 
     /// The turn a part of the transcript starts in.
@@ -299,7 +341,14 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
         case labels(NoteSpeakerLabels)
         /// One voice (or none), so labels would add nothing.
         case singleSpeaker
+        /// What the model heard isn't what the transcript says, such as in a
+        /// language it doesn't know: any labels would be guesses.
+        case noMatch
     }
+
+    /// The least part of the transcript that has to match. Two good
+    /// transcriptions of a recording share far more.
+    private static let leastMatch = 0.3
 
     /// Puts the model's speakers on the note's transcript.
     public static func make(transcript: String, timeline: SpeakerTimeline) -> Outcome {
@@ -326,7 +375,8 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
                 marks.append(mark)
             }
         }
-        guard let turns = turns(for: transcript, source: source, marks: marks) else { return .singleSpeaker }
+        guard let turns = turns(for: transcript, source: source, marks: marks, leastMatch: leastMatch)
+        else { return .noMatch }
 
         // Numbers follow the order people first speak.
         var order: [Int: Int] = [:]
@@ -422,7 +472,9 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
 
     /// Turns that cover `transcript`, each word of it taking the speaker most
     /// of its characters match.
-    private static func turns(for transcript: String, source: [Character], marks: [Mark]) -> [Turn]? {
+    private static func turns(
+        for transcript: String, source: [Character], marks: [Mark], leastMatch: Double = 0
+    ) -> [Turn]? {
         // Each word with the spaces after it; spaces before the first word
         // belong to it.
         let text = transcript as NSString
@@ -440,8 +492,9 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
             for part in Self.wordsWithoutSpaces(piece) { pieces.append((part.utf16.count, compared(part))) }
             location = end
         }
-        guard let matches = SpeakerTextAlignment.sourceIndices(for: pieces.flatMap(\.characters), in: source)
-        else { return nil }
+        let characters = pieces.flatMap(\.characters)
+        guard let (matches, matched) = SpeakerTextAlignment.align(characters, to: source),
+              Double(matched) >= leastMatch * Double(characters.count) else { return nil }
 
         struct Piece { var length: Int; var speaker: Int?; var start: Double; var end: Double; var overlaps: Bool; var turn: UUID? }
         var labelled: [Piece] = []

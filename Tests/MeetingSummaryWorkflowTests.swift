@@ -275,7 +275,7 @@ struct MeetingSummaryWorkflowTests {
                 )
             )
             var request = makeWorkflowRequest(item: initial)
-            request.speakerLabels = usedLabels
+            request.speakerLabels = { usedLabels }
             _ = await workflow.generate(request: request, history: history.access)
 
             let read = await sourceRecorder.latest()?.transcript
