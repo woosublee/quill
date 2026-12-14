@@ -1044,8 +1044,8 @@ struct ModelsSettingsUIContractTests {
         )
         precondition(
             ((try? source("Sources/NoteBrowserView.swift")) ?? "")
-                .contains("hasTranscript: summaryTranscript == .present && !isDisplayedTranscriptBlank,"),
-            "Both buttons need the same finished transcript"
+                .contains("hasTranscript: !isAudioOnly && !isDisplayedTranscriptBlank\n                && (noteWork.isActive || !item.isIncompleteTranscription),"),
+            "Text kept by a failed retranscription can have speakers; a note still to be transcribed can't"
         )
         precondition(localAIModelRow.contains("appState.localAIInstallState(for: model)"))
         precondition(localAIModelRow.contains("appState.pendingLocalAIModelID(for: feature)"))

@@ -3662,9 +3662,11 @@ private struct NoteDetailView: View {
     private func speakerLabelsUnavailable(_ actionState: NoteBrowserActionState) -> String? {
         let reason = NoteSpeakersUnavailable.reason(
             isSupported: speakerLabels.isSupported,
-            // The same transcript ✨ needs: finished, with text.
-            hasTranscript: summaryTranscript == .present && !isDisplayedTranscriptBlank,
-            isWorkRunning: summaryAvailability == .transcriptionInProgress || noteWork.isActive || isGeneratingSummary || speakerLabels.isBusy(item.id)
+            // A failed retranscription keeps its text, and that text can
+            // have speakers.
+            hasTranscript: !isAudioOnly && !isDisplayedTranscriptBlank
+                && (noteWork.isActive || !item.isIncompleteTranscription),
+            isWorkRunning: noteWork.isActive || isGeneratingSummary || speakerLabels.isBusy(item.id)
                 || appState.postProcessingNoteIDs.contains(item.id),
             supportsLanguage: SpeakerLabelRuntime.supports(
                 language: item.spokenLanguage?.languageCode ?? item.transcriptionLanguageCode),
