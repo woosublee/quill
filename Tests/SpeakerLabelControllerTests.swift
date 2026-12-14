@@ -25,6 +25,7 @@ struct SpeakerLabelControllerTests {
         try await testCancellingTheWaitForTheModel()
         try await testTypingIsSavedBeforeNewLabels()
         try await testTextThatDoesNotMatch()
+        try await testCancelledNoteLeavesTheLine()
         testStore()
         testHelperProgress()
         print("SpeakerLabelControllerTests passed")
@@ -148,7 +149,18 @@ struct SpeakerLabelControllerTests {
 
         app.transcripts[id] = "전혀 다른 글로 바뀌었어요"
         app.controller.update(id, transcript: app.transcripts[id]!)
-        try await wait("fitting") { app.labels(id) != nil }
+        precondition(app.controller.isFitting(id))
+        try await wait("fitting") { !app.controller.isFitting(id) }
+        precondition(app.labels(id) == nil && app.controller.hasLabels(id), "no speakers are guessed for other words")
+        // Another text and back before its fitting ends.
+        app.controller.update(id, transcript: transcript)
+        app.controller.update(id, transcript: transcript + " 끝")
+        app.controller.update(id, transcript: transcript)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        precondition(app.controller.labels(for: id, transcript: transcript) == original, "the late answer is dropped")
+        app.transcripts[id] = transcript + " 끝"
+        app.controller.update(id, transcript: app.transcripts[id]!)
+        try await wait("fitting an edit") { app.labels(id) != nil }
         app.transcripts[id] = transcript
         app.controller.update(id, transcript: transcript)
         precondition(app.labels(id) == original, "going back to the text brings every label back")
@@ -444,6 +456,19 @@ struct SpeakerLabelControllerTests {
         later.controller.start(id)
         try await wait("labelling after a plain summary") { later.labels(id) != nil }
         precondition(!later.controller.summarySpeakersChanged(id, transcript: transcript))
+        // Chosen after its speakers were deleted.
+        later.controller.removeLabels(id)
+        later.controller.summaryMade(id, speakers: ["Mina"])
+        later.controller.start(id)
+        try await wait("labelling after that") { later.labels(id) != nil }
+        precondition(later.controller.summarySpeakersChanged(id, transcript: transcript))
+
+        // Clearing every turn and undoing it brings the labels back.
+        let labels = later.labels(id)!
+        let undo = later.controller.undoPoint(id, transcript: transcript)!
+        later.controller.removeLabels(id)
+        later.controller.restore(undo, for: id, transcript: transcript)
+        precondition(later.labels(id) == labels)
     }
 
     static func file(_ path: String, _ text: String) -> (SpeakerLabelModelFile, Data) {
@@ -597,6 +622,15 @@ struct SpeakerLabelControllerTests {
         try await Task.sleep(nanoseconds: 30_000_000)
         precondition(app.controller.work.isEmpty && gate.count == 3, "no download starts again")
 
+        // Speakers turned off in Settings meanwhile.
+        gate.close()
+        app.controller.start(second)
+        try await wait("a download for a note") { gate.count == 4 }
+        app.controller.cancelWaiting()
+        gate.open()
+        try await wait("end") { app.controller.model == .notInstalled }
+        precondition(app.controller.work.isEmpty && app.labels(second) == nil)
+
         // One started in Settings isn't a note's to cancel.
         gate.close()
         app.controller.installModel()
@@ -654,6 +688,26 @@ struct SpeakerLabelControllerTests {
         app.controller.start(id)
         try await wait("end") { !app.controller.isBusy(id) }
         precondition(app.labels(id) == nil && app.controller.notices[id] == .failed, "no guessed labels")
+    }
+
+    /// A cancelled note whose recording someone else downloads doesn't hold up
+    /// the next one.
+    @MainActor
+    static func testCancelledNoteLeavesTheLine() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = App(root)
+        let slow = UUID(), ready = UUID()
+        for id in [slow, ready] { app.transcripts[id] = transcript }
+        app.downloads = [slow]
+        app.isDownloadingForPlayer = true
+        app.controller.start(slow)
+        try await wait("start") { app.audioHolds[slow] == 1 }
+        app.controller.start(ready)
+        app.controller.cancel(slow)
+        try await wait("the next note") { app.labels(ready) != nil }
+        precondition(app.downloads == [slow] && app.cancelledDownloads.isEmpty, "the player's download goes on")
+        app.downloads = []
     }
 
     static func testStore() {

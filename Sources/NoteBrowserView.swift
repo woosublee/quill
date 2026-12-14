@@ -3600,20 +3600,32 @@ private struct NoteDetailView: View {
 
     /// Applies a correction, with Undo in the toast and in the Edit menu.
     private func editSpeakers(_ message: String, _ change: (inout NoteSpeakerLabels) -> Void) {
-        let transcript = displayContent
-        guard let before = speakerLabels.edit(item.id, transcript: transcript, change) else { return }
+        // Joining turns takes away the place of text typed just now.
+        SpeakerLabelController.askToSaveTyping(in: item.id)
+        guard let before = speakerLabels.edit(item.id, transcript: displayContent, change) else { return }
         let noteID = item.id
         let controller = speakerLabels
-        let restore: () -> Void = {
+        offerSpeakerUndo(message) { controller.restore(before, for: noteID, transcript: displayContent) }
+    }
+
+    /// Undo in the toast and in the Edit menu; using one uses up the other.
+    private func offerSpeakerUndo(_ message: String, _ restore: @escaping () -> Void) {
+        let undo: () -> Void = {
             toastMessage = nil
             toastUndo = nil
-            controller.restore(before, for: noteID, transcript: displayContent)
+            restore()
         }
-        showToast(message, undo: restore)
         undoManager?.registerUndo(withTarget: speakerUndoTarget) { _ in
-            MainActor.assumeIsolated { restore() }
+            MainActor.assumeIsolated { undo() }
         }
         undoManager?.setActionName(message)
+        showToast(message) { [undoManager] in
+            if let undoManager, undoManager.canUndo, undoManager.undoActionName == message {
+                undoManager.undo()
+            } else {
+                undo()
+            }
+        }
     }
 
     private func endSpeakerUndo() {
@@ -3631,7 +3643,9 @@ private struct NoteDetailView: View {
             group.map { command in
                 let unavailable: String? = switch command {
                 case .edit:
-                    NoteSpeakerCommand.editUnavailableKey(isHidden: isHidden, isFitting: noteSpeakerLabels == nil)
+                    NoteSpeakerCommand.editUnavailableKey(
+                        isHidden: isHidden, hasLabelsShown: noteSpeakerLabels != nil,
+                        isFitting: speakerLabels.isFitting(item.id))
                         .map { localizedCatalogString($0) }
                 case .findAgain: speakerLabelsUnavailable(actionState)
                 case .hide, .show, .delete: nil
@@ -3652,10 +3666,23 @@ private struct NoteDetailView: View {
 
     /// Typing in a turn changes the note's transcript, as in the plain one.
     private func saveTyped(_ text: String, in turn: UUID) {
-        guard let transcript = speakerLabels.type(text, in: turn, of: item.id, transcript: displayContent)
+        let previous = displayContent
+        let before = speakerLabels.undoPoint(item.id, transcript: previous)
+        guard let transcript = speakerLabels.type(text, in: turn, of: item.id, transcript: previous)
         else { return }
         loadedContent = transcript
         appState.updateTranscript(id: item.id, text: transcript)
+        // The cleared turn's own undo steps went with it.
+        guard let before, text.allSatisfy(\.isWhitespace) else { return }
+        let noteID = item.id
+        let controller = speakerLabels
+        offerSpeakerUndo(localizedCatalogString("Deleted what was said")) {
+            // Only while nothing else changed the text since.
+            guard displayContent == transcript else { return }
+            loadedContent = previous
+            appState.updateTranscript(id: noteID, text: previous)
+            controller.restore(before, for: noteID, transcript: previous)
+        }
     }
 
     /// Why the speakers can't be found now, or nil when they can.

@@ -92,7 +92,7 @@ final class SpeakerLabelController: ObservableObject {
     /// waiting. One started in Settings goes on.
     private var installIsForNotes = false
     private var waitingForModel = Set<UUID>()
-    private var fitting: [UUID: String] = [:]
+    @Published private var fitting: [UUID: String] = [:]
 
     init(
         rootDirectory: URL,
@@ -124,8 +124,11 @@ final class SpeakerLabelController: ObservableObject {
     /// The labels that fit `transcript`. Nil while there are none, or while
     /// they are being fitted to a transcript that just changed.
     func labels(for noteID: UUID, transcript: String) -> NoteSpeakerLabels? {
-        fitted[noteID].flatMap { $0.transcript == transcript ? $0 : nil }
+        fitted[noteID].flatMap { $0.fits(transcript) ? $0 : nil }
     }
+
+    /// The labels are being moved to a transcript that just changed.
+    func isFitting(_ noteID: UUID) -> Bool { fitting[noteID] != nil }
 
     func hasLabels(_ noteID: UUID) -> Bool { stored[noteID] != nil }
 
@@ -147,8 +150,10 @@ final class SpeakerLabelController: ObservableObject {
     /// Loads a note's labels, or fits them to a changed transcript.
     func update(_ noteID: UUID, transcript: String) {
         load(noteID)
-        guard let base = stored[noteID]?.labels, fitted[noteID]?.transcript != transcript else { return }
-        if base.transcript == transcript {
+        guard let base = stored[noteID]?.labels else { return }
+        // Also ends fitting to a text that was there in between.
+        guard fitted[noteID]?.fits(transcript) != true else { return fitting[noteID] = nil }
+        if base.fits(transcript) {
             fitted[noteID] = base
             fitting[noteID] = nil
             return
@@ -216,9 +221,15 @@ final class SpeakerLabelController: ObservableObject {
     /// Puts labels back, fitted to the transcript as it is now. The ones on
     /// screen stay until then, and what the summary used stays recorded.
     func restore(_ undo: Undo, for noteID: UUID, transcript: String) {
-        guard let current = stored[noteID], undo.run == runs[noteID, default: 0] else { return }
+        guard undo.run == runs[noteID, default: 0] else { return }
         let previous = undo.labels
-        if previous.transcript == transcript {
+        guard let current = stored[noteID] else {
+            // The last turn was cleared, and the labels went with it.
+            guard previous.fits(transcript) else { return }
+            let used = store.hasNamedSummary(noteID) ? [String]() : nil
+            return set(NoteSpeakerRecord(labels: previous, editedAt: now(), summarySpeakers: used), for: noteID)
+        }
+        if previous.fits(transcript) {
             return replaceLabels(of: current, with: previous, for: noteID)
         }
         Task {
@@ -226,7 +237,13 @@ final class SpeakerLabelController: ObservableObject {
             // Another correction since wins.
             guard let result, let latest = stored[noteID], latest.labels == current.labels else { return }
             replaceLabels(of: latest, with: result, for: noteID)
+            if let transcript = host?.transcript(noteID) { update(noteID, transcript: transcript) }
         }
+    }
+
+    /// What `restore` puts back later.
+    func undoPoint(_ noteID: UUID, transcript: String) -> Undo? {
+        labels(for: noteID, transcript: transcript).map { Undo(labels: $0, run: runs[noteID, default: 0]) }
     }
 
     private func replaceLabels(of record: NoteSpeakerRecord, with labels: NoteSpeakerLabels, for noteID: UUID) {
@@ -265,7 +282,7 @@ final class SpeakerLabelController: ObservableObject {
     /// The speakers a summary that was just made used
     /// (`NoteSpeakerLabels.summarySpeakers`).
     func summaryMade(_ noteID: UUID, speakers: [String]?) {
-        guard var current = stored[noteID] else { return store.setNamedSummary(false, for: noteID) }
+        guard var current = stored[noteID] else { return store.setNamedSummary(speakers != nil, for: noteID) }
         guard current.summarySpeakers != speakers else { return }
         current.summarySpeakers = speakers
         stored[noteID] = current
@@ -337,6 +354,12 @@ final class SpeakerLabelController: ObservableObject {
         work[noteID] = nil
     }
 
+    /// Speakers were turned off in Settings: notes waiting for the model
+    /// don't start later.
+    func cancelWaiting() {
+        for id in waitingForModel { cancel(id) }
+    }
+
     private func run(_ noteID: UUID) async {
         guard !Task.isCancelled, let host else { return }
         let task = tasks[noteID]
@@ -352,7 +375,16 @@ final class SpeakerLabelController: ObservableObject {
         }
         // A download someone else started isn't this run's to cancel.
         if !host.isDownloadingAudio(noteID) { downloadingAudio.insert(noteID) }
-        let audio = await host.audio(noteID)
+        // Someone else's download goes on after a cancel, but the next note
+        // doesn't wait for it.
+        let waiting = AsyncStream<URL?> { continuation in
+            Task {
+                continuation.yield(await host.audio(noteID))
+                continuation.finish()
+            }
+        }
+        var audio: URL?
+        for await url in waiting { audio = url }
         if isCurrent { downloadingAudio.remove(noteID) }
         guard let audio else {
             if isCurrent { notices[noteID] = .failed }
@@ -373,6 +405,7 @@ final class SpeakerLabelController: ObservableObject {
             if isCurrent { notices[noteID] = .failed }
             return
         }
+        guard isCurrent else { return }
         // The transcript as it is now: it may have changed meanwhile.
         Self.askToSaveTyping(in: noteID)
         guard isCurrent, let transcript = host.transcript(noteID) else { return }

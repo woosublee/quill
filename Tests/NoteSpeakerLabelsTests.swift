@@ -184,6 +184,16 @@ struct NoteSpeakerLabelsTests {
         let removed = original.transcript.replacingOccurrences(of: "네 저는 금요일까지 끝낼 수 있어요 ", with: "")
         precondition(original.fitted(to: removed)?.speakers.map(\.id) == [1], "a speaker with no words left is gone")
         precondition(original.fitted(to: " \n") == nil)
+        precondition(original.fitted(to: "completely different words in another language") == nil, "no guesses")
+        let dotted = original.fitted(to: original.transcript + "!")!
+        precondition(dotted.talkTime(of: 1) == original.talkTime(of: 1) && dotted.turns.last!.end == original.turns.last!.end,
+                     "punctuation doesn't change how long someone talks")
+        // One character spelled two ways: equal strings, other lengths.
+        let one = labels("Cafe\u{0301} opens now today we close it tomorrow", timeline([
+            (0, "Café opens now"), (1, "today we close it tomorrow"),
+        ]))
+        let other = "Caf\u{00E9} opens now today we close it tomorrow"
+        precondition(!one.fits(other) && one.fitted(to: other)!.isValid && one.fitted(to: other)!.fits(other))
     }
 
     static func testFittingANewTranscription() {
@@ -221,7 +231,8 @@ struct NoteSpeakerLabelsTests {
         let summary = labels.summaryText(name: name)
         precondition(summary.split(separator: "\n").count == 3 && summary.hasPrefix("민지: 그럼"))
         precondition(labels.transcriptQuote("화자 2: 네 저는  금요일까지", name: name) == "네 저는 금요일까지")
-        precondition(labels.transcriptQuote("다음: 안건", name: name) == "다음: 안건", "only speakers' names are taken off")
+        precondition(labels.transcriptQuote("다음: 안건", name: name) == nil, "only speakers' names are taken off")
+        precondition(labels.transcriptQuote("민지:", name: name) == nil, "a name alone was never said")
         let lines = labels.transcript.replacingOccurrences(of: "있어요 좋아요", with: "있어요\n\n좋아요")
         precondition(labels.fitted(to: lines)?.transcriptQuote("화자 2: 끝낼 수 있어요\n민지: 좋아요 다음", name: name)
             == "끝낼 수 있어요\n\n좋아요 다음", "a quote over two turns keeps the transcript's line breaks")
@@ -246,6 +257,15 @@ struct NoteSpeakerLabelsTests {
         let broken = try! JSONDecoder().decode(
             NoteSpeakerLabels.self, from: JSONSerialization.data(withJSONObject: object))
         precondition(!broken.isValid, "labels that don't fit their text are refused")
+        var turns = object["turns"] as! [[String: Any]]
+        turns[0]["length"] = Int.max
+        object["turns"] = turns
+        let huge = try! JSONDecoder().decode(
+            NoteSpeakerLabels.self, from: JSONSerialization.data(withJSONObject: object))
+        precondition(!huge.isValid, "a broken length doesn't overflow")
+        // Very short, but word for word the same.
+        guard case .labels = NoteSpeakerLabels.make(transcript: "I do", timeline: timeline([(0, "I"), (1, "do")], gap: 0.2).longer())
+        else { preconditionFailure("an exact match is enough") }
     }
 
     /// Another language in the same script shares letters, not words.
@@ -289,7 +309,7 @@ struct NoteSpeakerLabelsTests {
         labels.rename(1, to: "Mina")
         record.setLabels(labels, at: later)
         precondition(record.editedAt == later && record.summarySpeakersChanged(now: labels))
-        precondition(labels.summarySpeakers.contains("Mina") && labels.summarySpeakers.contains("#2"),
+        precondition(labels.summarySpeakers.contains("Mina") && labels.summarySpeakers.contains("\n2"),
                      "numbers don't depend on the app's language")
 
         let data = try! JSONEncoder().encode(record)
@@ -320,7 +340,7 @@ struct NoteSpeakerLabelsTests {
     static func testActions() {
         precondition(NoteSpeakerCommand.menu(isHidden: false) == [[.edit, .findAgain], [.hide, .delete]])
         precondition(NoteSpeakerCommand.menu(isHidden: true)[1] == [.show, .delete])
-        precondition(NoteSpeakerCommand.editUnavailableKey(isHidden: false, isFitting: false) == nil)
+        precondition(NoteSpeakerCommand.editUnavailableKey(isHidden: false, hasLabelsShown: true, isFitting: false) == nil)
         func reason(_ supported: Bool = true, _ text: Bool = true, _ works: Bool = false, _ language: Bool = true, _ audio: Bool = true) -> NoteSpeakersUnavailable? {
             .reason(isSupported: supported, hasTranscript: text, isWorkRunning: works, supportsLanguage: language, hasRecording: audio)
         }
@@ -385,5 +405,15 @@ struct NoteSpeakerLabelsTests {
         let right = zip(found, expected).filter { $0 == $1 }.count
         precondition(Double(right) / Double(expected.count) > 0.97, "\(right) of \(expected.count)")
         precondition(Date().timeIntervalSince(start) < 20, "took \(Date().timeIntervalSince(start)) s")
+    }
+}
+
+private extension SpeakerTimeline {
+    /// Each word and segment twice as long.
+    func longer() -> SpeakerTimeline {
+        SpeakerTimeline(
+            duration: duration * 2,
+            segments: segments.map { .init(start: $0.start * 2, end: $0.end * 2, speaker: $0.speaker) },
+            words: words.map { .init(text: $0.text, start: $0.start * 2, end: $0.end * 2) })
     }
 }

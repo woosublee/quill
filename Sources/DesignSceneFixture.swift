@@ -145,16 +145,19 @@ enum DesignSceneFixture {
         let prefix = arguments[index + 1]
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
             MainActor.assumeIsolated {
+                var isSaved = true
                 for (number, window) in NSApp.windows.filter({ $0.isVisible && $0.frame.height > 90 }).enumerated() {
                     guard let view = window.contentView?.superview ?? window.contentView,
                           let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
                     view.cacheDisplay(in: view.bounds, to: image)
-                    try? image.representation(using: .png, properties: [:])?
-                        .write(to: URL(fileURLWithPath: "\(prefix)-\(number).png"))
+                    do {
+                        try image.representation(using: .png, properties: [:])?
+                            .write(to: URL(fileURLWithPath: "\(prefix)-\(number).png"))
+                    } catch { isSaved = false }
                 }
                 // Asking to quit would wait here for the app's own checks.
                 removeTemporaryFiles()
-                exit(0)
+                exit(isSaved ? 0 : 1)
             }
         }
     }

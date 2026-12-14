@@ -32,8 +32,18 @@ public struct MeetingSummarySpeakers: Sendable {
         )
     }
 
-    /// The result with quotes the plain transcript has.
+    /// The result with quotes the plain transcript has. Quotes from elsewhere,
+    /// such as the calendar event's title, stay. One that is only a speaker's
+    /// name was never said, so it leaves the summary unverified.
     public func plainQuotes(_ result: MeetingSummaryGenerationResult) -> MeetingSummaryGenerationResult {
-        result.replacingSourceQuotes { labels.transcriptQuote($0, name: name) }
+        let named = namedSource.transcript
+        var isVerified = true
+        func plain(_ quote: String) -> String {
+            if let found = labels.transcriptQuote(quote, name: name) { return found }
+            if MeetingSummarySourceLocator.range(of: quote, in: named) != nil { isVerified = false }
+            return quote
+        }
+        let changed = result.replacingSourceQuotes(plain)
+        return isVerified ? changed : changed.replacingSourceQuotes(isVerified: false) { $0 }
     }
 }

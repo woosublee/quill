@@ -1854,7 +1854,10 @@ struct ModelsSettingsView: View {
                         speakers: appState.speakerLabels,
                         isOn: Binding(
                             get: { !appState.disableSpeakerLabels },
-                            set: { appState.disableSpeakerLabels = !$0 }))
+                            set: {
+                                appState.disableSpeakerLabels = !$0
+                                if !$0 { appState.speakerLabels.cancelWaiting() }
+                            }))
                 }
                 if !cleanupOnlyLocalAIModels.isEmpty {
                     SettingsCard("On-device model storage", icon: "internaldrive") {

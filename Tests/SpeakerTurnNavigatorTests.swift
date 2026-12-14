@@ -16,6 +16,7 @@ struct SpeakerTurnNavigatorTests {
         testWholeTranscript()
         testTurnNotOnScreen()
         testTurnNotOnScreenAfterLeaving()
+        testCursorMovedMeanwhile()
         print("SpeakerTurnNavigatorTests passed")
     }
 
@@ -164,8 +165,30 @@ struct SpeakerTurnNavigatorTests {
         view.string = "three"
         list.window.contentView?.addSubview(view)
         list.navigator.register(view, for: hidden)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runMainQueue()
         precondition(list.window.firstResponder === view, "Then it gets the cursor")
+    }
+
+    /// Everything already waiting on the main queue, however slow the machine.
+    private static func runMainQueue() {
+        var isDone = false
+        DispatchQueue.main.async { isDone = true }
+        while !isDone { CFRunLoopRunInMode(.defaultMode, 0.01, false) }
+    }
+
+    private static func testCursorMovedMeanwhile() {
+        let list = List(["one", "two words"])
+        let hidden = UUID()
+        list.navigator.order.append(hidden)
+        list.put(1, in: 1)
+        list.press(down)
+        // Clicked elsewhere in the same turn.
+        list.put(5, in: 1)
+        let view = NSTextView(frame: NSRect(x: 0, y: 450, width: 300, height: 100))
+        list.window.contentView?.addSubview(view)
+        list.navigator.register(view, for: hidden)
+        runMainQueue()
+        list.expect(5, in: 1, "A new place for the cursor wins")
     }
 
     private static func testTurnNotOnScreenAfterLeaving() {
@@ -180,7 +203,7 @@ struct SpeakerTurnNavigatorTests {
         let view = NSTextView(frame: NSRect(x: 0, y: 450, width: 300, height: 100))
         list.window.contentView?.addSubview(view)
         list.navigator.register(view, for: hidden)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runMainQueue()
         precondition(list.window.firstResponder === title, "Typing elsewhere keeps the cursor")
     }
 }

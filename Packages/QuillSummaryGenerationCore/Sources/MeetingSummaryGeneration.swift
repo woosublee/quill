@@ -32,8 +32,11 @@ public struct MeetingSummaryGenerationResult: Equatable, Sendable {
 
 public extension MeetingSummaryGenerationResult {
     /// The same summary with each source quote changed, such as one made from
-    /// a transcript with speaker names (#190).
-    func replacingSourceQuotes(_ change: (String) -> String) -> MeetingSummaryGenerationResult {
+    /// a transcript with speaker names (#190). `isVerified` false when some of
+    /// them turned out to be no evidence.
+    func replacingSourceQuotes(
+        isVerified: Bool = true, _ change: (String) -> String
+    ) -> MeetingSummaryGenerationResult {
         func points(_ points: [MeetingSummaryPoint]) -> [MeetingSummaryPoint] {
             points.map { MeetingSummaryPoint(id: $0.id, text: $0.text, sourceQuote: $0.sourceQuote.map(change)) }
         }
@@ -53,7 +56,7 @@ public extension MeetingSummaryGenerationResult {
             promptVersion: promptVersion,
             modelID: modelID,
             backendKind: backendKind,
-            evidenceVerification: evidenceVerification,
+            evidenceVerification: isVerified ? evidenceVerification : .unverified,
             providerHost: providerHost
         )
     }

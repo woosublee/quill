@@ -462,7 +462,7 @@ endif
 		test -s "$(RESOURCES)/llama/LICENSE"
 ifeq ($(SPEAKER_LABELS),1)
 	@mkdir -p "$(RESOURCES)/speakers"
-	@speaker_helper="$$(cat "$(SPEAKER_STAMP)")"; \
+	@set -e; speaker_helper="$$(cat "$(SPEAKER_STAMP)")"; \
 		speaker_licenses="$(SPEAKER_SCRATCH_DIR)/checkouts/FluidAudio"; \
 		cp "$$speaker_helper" "$(RESOURCES)/speakers/quill-speakers"; \
 		chmod 755 "$(RESOURCES)/speakers/quill-speakers"; \

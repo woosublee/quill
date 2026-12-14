@@ -20,7 +20,7 @@ final class SpeakerTurnNavigator {
     private struct WeakView { weak var view: NSTextView? }
 
     private var views: [UUID: WeakView] = [:]
-    private var pending: (id: UUID, place: Place, from: WeakView, at: Date)?
+    private var pending: (id: UUID, place: Place, from: WeakView, selection: NSRange, at: Date)?
     /// Where the last move up or down landed, so going on through a short
     /// line keeps the column it started from.
     private var column: (id: UUID, location: Int, x: CGFloat)?
@@ -34,7 +34,8 @@ final class SpeakerTurnNavigator {
             guard let self, let view, let window = view.window, let pending, pending.id == id else { return }
             // Not once the person went on to something else.
             let isStillThere = window.firstResponder === window || window.firstResponder === pending.from.view
-            guard isStillThere, -pending.at.timeIntervalSinceNow < 1 else { return self.pending = nil }
+            let hasMoved = pending.from.view.map { $0.selectedRange() != pending.selection } ?? false
+            guard isStillThere, !hasMoved, -pending.at.timeIntervalSinceNow < 1 else { return self.pending = nil }
             land(in: view, id, pending.place)
         }
     }
@@ -99,7 +100,7 @@ final class SpeakerTurnNavigator {
         if let view = views[id]?.view, view.window != nil {
             land(in: view, id, place)
         } else {
-            pending = (id, place, WeakView(view: origin), Date())
+            pending = (id, place, WeakView(view: origin), origin.selectedRange(), Date())
             reveal?(id)
         }
     }

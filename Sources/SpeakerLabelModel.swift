@@ -157,7 +157,8 @@ struct SpeakerLabelModelInstaller: Sendable {
         let manager = FileManager.default
         guard !store.isInstalled else { return }
         do { try manager.createDirectory(at: store.partialDirectory, withIntermediateDirectories: true) } catch {
-            throw SpeakerLabelModelInstallError.download
+            throw Self.isOutOfSpace(error)
+                ? SpeakerLabelModelInstallError.noSpace : SpeakerLabelModelInstallError.download
         }
         var finished: Int64 = 0
         for file in store.files {
@@ -184,6 +185,8 @@ struct SpeakerLabelModelInstaller: Sendable {
             finished += file.bytes
             progress(finished)
         }
+        // Hashing the last file doesn't notice a cancel.
+        try Task.checkCancellation()
         do {
             try? manager.removeItem(at: store.modelDirectory)
             try manager.moveItem(at: store.partialDirectory, to: store.modelDirectory)

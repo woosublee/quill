@@ -17,6 +17,7 @@ enum SpeakerTextAlignment {
     static func align(_ target: [Character], to source: [Character]) -> (indices: [Int], matched: Int)? {
         guard !source.isEmpty else { return nil }
         guard !target.isEmpty else { return ([], 0) }
+        if target == source { return (Array(target.indices), target.count) }
         var matches = [Int?](repeating: nil, count: target.count)
 
         var start = 0

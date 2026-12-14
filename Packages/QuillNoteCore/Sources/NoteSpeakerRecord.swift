@@ -50,8 +50,9 @@ public struct NoteSpeakerRecord: Codable, Equatable, Sendable {
 
 extension NoteSpeakerLabels {
     /// Who says each turn, in order: changes with a name or a moved turn, not
-    /// with the text or the app's language.
+    /// with the text or the app's language. A name never starts with a line
+    /// break, so it can't be taken for a number.
     public var summarySpeakers: [String] {
-        turns.map { turn in speaker(turn.speaker).map { $0.name ?? "#\($0.id)" } ?? "#" }
+        turns.map { turn in speaker(turn.speaker).map { $0.name ?? "\n\($0.id)" } ?? "\n" }
     }
 }

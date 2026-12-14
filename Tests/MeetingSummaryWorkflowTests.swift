@@ -258,7 +258,7 @@ struct MeetingSummaryWorkflowTests {
         labels.rename(2, to: "Mina")
 
         let initial = makeWorkflowItem(transcript: transcript)
-        for (usedLabels, isCurrent) in [(labels, true), (labels.fitted(to: "Another text.")!, false)] {
+        for (usedLabels, isCurrent) in [(labels, true), (labels.fitted(to: transcript + " And more.")!, false)] {
             let history = MeetingSummaryWorkflowHistoryRecorder(item: initial)
             let sourceRecorder = MeetingSummaryWorkflowSourceRecorder()
             let workflow = MeetingSummaryWorkflow(
@@ -286,6 +286,17 @@ struct MeetingSummaryWorkflowTests {
             try expect(
                 saved?.sourceFingerprint == MeetingSummaryWorkflow.availabilitySource(for: initial).fingerprint,
                 "the summary isn't stale on a device without labels")
+        }
+
+        // A quote from elsewhere stays, and a name nobody said is no evidence.
+        let source = MeetingSummaryWorkflow.availabilitySource(for: initial)
+        let speakers = MeetingSummarySpeakers(labels: labels, source: source) { $0?.name ?? "Speaker" }
+        for (quote, kept, isVerified) in [
+            ("Mina: Planning", "Mina: Planning", true), ("Mina:", "Mina:", false), ("Mina: I write", "I write", true),
+        ] {
+            let result = speakers?.plainQuotes(makeWorkflowGenerationResult().replacingSourceQuotes { _ in quote })
+            try expect(result?.draft.actionItems.first?.sourceQuote == kept, "\(quote) reads \(kept)")
+            try expect(result?.evidenceVerification == (isVerified ? .verified : .unverified), "\(quote) as evidence")
         }
     }
 

@@ -19,7 +19,8 @@ fail() {
 [ -x "$helper" ] || fail "helper is missing: $helper"
 [ "$(lipo -archs "$helper")" = "arm64" ] || fail "unexpected architectures: $(lipo -archs "$helper")"
 # Everything it needs is in the helper itself or in macOS.
-if otool -L "$helper" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)' >/dev/null; then
+libraries="$(otool -L "$helper")" || fail "its libraries can't be read"
+if printf '%s\n' "$libraries" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)' >/dev/null; then
   fail "it links a library that isn't part of macOS"
 fi
 minos="$(otool -l "$helper" | awk '/LC_BUILD_VERSION/ {found=1} found && $1 == "minos" {print $2; exit}')"

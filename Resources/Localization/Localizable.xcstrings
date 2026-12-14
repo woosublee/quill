@@ -23811,6 +23811,38 @@
         }
       }
     },
+    "Deleted what was said": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted what was said"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "말을 삭제했어요"
+          }
+        }
+      }
+    },
+    "The transcript changed too much. Find the speakers again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The transcript changed too much. Find the speakers again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전사문이 많이 바뀌었어요. 화자를 다시 나눠 주세요."
+          }
+        }
+      }
+    },
     "Show the speakers first.": {
       "localizations": {
         "en": {

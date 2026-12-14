@@ -43,10 +43,13 @@ public enum NoteSpeakerCommand: String, CaseIterable, Sendable {
         [[.edit, .findAgain], [isHidden ? .show : .hide, .delete]]
     }
 
-    /// Why Edit can't be chosen, as a copy key.
-    public static func editUnavailableKey(isHidden: Bool, isFitting: Bool) -> String? {
+    /// Why Edit can't be chosen, as a copy key. `isFitting`: the labels are
+    /// being moved to a transcript that just changed.
+    public static func editUnavailableKey(isHidden: Bool, hasLabelsShown: Bool, isFitting: Bool) -> String? {
         if isHidden { return "Show the speakers first." }
-        return isFitting ? NoteSpeakersUnavailable.workRunning.reasonKey : nil
+        if hasLabelsShown { return nil }
+        return isFitting
+            ? NoteSpeakersUnavailable.workRunning.reasonKey : "The transcript changed too much. Find the speakers again."
     }
 }
 
@@ -113,7 +116,9 @@ public enum NoteSpeakerCopy {
         [NoteSpeakerLabels.numberedSpeakerKey, NoteSpeakerLabels.unknownSpeakerKey]
             + NoteSpeakerColor.nameKeys
             + NoteSpeakerCommand.allCases.map(\.titleKey)
-            + [NoteSpeakerCommand.editUnavailableKey(isHidden: true, isFitting: false)].compactMap { $0 }
+            + [true, false].compactMap {
+                NoteSpeakerCommand.editUnavailableKey(isHidden: $0, hasLabelsShown: false, isFitting: false)
+            }
             + NoteSpeakerConfirmation.allCases.flatMap { [$0.titleKey, $0.messageKey, $0.confirmKey] }
             + NoteSpeakersUnavailable.allCases.compactMap(\.reasonKey)
     }

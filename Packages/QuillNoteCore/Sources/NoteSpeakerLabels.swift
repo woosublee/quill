@@ -105,13 +105,27 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
     public var isValid: Bool {
         version == Self.currentVersion
             && turns.allSatisfy { $0.length > 0 }
-            && turns.reduce(0) { $0 + $1.length } == transcript.utf16.count
+            && turnsCoverTranscript
             && turns.allSatisfy { turn in turn.speaker.map { id in speakers.contains { $0.id == id } } ?? true }
             && Set(speakers.map(\.id)).count == speakers.count
             && Set(turns.map(\.id)).count == turns.count
     }
 
+    /// Subtracts, since lengths in a broken file could overflow a sum.
+    private var turnsCoverTranscript: Bool {
+        var left = transcript.utf16.count
+        for turn in turns {
+            guard turn.length <= left else { return false }
+            left -= turn.length
+        }
+        return left == 0
+    }
+
     // MARK: Reading
+
+    /// The labels fit this very text. Two spellings of one character are
+    /// equal as strings but not in length.
+    public func fits(_ text: String) -> Bool { transcript.utf16.elementsEqual(text.utf16) }
 
     public func speaker(_ id: Int?) -> Speaker? {
         id.flatMap { id in speakers.first { $0.id == id } }
@@ -156,10 +170,9 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
 
     /// A quote taken from `summaryText`, as the transcript has it: without the
     /// names, and with the transcript's own line breaks, so it's found there
-    /// letter for letter.
-    public func transcriptQuote(_ quote: String, name: (Speaker?) -> String) -> String {
+    /// letter for letter. Nil when the transcript doesn't have it.
+    public func transcriptQuote(_ quote: String, name: (Speaker?) -> String) -> String? {
         let lines = quoteLines(quote, name: name)
-        let plain = lines.joined(separator: " ")
         // Where one turn ends and the next starts, Chinese and Japanese have
         // no space.
         let pattern = lines.map { line in
@@ -167,7 +180,7 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
                 .map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s+")
         }.joined(separator: "\\s*")
         guard !pattern.isEmpty, let range = transcript.range(of: pattern, options: .regularExpression)
-        else { return plain }
+        else { return nil }
         return String(transcript[range])
     }
 
@@ -389,7 +402,8 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
                 marks.append(mark)
             }
         }
-        guard let turns = turns(for: transcript, source: source, marks: marks, leastMatch: leastMatch)
+        let least = Int((leastMatch * Double(compared(transcript).count)).rounded(.up))
+        guard let turns = turns(for: transcript, source: source, marks: marks, leastMatched: least)
         else { return .noMatch }
 
         // Numbers follow the order people first speak.
@@ -406,21 +420,29 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
     }
 
     /// The same labels on a changed transcript: an edit, or a new
-    /// transcription of the same recording. Nil when no text is left.
+    /// transcription of the same recording. Nil when no text is left, or too
+    /// little of it is the same to say who says the rest.
     public func fitted(to newTranscript: String) -> NoteSpeakerLabels? {
-        if newTranscript == transcript { return self }
+        if fits(newTranscript) { return self }
         guard Self.hasText(newTranscript) else { return nil }
         var source: [Character] = []
         var marks: [Mark] = []
         for (turn, text) in turnTexts {
             let characters = Self.compared(text)
             for (index, character) in characters.enumerated() {
-                let time = turn.start + (turn.end - turn.start) * Double(index) / Double(characters.count)
+                func time(_ index: Int) -> Double {
+                    turn.start + (turn.end - turn.start) * Double(index) / Double(characters.count)
+                }
                 source.append(character)
-                marks.append(Mark(speaker: turn.speaker, start: time, end: time, overlaps: turn.overlaps, turn: turn.id))
+                marks.append(Mark(
+                    speaker: turn.speaker, start: time(index), end: time(index + 1), overlaps: turn.overlaps,
+                    turn: turn.id))
             }
         }
-        guard let turns = Self.turns(for: newTranscript, source: source, marks: marks) else { return nil }
+        // Of the shorter text, so adding or removing a lot is still an edit.
+        let least = max(1, min(source.count, Self.compared(newTranscript).count) / 10)
+        guard let turns = Self.turns(for: newTranscript, source: source, marks: marks, leastMatched: least)
+        else { return nil }
         return NoteSpeakerLabels(transcript: newTranscript, speakers: speakers, turns: turns, isHidden: isHidden)
     }
 
@@ -487,7 +509,7 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
     /// Turns that cover `transcript`, each word of it taking the speaker most
     /// of its characters match.
     private static func turns(
-        for transcript: String, source: [Character], marks: [Mark], leastMatch: Double = 0
+        for transcript: String, source: [Character], marks: [Mark], leastMatched: Int
     ) -> [Turn]? {
         // Each word with the spaces after it; spaces before the first word
         // belong to it.
@@ -508,7 +530,7 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
         }
         let characters = pieces.flatMap(\.characters)
         guard let (matches, matched) = SpeakerTextAlignment.align(characters, to: source),
-              Double(matched) >= leastMatch * Double(characters.count) else { return nil }
+              matched >= leastMatched else { return nil }
 
         struct Piece { var length: Int; var speaker: Int?; var start: Double; var end: Double; var overlaps: Bool; var turn: UUID? }
         var labelled: [Piece] = []
