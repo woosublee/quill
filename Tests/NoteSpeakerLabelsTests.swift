@@ -21,6 +21,7 @@ struct NoteSpeakerLabelsTests {
         testTypingInATurn()
         testNamedText()
         testStoredForm()
+        testNameSuggestions()
         testLongTranscripts()
         print("NoteSpeakerLabelsTests passed")
     }
@@ -233,6 +234,20 @@ struct NoteSpeakerLabelsTests {
         let broken = try! JSONDecoder().decode(
             NoteSpeakerLabels.self, from: JSONSerialization.data(withJSONObject: object))
         precondition(!broken.isValid, "labels that don't fit their text are refused")
+    }
+
+    static func testNameSuggestions() {
+        typealias Suggestions = NoteSpeakerNameSuggestions
+        func item(_ name: String) -> Suggestions.Item { .init(name: name, detail: nil) }
+        let both = Suggestions(attendees: [item("Alice"), item("Bob")], recent: [item("Alan"), item("Bob")])
+        precondition(both.matching("", unchanged: false)?.items.map(\.name) == ["Alice", "Bob"], "attendees first")
+        precondition(both.matching("al", unchanged: false)?.items.map(\.name) == ["Alice", "Alan"])
+        precondition(both.matching("bob", unchanged: false)?.items.count == 1, "a name in both shows once")
+        precondition(both.matching("Alice", unchanged: false) == nil, "nothing to offer for a whole name")
+        precondition(both.isUnlisted("Carol") && !both.isUnlisted("Alan") && !both.isUnlisted(" "))
+        let recentOnly = Suggestions(attendees: [], recent: [item("Alan")])
+        precondition(recentOnly.matching("", unchanged: false)?.titleKey == "Recently Used Names")
+        precondition(!recentOnly.isUnlisted("Carol"), "no attendee list to be missing from")
     }
 
     /// An hour of talk with many differences stays correct and quick.

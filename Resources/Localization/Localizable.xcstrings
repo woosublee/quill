@@ -23827,18 +23827,18 @@
         }
       }
     },
-    "Turn on Speakers in Settings › Models first.": {
+    "Speakers are off. Turn them on in Model Settings to find speakers.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on Speakers in Settings › Models first."
+            "value": "Speakers are off. Turn them on in Model Settings to find speakers."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "먼저 설정 › 모델에서 화자 분리를 켜 주세요."
+            "value": "화자 분리가 꺼져 있어요. 모델 설정에서 켜면 화자를 나눌 수 있어요."
           }
         }
       }

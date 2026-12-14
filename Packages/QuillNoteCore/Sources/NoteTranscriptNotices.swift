@@ -7,6 +7,11 @@ import QuillUserIssueCore
 /// record, the dismissals it keeps, whether work runs), what the warning
 /// says (from its issue record), and what the buttons do.
 public enum NoteTranscriptNotice: String, CaseIterable, Equatable, Sendable {
+    /// Only one voice was found, so the transcript has no speakers (#190).
+    case singleSpeaker
+    /// The speakers couldn't be found. The app may know a closer detail,
+    /// such as why the model's download failed.
+    case speakersFailed
     /// A retranscription gave the same text as the current transcript.
     case sameAsCurrent
     /// Cleanup had nothing to change, so the original transcript shows.
@@ -24,11 +29,12 @@ public enum NoteTranscriptNotice: String, CaseIterable, Equatable, Sendable {
         case warning
     }
 
-    /// The grey info banner's symbol, or nil for a warning, which draws as
+    /// The banner's symbol, or nil for a warning, which draws as
     /// its issue record's banner (icon and tint by severity).
     public var systemImage: String? {
         switch self {
-        case .sameAsCurrent, .nothingToCleanUp: return "info.circle"
+        case .sameAsCurrent, .nothingToCleanUp, .singleSpeaker: return "info.circle"
+        case .speakersFailed: return "exclamationmark.triangle.fill"
         case .warning, .retranscriptionFailed: return nil
         }
     }
@@ -41,6 +47,8 @@ public enum NoteTranscriptNotice: String, CaseIterable, Equatable, Sendable {
         case .nothingToCleanUp: return "Nothing to clean up; showing the original transcript."
         case .warning: return nil
         case .retranscriptionFailed: return NoteRetranscriptionFailure.titleKey
+        case .singleSpeaker: return "Only one voice was found"
+        case .speakersFailed: return "Couldn't find the speakers"
         }
     }
 
@@ -51,6 +59,8 @@ public enum NoteTranscriptNotice: String, CaseIterable, Equatable, Sendable {
         case .sameAsCurrent: return "The transcript text didn't change."
         case .nothingToCleanUp, .warning: return nil
         case .retranscriptionFailed: return NoteRetranscriptionFailure.unchangedKey
+        case .singleSpeaker: return "The transcript has no speaker labels."
+        case .speakersFailed: return "The transcript hasn't changed."
         }
     }
 
@@ -85,6 +95,8 @@ public struct NoteTranscriptNoticeGroup: Equatable, Sendable {
     ///     the current transcript stayed (`NoteRetranscriptionFailure`), and
     ///     it isn't dismissed. It shows after the same-result notice and
     ///     before the post-processing one.
+    ///   - speakers: What finding the speakers ended with, not dismissed. It
+    ///     answers a button just pressed, so it leads.
     public init(
         showsSameAsCurrent: Bool,
         postProcessing: NoteTranscriptNotice.PostProcessing?,
@@ -92,13 +104,15 @@ public struct NoteTranscriptNoticeGroup: Equatable, Sendable {
         isNothingToCleanUpDismissed: Bool,
         isWarningDismissed: Bool,
         isWorkRunning: Bool,
-        showsRetranscriptionFailure: Bool = false
+        showsRetranscriptionFailure: Bool = false,
+        speakers: NoteTranscriptNotice? = nil
     ) {
         guard !isWorkRunning else {
             notices = []
             return
         }
         var notices: [NoteTranscriptNotice] = []
+        if let speakers { notices.append(speakers) }
         if showsSameAsCurrent { notices.append(.sameAsCurrent) }
         if showsRetranscriptionFailure { notices.append(.retranscriptionFailed) }
         switch postProcessing {

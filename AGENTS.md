@@ -174,8 +174,9 @@ otherwise.
 - `Packages/QuillNoteCore/`: note data and rules shared with the iPhone app:
   a note's speaker labels (`NoteSpeakerLabels`, #190: the model's speakers and
   timed words put on the note's own transcript, corrections, and
-  `fitted(to:)`, which moves them to an edited or new transcript; the iPhone
-  doesn't use them yet),
+  `fitted(to:)`, which moves them to an edited or new transcript) and the names
+  offered while naming one (`NoteSpeakerNameSuggestions`; the iPhone doesn't
+  use either yet),
   how a note's date reads in a list row, its detail, and as an untitled
   note's name (`NoteTimestampFormatter`), a title as one line wherever it
   shows, is saved, or names a file (`NoteTitleText`: each run of line
@@ -302,7 +303,7 @@ otherwise.
   window, shortcuts, and the work itself stay in `Sources/`.
 - `Packages/QuillDesignTokens/`: design tokens shared with the iPhone app
   (#623): spacing and radius scales, the issue colors (the warning one darker in
-  light mode), the status colors (system red; orange and green darker in light mode for 3:1, the system colors in dark), the note page
+  light mode), the speaker colors (`speaker-1` to `speaker-8`, #190), the status colors (system red; orange and green darker in light mode for 3:1, the system colors in dark), the note page
   background (the Mac's note colors on both apps, #697), the iPad list column's
   background (`surface-sidebar-iphone`, quill-universal-private#306), the tints (glass,
   toolbar, hairline, banner, chip, row hover, selection and badge, empty disc,

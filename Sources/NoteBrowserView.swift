@@ -2581,7 +2581,7 @@ private struct NoteDetailView: View {
     @State private var showSpeakerSheet = false
     @State private var asksToRedoSpeakers = false
     @State private var asksToDeleteSpeakers = false
-    @State private var recentSpeakerNames: [SpeakerNameSuggestions.Item] = []
+    @State private var recentSpeakerNames: [NoteSpeakerNameSuggestions.Item] = []
     /// The title field's draft and what was saved, under the rules both apps
     /// share (`NoteTitleEditorState`, #697). Set to this note on appear.
     @State private var titleEditor = NoteTitleEditorState<UUID>(noteID: UUID(), title: nil)
@@ -2859,7 +2859,8 @@ private struct NoteDetailView: View {
             isWarningDismissed: isWarningBannerDismissed,
             isWorkRunning: isWorkRunning,
             showsRetranscriptionFailure: retranscriptionFailure != nil
-                && !appState.isRetranscriptionFailureDismissed(item)
+                && !appState.isRetranscriptionFailureDismissed(item),
+            speakers: speakerNotice
         )
     }
 
@@ -2912,6 +2913,29 @@ private struct NoteDetailView: View {
             }
             : nil
         switch notice {
+        case .singleSpeaker, .speakersFailed:
+            let isFailure = notice == .speakersFailed
+            QuillStatusBanner(
+                systemImage: notice.systemImage ?? "info.circle",
+                tint: isFailure ? QuillStatusBanner.warningTint : .secondary,
+                title: notice.titleKey.map { localizedCatalogString($0) } ?? "",
+                detail: {
+                    if case .modelDownloadFailed(let error) = speakerLabels.notices[item.id] {
+                        return SpeakerLabelSettingsSection.message(error)
+                    }
+                    return notice.detailKey.map { localizedCatalogString($0) } ?? ""
+                }(),
+                action: isFailure
+                    ? NoteBannerAction(title: localizedCatalogString("Try Again")) { requestSpeakerLabels() }
+                    : nil,
+                expansion: expansion,
+                onDismiss: {
+                    areTranscriptNoticesExpanded = false
+                    speakerLabels.dismissNotice(item.id)
+                }
+            )
+            .padding(.horizontal, QuillSpacing.space40)
+            .padding(.top, QuillSpacing.space14)
         case .sameAsCurrent, .nothingToCleanUp:
             QuillStatusBanner(
                 systemImage: notice.systemImage ?? "info.circle",
@@ -3507,7 +3531,6 @@ private struct NoteDetailView: View {
                     // A new group starts folded behind "+N".
                     if !folds { areTranscriptNoticesExpanded = false }
                 }
-                speakerNotice(isHidden: !notices.notices.isEmpty)
                 if let labels = noteSpeakerLabels, !labels.isHidden {
                     SpeakerTranscriptView(
                         labels: labels,
@@ -3566,12 +3589,12 @@ private struct NoteDetailView: View {
         speakerLabels.update(item.id, transcript: loadedContent)
     }
 
-    private var speakerNameSuggestions: SpeakerNameSuggestions {
+    private var speakerNameSuggestions: NoteSpeakerNameSuggestions {
         var seen = Set<String>()
         let attendees = (item.calendarMatch?.attendees ?? []).compactMap { attendee in
             MeetingSummaryCalendarContext.attendeeLabel(displayName: attendee.displayName, email: attendee.email)
         }.filter { seen.insert($0).inserted }
-        return SpeakerNameSuggestions(
+        return NoteSpeakerNameSuggestions(
             attendees: attendees.map { .init(name: $0, detail: nil) }, recent: recentSpeakerNames)
     }
 
@@ -3619,7 +3642,9 @@ private struct NoteDetailView: View {
                 .init(
                     localizedCatalogString("Find Speakers Again…"),
                     unavailable: speakerLabelsUnavailable(actionState)
-                ) { asksToRedoSpeakers = true },
+                ) {
+                    if !tellsSpeakersAreOff() { asksToRedoSpeakers = true }
+                },
             ],
             [
                 .init(localizedCatalogString(isHidden ? "Show Speakers" : "Hide Speakers")) {
@@ -3643,9 +3668,6 @@ private struct NoteDetailView: View {
         if !speakerLabels.isSupported {
             return localizedCatalogString("Speaker labels need macOS 14 or later on a Mac with Apple silicon.")
         }
-        if appState.disableSpeakerLabels {
-            return localizedCatalogString("Turn on Speakers in Settings › Models first.")
-        }
         if isDisplayedTranscriptBlank { return localizedCatalogString("Speakers need a transcript first.") }
         if noteWork.isActive || isGeneratingSummary || speakerLabels.isBusy(item.id)
             || appState.postProcessingNoteIDs.contains(item.id) {
@@ -3658,9 +3680,18 @@ private struct NoteDetailView: View {
         return nil
     }
 
+    /// Off in Settings, the button stays and says how to turn it on, like
+    /// the summary's.
+    private func tellsSpeakersAreOff() -> Bool {
+        guard appState.disableSpeakerLabels else { return false }
+        showToast(localizedCatalogString(
+            "Speakers are off. Turn them on in Model Settings to find speakers."
+        ))
+        return true
+    }
+
     private func requestSpeakerLabels() {
-        // A notice's Try Again can outlast the setting.
-        guard !appState.disableSpeakerLabels else { return appState.openProviderSettings() }
+        guard !tellsSpeakersAreOff() else { return }
         if speakerLabels.model == .notInstalled {
             showSpeakerModelSheet = true
         } else {
@@ -3670,46 +3701,23 @@ private struct NoteDetailView: View {
 
     private var speakerWorkPresentation: NoteWorkStatus.Presentation? {
         guard let work = speakerLabels.work[item.id] else { return nil }
+        let status: NoteWorkStatus
         if speakerLabels.isWaitingForModel(item.id), case .downloading(let bytes) = speakerLabels.model {
-            return .init(
-                indicator: .spinner, title: localizedCatalogString("Downloading the speaker model..."), detail: nil,
-                progress: NoteWorkProgress(fraction: Double(bytes) / Double(SpeakerLabelModel.totalBytes)))
+            status = .downloadingSpeakerModel(
+                NoteWorkProgress(fraction: Double(bytes) / Double(SpeakerLabelModel.totalBytes)))
+        } else {
+            status = .findingSpeakers(work.progress.flatMap { NoteWorkProgress(fraction: $0) })
         }
-        return .init(
-            indicator: .spinner, title: localizedCatalogString("Finding speakers..."), detail: nil,
-            progress: work.progress.flatMap { NoteWorkProgress(fraction: $0) })
+        return status.presentation(localize: { localizedCatalogString($0) })
     }
 
-    /// One notice at a time: the transcript's own come first.
-    @ViewBuilder
-    private func speakerNotice(isHidden: Bool) -> some View {
-        if !isHidden, !speakerLabels.isBusy(item.id), let notice = speakerLabels.notices[item.id] {
-            Group {
-                switch notice {
-                case .singleSpeaker:
-                    QuillStatusBanner(
-                        systemImage: "info.circle", tint: .secondary,
-                        title: localizedCatalogString("Only one voice was found"),
-                        detail: localizedCatalogString("The transcript has no speaker labels."),
-                        onDismiss: { speakerLabels.dismissNotice(item.id) }
-                    )
-                case .failed, .modelDownloadFailed:
-                    QuillStatusBanner(
-                        systemImage: "exclamationmark.triangle.fill", tint: QuillStatusBanner.warningTint,
-                        title: localizedCatalogString("Couldn't find the speakers"),
-                        detail: {
-                            if case .modelDownloadFailed(let error) = notice {
-                                return SpeakerLabelSettingsSection.message(error)
-                            }
-                            return localizedCatalogString("The transcript hasn't changed.")
-                        }(),
-                        action: NoteBannerAction(title: localizedCatalogString("Try Again")) { requestSpeakerLabels() },
-                        onDismiss: { speakerLabels.dismissNotice(item.id) }
-                    )
-                }
-            }
-            .padding(.horizontal, QuillSpacing.space40)
-            .padding(.top, QuillSpacing.space14)
+    /// What finding the speakers ended with, for the transcript's notices.
+    private var speakerNotice: NoteTranscriptNotice? {
+        guard !speakerLabels.isBusy(item.id) else { return nil }
+        switch speakerLabels.notices[item.id] {
+        case .singleSpeaker: return .singleSpeaker
+        case .failed, .modelDownloadFailed: return .speakersFailed
+        case nil: return nil
         }
     }
 
@@ -4332,10 +4340,8 @@ private struct NoteDetailView: View {
     /// What this note's toolbar shows, for the shared #690 table.
     private func toolbarInput(_ actionState: NoteBrowserActionState) -> NoteToolbarInput {
         var input = baseToolbarInput(actionState)
-        // Off in Settings, a note that has speakers keeps their menu.
         input.hasSpeakers = speakerLabels.hasLabels(item.id)
-        if speakerLabels.isSupported, !isAudioOnly,
-           speakerLabels.isBusy(item.id) || !appState.disableSpeakerLabels {
+        if speakerLabels.isSupported, !isAudioOnly {
             input.canLabelSpeakers = speakerLabelsUnavailable(actionState) == nil
         }
         input.isLabellingSpeakers = speakerLabels.isBusy(item.id)

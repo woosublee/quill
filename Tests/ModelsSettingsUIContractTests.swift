@@ -1034,8 +1034,8 @@ struct ModelsSettingsUIContractTests {
         )
         precondition(
             ((try? source("Sources/NoteBrowserView.swift")) ?? "")
-                .contains("speakerLabels.isBusy(item.id) || !appState.disableSpeakerLabels {"),
-            "Turning Speakers off hides the button, except while a note is being labelled"
+                .contains("private func requestSpeakerLabels() {\n        guard !tellsSpeakersAreOff() else { return }"),
+            "With Speakers off the button says how to turn it on, like the summary's"
         )
         precondition(localAIModelRow.contains("appState.localAIInstallState(for: model)"))
         precondition(localAIModelRow.contains("appState.pendingLocalAIModelID(for: feature)"))

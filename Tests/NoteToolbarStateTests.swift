@@ -366,7 +366,7 @@ struct NoteToolbarStateTests {
         input.hasSpeakers = true
         precondition(State.make(input).speakerLabels == .menu(isEnabled: true), "a note with speakers opens their menu")
         input.canLabelSpeakers = nil
-        precondition(State.make(input).speakerLabels == .menu(isEnabled: true), "also with Speakers off in Settings")
+        precondition(State.make(input).speakerLabels == .menu(isEnabled: true), "also where they can't be found again")
         input.isLabellingSpeakers = true
         precondition(State.make(input).speakerLabels == .menu(isEnabled: false), "not while they're found again")
         input.isLabellingSpeakers = false

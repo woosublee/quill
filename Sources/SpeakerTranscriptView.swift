@@ -2,6 +2,7 @@ import AppKit
 import QuillDesignTokens
 import QuillNoteCore
 import QuillNoteUI
+import QuillSummaryGenerationCore
 import SwiftUI
 
 /// Where the note's player is, so the labelled transcript can follow it and
@@ -15,24 +16,10 @@ final class NotePlaybackPosition: ObservableObject {
 }
 
 /// Each speaker's color. Names always go with it, so color is never the only
-/// difference. Darker in light mode for 4.5:1 on the note page.
+/// difference.
 enum SpeakerColor {
-    private static let pairs: [(light: UInt32, dark: UInt32)] = [
-        (0x0062CC, 0x5FB0FF), (0xB04A00, 0xFFAB5E), (0x7A3FB5, 0xC79BF2), (0x1F7A36, 0x5FD47C),
-        (0xB0306A, 0xFF8FBF), (0x00737A, 0x5CD0D8), (0x8A5A00, 0xE8C25A), (0x4B55B8, 0xA3ABFF),
-    ]
-
     static func color(_ speaker: Int?) -> Color {
-        guard let speaker else { return .secondary }
-        let pair = pairs[max(0, speaker - 1) % pairs.count]
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            let value = isDark ? pair.dark : pair.light
-            return NSColor(
-                srgbRed: CGFloat(value >> 16 & 0xFF) / 255,
-                green: CGFloat(value >> 8 & 0xFF) / 255,
-                blue: CGFloat(value & 0xFF) / 255, alpha: 1)
-        })
+        speaker.map(QuillColor.speaker) ?? .secondary
     }
 }
 
@@ -53,7 +40,7 @@ typealias SpeakerEdit = (_ message: String, _ change: (inout NoteSpeakerLabels) 
 struct SpeakerTranscriptView: View {
     let labels: NoteSpeakerLabels
     /// Who the calendar says was there, then names from other notes.
-    let suggestions: SpeakerNameSuggestions
+    let suggestions: NoteSpeakerNameSuggestions
     let highlightedQuote: String?
     let bottomInset: CGFloat
     let topFadeHeight: CGFloat
@@ -156,7 +143,7 @@ struct SpeakerTranscriptView: View {
 
     private var quoteRange: NSRange? {
         highlightedQuote
-            .flatMap { MeetingSummarySourceLocatorBridge.range(of: $0, in: labels.transcript) }
+            .flatMap { MeetingSummarySourceLocator.range(of: $0, in: labels.transcript) }
             .map { NSRange($0, in: labels.transcript) }
     }
 

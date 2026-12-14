@@ -1315,7 +1315,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Hides the speaker button (#190). Speakers already found stay.
+    /// No speakers are found while off (#190). Ones already found stay.
     @Published var disableSpeakerLabels = UserDefaults.standard.bool(forKey: AppState.disableSpeakerLabelsStorageKey) {
         didSet {
             UserDefaults.standard.set(disableSpeakerLabels, forKey: Self.disableSpeakerLabelsStorageKey)

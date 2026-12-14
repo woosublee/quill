@@ -236,6 +236,40 @@ public enum QuillColor {
     )
     public static let statusDone = darkerInLight(statusDoneRGB.light, dark: .green)
 
+    /// `speaker-1` to `speaker-8`: who says what in a transcript (#190), each
+    /// 4.5:1 on the note page.
+    public static let speakerRGBs: [SchemeRGB] = [
+        SchemeRGB(
+            light: RGB(red: 0x00 / 255.0, green: 0x62 / 255.0, blue: 0xCC / 255.0),
+            dark: RGB(red: 0x5F / 255.0, green: 0xB0 / 255.0, blue: 0xFF / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0xB0 / 255.0, green: 0x4A / 255.0, blue: 0x00 / 255.0),
+            dark: RGB(red: 0xFF / 255.0, green: 0xAB / 255.0, blue: 0x5E / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0x7A / 255.0, green: 0x3F / 255.0, blue: 0xB5 / 255.0),
+            dark: RGB(red: 0xC7 / 255.0, green: 0x9B / 255.0, blue: 0xF2 / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0x1F / 255.0, green: 0x7A / 255.0, blue: 0x36 / 255.0),
+            dark: RGB(red: 0x5F / 255.0, green: 0xD4 / 255.0, blue: 0x7C / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0xB0 / 255.0, green: 0x30 / 255.0, blue: 0x6A / 255.0),
+            dark: RGB(red: 0xFF / 255.0, green: 0x8F / 255.0, blue: 0xBF / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0x00 / 255.0, green: 0x73 / 255.0, blue: 0x7A / 255.0),
+            dark: RGB(red: 0x5C / 255.0, green: 0xD0 / 255.0, blue: 0xD8 / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0x8A / 255.0, green: 0x5A / 255.0, blue: 0x00 / 255.0),
+            dark: RGB(red: 0xE8 / 255.0, green: 0xC2 / 255.0, blue: 0x5A / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0x4B / 255.0, green: 0x55 / 255.0, blue: 0xB8 / 255.0),
+            dark: RGB(red: 0xA3 / 255.0, green: 0xAB / 255.0, blue: 0xFF / 255.0))
+    ]
+
+    /// A speaker's color by number, from 1. A ninth speaker starts over.
+    public static func speaker(_ number: Int) -> Color {
+        speakerRGBs[max(0, number - 1) % speakerRGBs.count].dynamicColor
+    }
+
     /// The system hues a status color keeps in dark mode.
     public enum SystemHue: Sendable {
         case orange, green, red

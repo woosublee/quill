@@ -1,56 +1,11 @@
 import QuillDesignTokens
 import QuillNoteCore
-import QuillSummaryGenerationCore
 import SwiftUI
-
-/// The summary's quote locator, for the labelled transcript.
-enum MeetingSummarySourceLocatorBridge {
-    static func range(of quote: String, in transcript: String) -> Range<String.Index>? {
-        MeetingSummarySourceLocator.range(of: quote, in: transcript)
-    }
-}
-
-/// Names offered while naming a speaker. They only save typing: any name can
-/// be typed, and nothing here recognizes a voice.
-struct SpeakerNameSuggestions {
-    struct Item: Identifiable, Equatable {
-        let name: String
-        /// The note a name from another note was used in.
-        let detail: String?
-        var id: String { name }
-    }
-
-    let attendees: [Item]
-    let recent: [Item]
-
-    /// Attendees with nothing typed, or recent names when there are none;
-    /// with a name typed, what matches in both.
-    func matching(_ typed: String, unchanged: Bool) -> (titleKey: String, items: [Item])? {
-        let typed = typed.trimmingCharacters(in: .whitespaces)
-        if typed.isEmpty || unchanged {
-            if !attendees.isEmpty { return ("Calendar Attendees", Array(attendees.prefix(8))) }
-            return recent.isEmpty ? nil : ("Recently Used Names", recent)
-        }
-        var seen = Set<String>()
-        let found = (attendees + recent).filter {
-            $0.name.localizedCaseInsensitiveContains(typed) && seen.insert($0.name).inserted
-        }
-        guard !found.isEmpty, found.map(\.name) != [typed] else { return nil }
-        return ("Suggestions", Array(found.prefix(8)))
-    }
-
-    /// A typed name nobody on the attendee list has.
-    func isUnlisted(_ typed: String) -> Bool {
-        let typed = typed.trimmingCharacters(in: .whitespaces)
-        return !typed.isEmpty && !attendees.isEmpty
-            && !(attendees + recent).contains { $0.name.localizedCaseInsensitiveContains(typed) }
-    }
-}
 
 /// The popover that names a speaker.
 struct SpeakerNameEditor: View {
     let speaker: NoteSpeakerLabels.Speaker
-    let suggestions: SpeakerNameSuggestions
+    let suggestions: NoteSpeakerNameSuggestions
     let onSave: (String) -> Void
     let onCancel: () -> Void
 
@@ -59,7 +14,7 @@ struct SpeakerNameEditor: View {
     @Environment(\.colorScheme) private var colorScheme
 
     init(
-        speaker: NoteSpeakerLabels.Speaker, suggestions: SpeakerNameSuggestions,
+        speaker: NoteSpeakerLabels.Speaker, suggestions: NoteSpeakerNameSuggestions,
         onSave: @escaping (String) -> Void, onCancel: @escaping () -> Void
     ) {
         self.speaker = speaker
@@ -105,7 +60,7 @@ struct SpeakerNameEditor: View {
     }
 
     private struct SuggestionRow: View {
-        let item: SpeakerNameSuggestions.Item
+        let item: NoteSpeakerNameSuggestions.Item
         let action: () -> Void
         @State private var isHovered = false
         @Environment(\.colorScheme) private var colorScheme
@@ -135,7 +90,7 @@ struct SpeakerNameEditor: View {
 /// Edit Speakers: names, merging, and splitting one in two.
 struct SpeakerManageSheet: View {
     let labels: NoteSpeakerLabels
-    let suggestions: SpeakerNameSuggestions
+    let suggestions: NoteSpeakerNameSuggestions
     let onEdit: SpeakerEdit
     let onClose: () -> Void
 
@@ -400,23 +355,18 @@ struct SpeakerModelSheet: View {
     }
 }
 
+/// The row every model in Settings has.
 struct SpeakerModelDescription: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: QuillSpacing.space2) {
-            HStack(alignment: .firstTextBaseline, spacing: QuillSpacing.space6) {
-                Text(verbatim: SpeakerLabelModel.displayName).font(.caption.weight(.semibold))
-                Text(verbatim: ByteCountFormatter.string(
-                    fromByteCount: SpeakerLabelModel.totalBytes, countStyle: .file))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            Text(verbatim: localizedCatalogFormat(
+        ModelRowDescription(
+            name: SpeakerLabelModel.displayName,
+            approximateBytes: SpeakerLabelModel.totalBytes,
+            description: localizedCatalogFormat(
                 "Listens to the recording and tells up to %lld people apart. Runs only on this Mac.",
-                Int64(SpeakerLabelModel.maximumSpeakers)))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+                Int64(SpeakerLabelModel.maximumSpeakers)),
+            featureNames: [localizedCatalogString("Speakers")],
+            isSelected: false
+        )
     }
 }
 

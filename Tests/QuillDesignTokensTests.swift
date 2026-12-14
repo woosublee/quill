@@ -148,7 +148,9 @@ struct QuillDesignTokensTests {
             ("fill-alert-error", { _ in QuillColor.issueErrorRGB.light }),
             ("status-processing", { $0 == "dark" ? QuillColor.statusProcessingRGB.dark : QuillColor.statusProcessingRGB.light }),
             ("status-done", { $0 == "dark" ? QuillColor.statusDoneRGB.dark : QuillColor.statusDoneRGB.light }),
-        ]
+        ] + QuillColor.speakerRGBs.enumerated().map { index, rgb in
+            ("speaker-\(index + 1)", { $0 == "dark" ? rgb.dark : rgb.light })
+        }
         for (name, rgbFor) in perTheme {
             let entry = entries.first { $0["name"] as? String == name }
             guard let themes = entry?["value"] as? [String: String], !themes.isEmpty else {
