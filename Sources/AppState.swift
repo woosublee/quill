@@ -3983,9 +3983,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 return item.spokenLanguage?.languageCode ?? item.transcriptionLanguageCode
             },
             holdAudio: { [weak self] id, isHeld in self?.noteAudioExportChanged(id, isRunning: isHeld) },
-            // Without a note to stamp, such as one whose deletion runs, there
-            // is nothing to send.
-            changed: { [weak self] id in try? self?.pipelineHistoryStore.speakersChanged(id: id) }
+            changed: { [weak self] id in self?.sendSpeakers(of: [id]) }
         )
         return controller
     }()
@@ -16115,10 +16113,34 @@ final class AppState: ObservableObject, @unchecked Sendable {
         Task { @MainActor in await controller.deleteLeftoverAudio() }
     }
 
+    /// Stamps notes whose speaker labels were saved, so they sync. One that
+    /// can't be now is tried again: the labels are already here, and nothing
+    /// else would send them.
+    @MainActor
+    private func sendSpeakers(of ids: Set<UUID>) {
+        var failed = Set<UUID>()
+        for id in ids {
+            do { try pipelineHistoryStore.speakersChanged(id: id) } catch PipelineHistoryStoreError.historyEntryNotFound {
+                // Its deletion runs: nothing to send.
+            } catch {
+                failed.insert(id)
+            }
+        }
+        guard !failed.isEmpty else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            self?.sendSpeakers(of: failed)
+        }
+    }
+
     private func connectNoteSync(to store: PipelineHistoryStore) {
         Self.onMain { [weak self] in
             guard let labels = self?.speakerLabels else { return }
-            store.speakers = (read: labels.syncedData, write: { try labels.receive($1, for: $0) })
+            // Notes are fetched and applied on the main thread.
+            store.speakers = (
+                read: labels.syncedData,
+                write: { id, data in try MainActor.assumeIsolated { try labels.receive(data, for: id) } })
+            store.takeKeptSpeakers()
         }
         store.onChange = { [weak self] changes in
             Self.onMain {
@@ -16127,6 +16149,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     self?.noteAudioDownloader.cancel(noteID: id)
                     self?.speakerLabels.forget(id)
                 }
+                for case .saved(let id) in changes { self?.speakerLabels.noteSaved(id) }
                 self?.noteSyncController?.handleLocalChanges(changes)
             }
         }

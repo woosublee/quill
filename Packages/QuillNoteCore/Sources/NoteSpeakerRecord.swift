@@ -77,10 +77,22 @@ public struct NoteSpeakerRecord: Equatable, Sendable {
         if labels == nil, summarySpeakers != nil { setSummarySpeakers([], at: date) }
     }
 
+    /// Keeps the time also when the speakers are the same: it's that of the
+    /// latest summary, which another device's may be older than.
     public mutating func setSummarySpeakers(_ speakers: [String]?, at date: Date) {
-        guard speakers != summarySpeakers else { return }
+        guard speakers != nil || entries[Self.summaryKey] != nil else { return }
         summarySpeakers = speakers
         set(Self.summaryKey, speakers.flatMap(Self.encode), at: date)
+    }
+
+    /// The note's text changed: keeps labels for that text only, so nothing
+    /// deleted from the transcript stays here, or syncs. `base` is what they
+    /// are fitted from, when an earlier text had more of them. Labels that
+    /// don't fit any more go.
+    public mutating func fitLabels(to transcript: String, from base: NoteSpeakerLabels? = nil, at date: Date) {
+        guard let base = base ?? labels, labels?.fits(transcript) != true else { return }
+        let isBlank = transcript.allSatisfy(\.isWhitespace)
+        setLabels(isBlank ? nil : base.fits(transcript) ? base : base.fitted(to: transcript), at: date)
     }
 
     /// The speakers were named or corrected after the summary used them.

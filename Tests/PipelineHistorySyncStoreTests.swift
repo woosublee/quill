@@ -484,6 +484,20 @@ struct PipelineHistorySyncStoreTests {
         precondition(apply(without) == .updated(needsUpload: true))
         precondition(files[note.id] != nil)
 
+        // Received by a version that didn't know them, then updated.
+        s.speakers = nil
+        var unknown = s.syncRecord(id: note.id)!
+        unknown.fields[key] = .data(speakers("\"later\"", at: 400))
+        unknown.clock = unknown.clock.setting(.speakers, to: t0.addingTimeInterval(95))
+        _ = apply(unknown)
+        precondition(s.syncRecord(id: note.id)?.fields[key] == unknown.fields[key], "kept")
+        s.speakers = (read: { files[$0] }, write: { files[$0] = $1 })
+        s.takeKeptSpeakers()
+        precondition(String(decoding: files[note.id]!, as: UTF8.self).contains("later"))
+        s.speakers = nil
+        precondition(s.syncRecord(id: note.id)?.fields[key] == nil, "in one place only")
+        s.speakers = (read: { files[$0] }, write: { files[$0] = $1 })
+
         // A note that arrives with its speakers, and a disk that's full.
         let other = UUID()
         var new = NoteSyncRecord(noteID: other, fields: record.fields, clock: record.clock, deletedAt: nil)

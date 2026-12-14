@@ -520,6 +520,42 @@ struct SpeakerLabelControllerTests {
         try await send(app, other)
         precondition(other.labels(id)?.speaker(2)?.name == "준호")
 
+        // Typed there just as labels with new turns arrive: the text stays,
+        // the received labels move to it, and nothing made from the old ones
+        // replaces them.
+        app.controller.start(id)
+        try await wait("finding again") { !app.controller.isBusy(id) }
+        app.controller.edit(id, transcript: edited) { $0.rename(1, to: "하늘") }
+        let typing = NotificationCenter.default.addObserver(
+            forName: SpeakerLabelController.saveTyping, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                let old = other.labels(id)!.turns[0].id
+                other.transcripts[id] = other.controller.type("그럼 회의를 시작합시다", in: old, of: id, transcript: edited)
+            }
+        }
+        precondition(other.controller.edit(id, transcript: edited) { $0.setColor(1, to: 7) } != nil)
+        try other.controller.receive(app.controller.syncedData(id)!, for: id)
+        precondition(other.controller.edit(id, transcript: edited) { $0.setColor(1, to: 8) } == nil)
+        try await wait("the received labels") { other.labels(id)?.speaker(1)?.name == "하늘" }
+        NotificationCenter.default.removeObserver(typing)
+        precondition(other.labels(id)!.transcript.hasPrefix("그럼 회의를 시작합시다"))
+        precondition(other.labels(id)?.turns.last?.id == app.labels(id)?.turns.last?.id)
+        precondition(other.controller.syncedData(id) == app.controller.syncedData(id))
+
+        // The text changed outside the turns: what's saved follows it.
+        other.controller.noteSaved(id)
+        let follows = { NoteSpeakerRecord(data: other.controller.syncedData(id)!)?.labels?.transcript == other.transcripts[id] }
+        try await wait("saving for the new text") { follows() }
+        let full = other.labels(id)!
+        other.transcripts[id] = ""
+        other.controller.noteSaved(id)
+        try await wait("a cleared note") { !other.controller.hasLabels(id) }
+        precondition(!String(decoding: other.controller.syncedData(id)!, as: UTF8.self).contains("회의"))
+        other.transcripts[id] = full.transcript
+        other.controller.noteSaved(id)
+        try await wait("undoing that") { other.controller.hasLabels(id) }
+        precondition(follows())
+
         app.controller.removeLabels(id)
         try await send(other, app)
         precondition(app.labels(id) == nil, "an old copy doesn't bring deleted ones back")

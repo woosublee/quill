@@ -95,6 +95,12 @@ final class SpeakerLabelController: ObservableObject {
     }
 
     private var loaded = Set<UUID>()
+    /// Labels as they were before the note's text changed under them, until
+    /// the next correction: undoing the change brings them all back. What is
+    /// saved fits the text as it is now.
+    private var bases: [UUID: NoteSpeakerLabels] = [:]
+    /// Labels from another device are saved here and about to show.
+    private var receiving = Set<UUID>()
     /// How many times each note's speakers were found since launch.
     @Published private(set) var runs: [UUID: Int] = [:]
     /// Notes whose recording is being downloaded for this only.
@@ -152,7 +158,7 @@ final class SpeakerLabelController: ObservableObject {
     func fittedLabels(for noteID: UUID, transcript: String) async -> NoteSpeakerLabels? {
         load(noteID)
         if let labels = labels(for: noteID, transcript: transcript) { return labels }
-        guard let base = stored[noteID]?.labels else { return nil }
+        guard let base = base(for: noteID) else { return nil }
         return await Task.detached(priority: .userInitiated) { base.fitted(to: transcript) }.value
     }
 
@@ -163,10 +169,35 @@ final class SpeakerLabelController: ObservableObject {
         stored[noteID] = saved
     }
 
+    /// What labels are fitted from when the text changes.
+    private func base(for noteID: UUID) -> NoteSpeakerLabels? { bases[noteID] ?? stored[noteID]?.labels }
+
+    /// The note was saved. When its text changed, the labels are saved again
+    /// for the new text: they hold a copy of it, which must not keep or sync
+    /// what the person deleted.
+    func noteSaved(_ noteID: UUID) {
+        Task {
+            load(noteID)
+            guard let record = stored[noteID], let base = base(for: noteID),
+                  let transcript = host?.transcript(noteID), record.labels?.fits(transcript) != true else { return }
+            let date = now()
+            let fitted = await Task.detached(priority: .utility) {
+                var record = record
+                record.fitLabels(to: transcript, from: base, at: date)
+                return record
+            }.value
+            // A later save has a task of its own.
+            guard stored[noteID] == record, host?.transcript(noteID) == transcript, fitted != record,
+                  write(fitted, for: noteID) else { return }
+            bases[noteID] = base
+            stored[noteID] = fitted
+        }
+    }
+
     /// Loads a note's labels, or fits them to a changed transcript.
     func update(_ noteID: UUID, transcript: String) {
         load(noteID)
-        guard let base = stored[noteID]?.labels else { return }
+        guard let base = base(for: noteID) else { return }
         // Also ends fitting to a text that was there in between.
         guard fitted[noteID]?.fits(transcript) != true else { return fitting[noteID] = nil }
         if base.fits(transcript) {
@@ -183,7 +214,7 @@ final class SpeakerLabelController: ObservableObject {
             // the ones it started from.
             guard isWaiting() else { return }
             fitting[noteID] = nil
-            guard stored[noteID]?.labels == base else { return update(noteID, transcript: transcript) }
+            guard self.base(for: noteID) == base else { return update(noteID, transcript: transcript) }
             if let result { fitted[noteID] = result }
         }
     }
@@ -210,7 +241,7 @@ final class SpeakerLabelController: ObservableObject {
     /// (`failedChanges`).
     @discardableResult
     func edit(_ noteID: UUID, transcript: String, _ change: (inout NoteSpeakerLabels) -> Void) -> Undo? {
-        guard var current = stored[noteID], let saved = current.labels,
+        guard !receiving.contains(noteID), var current = stored[noteID], let saved = current.labels,
               var labels = labels(for: noteID, transcript: transcript) else { return nil }
         let before = Undo(labels: saved, run: runs[noteID, default: 0])
         change(&labels)
@@ -226,7 +257,10 @@ final class SpeakerLabelController: ObservableObject {
         guard var labels = labels(for: noteID, transcript: transcript) else { return nil }
         labels.replaceText(of: turn, with: text)
         guard labels.transcript != transcript else { return nil }
-        if labels.turns.isEmpty {
+        if receiving.contains(noteID) {
+            // The received labels are fitted to what was typed.
+            fitted[noteID] = labels
+        } else if labels.turns.isEmpty {
             // Every word is gone, and the labels with them: the note is an
             // empty one to type in or to transcribe again.
             removeLabels(noteID)
@@ -287,6 +321,7 @@ final class SpeakerLabelController: ObservableObject {
         guard write(current, for: noteID) else { return failed(.save, noteID) }
         stored[noteID] = current
         fitted[noteID]?.isHidden = isHidden
+        bases[noteID]?.isHidden = isHidden
     }
 
     /// The note goes back to its plain transcript, as before its speakers
@@ -310,16 +345,22 @@ final class SpeakerLabelController: ObservableObject {
 
     /// Saves labels that came from another device. The ones on screen change
     /// right after, once the note itself is saved too.
-    nonisolated func receive(_ data: Data, for noteID: UUID) throws {
+    func receive(_ data: Data, for noteID: UUID) throws {
         try store.save(data, for: noteID)
-        Task { @MainActor in reload(noteID) }
+        guard loaded.contains(noteID), let record = NoteSpeakerRecord(data: data) else { return }
+        // At once, so nothing saved from here on is made from the old ones.
+        let before = stored.updateValue(record, forKey: noteID)
+        guard record.labels != before?.labels else { return }
+        bases[noteID] = nil
+        receiving.insert(noteID)
+        Task { showReceived(noteID) }
     }
 
-    private func reload(_ noteID: UUID) {
-        guard loaded.contains(noteID), let saved = store.load(noteID), saved != stored[noteID] else { return }
-        let labelsChanged = saved.labels != stored[noteID]?.labels
-        stored[noteID] = saved
-        guard labelsChanged else { return }
+    private func showReceived(_ noteID: UUID) {
+        guard receiving.contains(noteID) else { return }
+        // New turns would leave no place for what was typed just now.
+        Self.askToSaveTyping(in: noteID)
+        receiving.remove(noteID)
         // Earlier undo steps would take the other device's change away.
         runs[noteID, default: 0] += 1
         fitted[noteID] = nil
@@ -329,6 +370,8 @@ final class SpeakerLabelController: ObservableObject {
 
     private func drop(_ noteID: UUID) {
         stored[noteID] = nil
+        bases[noteID] = nil
+        receiving.remove(noteID)
         fitted[noteID] = nil
         fitting[noteID] = nil
     }
@@ -340,8 +383,8 @@ final class SpeakerLabelController: ObservableObject {
         var current = stored[noteID] ?? NoteSpeakerRecord()
         // Deleted while the summary was made: only that some were used.
         let speakers = current.labels == nil ? speakers.map { _ in [] } : speakers
-        guard current.summarySpeakers != speakers else { return }
         current.setSummarySpeakers(speakers, at: now())
+        guard current != stored[noteID] ?? NoteSpeakerRecord() else { return }
         stored[noteID] = current
         // Only decides a notice, so a failure isn't told.
         write(current, for: noteID)
@@ -373,7 +416,9 @@ final class SpeakerLabelController: ObservableObject {
     }
 
     private func show(_ value: NoteSpeakerRecord, for noteID: UUID) {
+        receiving.remove(noteID)
         stored[noteID] = value
+        bases[noteID] = nil
         fitted[noteID] = value.labels
         fitting[noteID] = nil
     }

@@ -1173,6 +1173,34 @@ final class PipelineHistoryStore {
         }
     }
 
+    /// Moves speaker labels an earlier version received, and kept as a field
+    /// it didn't know, to where they belong. They aren't fetched again.
+    func takeKeptSpeakers() {
+        guard availability == .ready, isStoreLoaded, let speakers else { return }
+        let key = NoteSyncField.speakers.rawValue
+        let marker = Data("\"\(key)\"".utf8)
+        container.viewContext.performAndWait {
+            let request = pipelineHistoryRequest()
+            request.predicate = NSPredicate(format: "syncExtraFieldsJSON != nil")
+            for entity in (try? historyFetcher(container.viewContext, request)) ?? []
+            where entity.syncExtraFieldsJSON?.range(of: marker) != nil {
+                var extras = Self.extraFields(of: entity)
+                guard case .data(let data)? = extras.removeValue(forKey: key),
+                      let kept = NoteSpeakerRecord(data: data) else { continue }
+                let current = speakers.read(entity.id).flatMap { NoteSpeakerRecord(data: $0) }
+                let merged = current?.merged(with: kept) ?? kept
+                do {
+                    if merged != current { try speakers.write(entity.id, merged.data) }
+                    entity.syncExtraFieldsJSON = extras.isEmpty ? nil : try NoteSyncPayload.encodeFields(extras)
+                    try saveContext()
+                } catch {
+                    // Still kept; the next launch tries again.
+                    container.viewContext.rollback()
+                }
+            }
+        }
+    }
+
     /// The note's speaker labels were written (`speakers`): stamps their
     /// group, so the note is sent.
     func speakersChanged(id: UUID) throws {

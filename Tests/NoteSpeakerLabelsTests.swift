@@ -354,6 +354,23 @@ struct NoteSpeakerLabelsTests {
         behind.setLabels(original, at: made)
         precondition(behind.merged(with: record).labels == original)
 
+        // A later summary with the same speakers is still the later one.
+        var again = record
+        again.setSummarySpeakers(record.summarySpeakers, at: Date(timeIntervalSince1970: 9_000))
+        precondition(again.merged(with: summarized).summarySpeakers == record.summarySpeakers)
+
+        // Text deleted from the note isn't kept here, and comes back whole.
+        let whole = record.labels!
+        var shorter = record
+        let cut = whole.transcript.replacingOccurrences(of: "금요일까지 ", with: "")
+        shorter.fitLabels(to: cut, at: later)
+        precondition(shorter.labels?.transcript == cut && shorter.labels?.speaker(1)?.name == "Mina")
+        precondition(!String(decoding: shorter.data, as: UTF8.self).contains("금요일까지"))
+        shorter.fitLabels(to: whole.transcript, from: whole, at: later)
+        precondition(shorter.labels == whole)
+        shorter.fitLabels(to: " \n", at: later)
+        precondition(shorter.labels == nil && !String(decoding: shorter.data, as: UTF8.self).contains("회의"))
+
         // Deleted ones stay deleted, and their names aren't kept.
         var deleted = record
         deleted.setLabels(nil, at: later)

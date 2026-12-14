@@ -291,20 +291,35 @@ extension SpeakerTurnNavigator {
         paint()
     }
 
-    /// A click with Shift in another turn than the one with the cursor.
+    /// A click with Shift in another turn than the one with the cursor, or
+    /// with a selection over several turns.
     func extend(to event: NSEvent, in view: NSTextView) -> Bool {
         guard let left, left.event == event.eventNumber, let window = view.window,
-              let head = place(at: event.locationInWindow, in: window), head.turn != left.anchor.turn,
-              order.contains(left.anchor.turn) else { return false }
-        select(from: left.anchor, to: head)
+              let head = place(at: event.locationInWindow, in: window) else { return false }
+        return extend(to: head, in: view)
+    }
+
+    func extend(to head: SpeakerTextPlace, in view: NSTextView) -> Bool {
+        guard let left, let from = order.firstIndex(of: left.turn), let to = order.firstIndex(of: head.turn)
+        else { return false }
+        self.left = nil
+        if from == to {
+            view.setSelectedRange(NSRange(
+                location: min(left.range.location, head.offset), length: abs(left.range.location - head.offset)))
+            extendedFrom = .init(turn: left.turn, offset: left.range.location)
+        } else {
+            // What was selected stays selected.
+            let anchor = from < to ? left.range.location : NSMaxRange(left.range)
+            select(from: .init(turn: left.turn, offset: anchor), to: head)
+        }
         return true
     }
 
     /// A turn, or the selection, gives up the keyboard: a click with Shift
     /// goes on from where it was.
-    func leaves(_ anchor: SpeakerTextPlace) {
+    func leaves(_ turn: UUID, _ range: NSRange) {
         guard let event = NSApp.currentEvent, event.type == .leftMouseDown else { return left = nil }
-        left = (anchor, event.eventNumber)
+        left = (turn, range, event.eventNumber)
     }
 }
 
@@ -318,7 +333,9 @@ final class SpeakerSelectionHost: NSView, NSMenuItemValidation {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func resignFirstResponder() -> Bool {
-        if let anchor = navigator?.selection?.anchor { navigator?.leaves(anchor) }
+        if let anchor = navigator?.selection?.anchor {
+            navigator?.leaves(anchor.turn, NSRange(location: anchor.offset, length: 0))
+        }
         navigator?.clearSelection()
         return super.resignFirstResponder()
     }
