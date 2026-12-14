@@ -63,7 +63,7 @@ struct SpeakerLabelStore: Sendable {
 
     /// Names given in other notes, the latest first, each with a note it was
     /// used in.
-    func recentNames(excluding noteID: UUID, limit: Int) -> [(name: String, noteID: UUID)] {
+    func recentNames(excluding noteID: UUID) -> [(name: String, noteID: UUID)] {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         let newest = files.compactMap { file -> (UUID, Date)? in
@@ -72,14 +72,9 @@ struct SpeakerLabelStore: Sendable {
             else { return nil }
             return (id, date)
         }.sorted { $0.1 > $1.1 }
-        var result: [(String, UUID)] = []
-        var seen = Set<String>()
-        for (id, _) in newest.prefix(50) {
-            for name in load(id)?.labels.speakers.compactMap(\.name) ?? [] where seen.insert(name).inserted {
-                result.append((name, id))
-                if result.count == limit { return result }
-            }
-        }
-        return result
+        return NoteSpeakerNameSuggestions.recentNames(
+            in: newest.prefix(NoteSpeakerNameSuggestions.searchedNoteCount).lazy.compactMap { id, _ in
+                load(id).map { (noteID: id, labels: $0.labels) }
+            })
     }
 }

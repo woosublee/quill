@@ -23,6 +23,7 @@ struct NoteSpeakerLabelsTests {
         testStoredForm()
         testNameSuggestions()
         testUnrelatedText()
+        testColors()
         testRecord()
         testDisplayTurns()
         testActions()
@@ -262,6 +263,21 @@ struct NoteSpeakerLabelsTests {
             transcript: words.joined(separator: " "), timeline: timeline(heard)) else { preconditionFailure("the same talk") }
     }
 
+    static func testColors() {
+        var labels = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        let original = labels
+        precondition(labels.speakers.map(\.shownColor) == [1, 2], "by number until one is chosen")
+        precondition(NoteSpeakerLabels.Speaker(id: 13).shownColor == 1, "more speakers than colors start over")
+        labels.setColor(1, to: 9)
+        precondition(labels.speaker(1)?.shownColor == 9 && labels.summarySpeakers == original.summarySpeakers,
+                     "a summary doesn't depend on colors")
+        let data = try! JSONEncoder().encode(labels)
+        precondition(try! JSONDecoder().decode(NoteSpeakerLabels.self, from: data) == labels)
+        precondition(labels.fitted(to: labels.transcript + " 끝")?.speaker(1)?.shownColor == 9, "kept through an edit")
+        labels.setColor(1, to: 1)
+        precondition(labels == original, "their own color again")
+    }
+
     static func testRecord() {
         var labels = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
         let made = Date(timeIntervalSince1970: 1_000), later = Date(timeIntervalSince1970: 2_000)
@@ -325,6 +341,28 @@ struct NoteSpeakerLabelsTests {
         let recentOnly = Suggestions(attendees: [], recent: [item("Alan")])
         precondition(recentOnly.matching("", unchanged: false)?.titleKey == "Recently Used Names")
         precondition(!recentOnly.isUnlisted("Carol"), "no attendee list to be missing from")
+
+        // Many recent names: a few show, and typing finds the others.
+        let many = Suggestions(attendees: [], recent: (1...20).map { item("Name \($0)") })
+        precondition(many.matching("", unchanged: false)?.items.map(\.name) == (1...5).map { "Name \($0)" })
+        precondition(many.matching("name 17", unchanged: false)?.items.map(\.name) == ["Name 17"])
+
+        // From other notes, the latest first, each name once.
+        let base = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        func note(_ names: [String]) -> (noteID: UUID, labels: NoteSpeakerLabels) {
+            var labels = base
+            for (index, name) in names.enumerated() { labels.rename(index + 1, to: name) }
+            return (UUID(), labels)
+        }
+        let notes = [note(["Mina"]), note(["Joon", "Mina"])]
+        let names = Suggestions.recentNames(in: notes)
+        precondition(names.map(\.name) == ["Mina", "Joon"] && names[0].noteID == notes[0].noteID)
+        var read = 0
+        let endless = (0..<1_000).lazy.map { index in
+            read += 1
+            return note(["A\(index)", "B\(index)"])
+        }
+        precondition(Suggestions.recentNames(in: endless).count == 50 && read < 60, "stops once it has enough")
     }
 
     /// An hour of talk with many differences stays correct and quick.

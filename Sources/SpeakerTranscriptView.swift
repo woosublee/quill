@@ -151,7 +151,7 @@ struct SpeakerTranscriptView: View {
     private func chip(_ speaker: NoteSpeakerLabels.Speaker) -> some View {
         Button { renamedOnStrip = speaker.id } label: {
             NoteSpeakerChip(
-                speaker: speaker.id, name: SpeakerLabelController.name(of: speaker),
+                color: speaker.shownColor, name: SpeakerLabelController.name(of: speaker),
                 time: NoteAudioDuration.text(labels.talkTime(of: speaker.id)))
         }
         .buttonStyle(.plain)
@@ -165,8 +165,8 @@ struct SpeakerTranscriptView: View {
     }
 
     private func nameEditor(_ speaker: NoteSpeakerLabels.Speaker, close: @escaping () -> Void) -> some View {
-        SpeakerNameEditor(speaker: speaker, suggestions: suggestions) { name in
-            onEdit(localizedCatalogString("Speaker renamed")) { $0.rename(speaker.id, to: name) }
+        SpeakerNameEditor(speaker: speaker, suggestions: suggestions) { name, color in
+            SpeakerNameEditor.save(name, color, for: speaker, onEdit)
             close()
         } onCancel: {
             close()
@@ -252,7 +252,7 @@ struct SpeakerTranscriptView: View {
                 isSelecting = true
             }
         } label: {
-            NoteSpeakerName(speaker: turn.speaker, name: name(turn.speaker))
+            NoteSpeakerName(color: labels.speaker(turn.speaker)?.shownColor, name: name(turn.speaker))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -302,7 +302,7 @@ struct SpeakerTranscriptView: View {
                     ForEach(targets) { speaker in
                         Button { moveSelection(to: .speaker(speaker.id)) } label: {
                             HStack(spacing: QuillSpacing.space6) {
-                                NoteSpeakerDot(speaker: speaker.id)
+                                NoteSpeakerDot(color: speaker.shownColor)
                                 Text(verbatim: SpeakerLabelController.name(of: speaker))
                             }
                         }

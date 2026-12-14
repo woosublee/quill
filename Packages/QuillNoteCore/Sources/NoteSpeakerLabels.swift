@@ -49,10 +49,17 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
         /// doesn't change when others are merged or removed.
         public let id: Int
         public var name: String?
+        /// The color chosen for them, from 1; nil goes by the number.
+        public fileprivate(set) var color: Int?
 
         public init(id: Int, name: String? = nil) {
             self.id = id
             self.name = name
+        }
+
+        /// From 1 to `NoteSpeakerColor.count`.
+        public var shownColor: Int {
+            (max(1, color ?? id) - 1) % NoteSpeakerColor.count + 1
         }
     }
 
@@ -227,6 +234,13 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
         let line = (name ?? "").split(whereSeparator: \.isNewline).joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
         speakers[index].name = line.isEmpty ? nil : line
+    }
+
+    public mutating func setColor(_ id: Int, to color: Int) {
+        guard let index = speakers.firstIndex(where: { $0.id == id }), speakers[index].shownColor != color
+        else { return }
+        speakers[index].color = nil
+        if speakers[index].shownColor != color { speakers[index].color = color }
     }
 
     /// Replaces what one turn says, as typed in it. The spaces around the

@@ -15,6 +15,15 @@ extension NoteSpeakerLabels {
     }
 }
 
+/// The colors a speaker can have, in the order of the design tokens
+/// `speaker-1` and on.
+public enum NoteSpeakerColor {
+    public static let nameKeys = [
+        "Blue", "Orange", "Purple", "Green", "Pink", "Teal", "Brown", "Indigo", "Red", "Olive", "Slate", "Magenta",
+    ]
+    public static var count: Int { nameKeys.count }
+}
+
 /// The speaker button's menu once a note has speakers.
 public enum NoteSpeakerCommand: String, CaseIterable, Sendable {
     case edit, findAgain, hide, show, delete
@@ -102,6 +111,7 @@ public enum NoteSpeakersUnavailable: String, CaseIterable, Sendable {
 public enum NoteSpeakerCopy {
     public static var allKeys: [String] {
         [NoteSpeakerLabels.numberedSpeakerKey, NoteSpeakerLabels.unknownSpeakerKey]
+            + NoteSpeakerColor.nameKeys
             + NoteSpeakerCommand.allCases.map(\.titleKey)
             + [NoteSpeakerCommand.editUnavailableKey(isHidden: true, isFitting: false)].compactMap { $0 }
             + NoteSpeakerConfirmation.allCases.flatMap { [$0.titleKey, $0.messageKey, $0.confirmKey] }

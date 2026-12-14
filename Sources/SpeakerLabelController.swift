@@ -176,7 +176,7 @@ final class SpeakerLabelController: ObservableObject {
     func recentNames(excluding noteID: UUID) async -> [(name: String, noteID: UUID)] {
         let store = store
         return await Task.detached(priority: .userInitiated) {
-            store.recentNames(excluding: noteID, limit: 5)
+            store.recentNames(excluding: noteID)
         }.value
     }
 

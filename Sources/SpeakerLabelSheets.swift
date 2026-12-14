@@ -3,26 +3,39 @@ import QuillNoteCore
 import QuillNoteUI
 import SwiftUI
 
-/// The popover that names a speaker.
+/// The popover that names a speaker and picks their color.
 struct SpeakerNameEditor: View {
     let speaker: NoteSpeakerLabels.Speaker
     let suggestions: NoteSpeakerNameSuggestions
-    let onSave: (String) -> Void
+    let onSave: (_ name: String, _ color: Int) -> Void
     let onCancel: () -> Void
 
     @State private var name: String
+    @State private var color: Int
     @FocusState private var isFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
     init(
         speaker: NoteSpeakerLabels.Speaker, suggestions: NoteSpeakerNameSuggestions,
-        onSave: @escaping (String) -> Void, onCancel: @escaping () -> Void
+        onSave: @escaping (_ name: String, _ color: Int) -> Void, onCancel: @escaping () -> Void
     ) {
         self.speaker = speaker
         self.suggestions = suggestions
         self.onSave = onSave
         self.onCancel = onCancel
         _name = State(initialValue: speaker.name ?? "")
+        _color = State(initialValue: speaker.shownColor)
+    }
+
+    /// Both as one correction, undone together.
+    static func save(_ name: String, _ color: Int, for speaker: NoteSpeakerLabels.Speaker, _ onEdit: SpeakerEdit) {
+        var renamed = speaker
+        renamed.name = name.isEmpty ? nil : name
+        let message = renamed.name == speaker.name ? "Speaker color changed" : "Speaker renamed"
+        onEdit(localizedCatalogString(message)) {
+            $0.rename(speaker.id, to: name)
+            $0.setColor(speaker.id, to: color)
+        }
     }
 
     var body: some View {
@@ -33,13 +46,13 @@ struct SpeakerNameEditor: View {
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
             .focused($isFocused)
-            .onSubmit { onSave(name) }
+            .onSubmit { onSave(name, color) }
             if let found = suggestions.matching(name, unchanged: name == (speaker.name ?? "")) {
                 Text(LocalizedStringKey(found.titleKey))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 VStack(spacing: 0) {
-                    ForEach(found.items) { item in SuggestionRow(item: item) { onSave(item.name) } }
+                    ForEach(found.items) { item in SuggestionRow(item: item) { onSave(item.name, color) } }
                 }
             } else if suggestions.isUnlisted(name), name != (speaker.name ?? "") {
                 Text("This name isn't on the attendee list. You can save it as it is.")
@@ -47,10 +60,13 @@ struct SpeakerNameEditor: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            NoteSpeakerColorPicker(
+                selection: $color, title: localizedCatalogString("Color"),
+                names: NoteSpeakerColor.nameKeys.map { localizedCatalogString($0) })
             HStack(spacing: QuillSpacing.space8) {
                 Spacer()
                 Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
-                Button("Save") { onSave(name) }
+                Button("Save") { onSave(name, color) }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
             }
@@ -145,7 +161,7 @@ struct SpeakerManageSheet: View {
 
     private func row(_ speaker: NoteSpeakerLabels.Speaker) -> some View {
         HStack(spacing: QuillSpacing.space10) {
-            NoteSpeakerDot(speaker: speaker.id, size: 10)
+            NoteSpeakerDot(color: speaker.shownColor, size: 10)
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: SpeakerLabelController.name(of: speaker))
                     .font(.system(size: 13, weight: .semibold))
@@ -185,8 +201,8 @@ struct SpeakerManageSheet: View {
                 get: { renamed == speaker.id },
                 set: { if !$0, renamed == speaker.id { renamed = nil } }
             )) {
-                SpeakerNameEditor(speaker: speaker, suggestions: suggestions) { name in
-                    onEdit(localizedCatalogString("Speaker renamed")) { $0.rename(speaker.id, to: name) }
+                SpeakerNameEditor(speaker: speaker, suggestions: suggestions) { name, color in
+                    SpeakerNameEditor.save(name, color, for: speaker, onEdit)
                     renamed = nil
                 } onCancel: {
                     renamed = nil

@@ -151,6 +151,7 @@ struct QuillDesignTokensTests {
         ] + QuillColor.speakerRGBs.enumerated().map { index, rgb in
             ("speaker-\(index + 1)", { $0 == "dark" ? rgb.dark : rgb.light })
         }
+        precondition(QuillColor.speakerRGBs.count == 12, "one for each NoteSpeakerColor name")
         for (name, rgbFor) in perTheme {
             let entry = entries.first { $0["name"] as? String == name }
             guard let themes = entry?["value"] as? [String: String], !themes.isEmpty else {

@@ -236,7 +236,7 @@ public enum QuillColor {
     )
     public static let statusDone = darkerInLight(statusDoneRGB.light, dark: .green)
 
-    /// `speaker-1` to `speaker-8`: who says what in a transcript (#190), each
+    /// `speaker-1` to `speaker-12`: who says what in a transcript (#190), each
     /// 4.5:1 on the note page.
     public static let speakerRGBs: [SchemeRGB] = [
         SchemeRGB(
@@ -262,10 +262,22 @@ public enum QuillColor {
             dark: RGB(red: 0xE8 / 255.0, green: 0xC2 / 255.0, blue: 0x5A / 255.0)),
         SchemeRGB(
             light: RGB(red: 0x4B / 255.0, green: 0x55 / 255.0, blue: 0xB8 / 255.0),
-            dark: RGB(red: 0xA3 / 255.0, green: 0xAB / 255.0, blue: 0xFF / 255.0))
+            dark: RGB(red: 0xA3 / 255.0, green: 0xAB / 255.0, blue: 0xFF / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0xC4 / 255.0, green: 0x28 / 255.0, blue: 0x1C / 255.0),
+            dark: RGB(red: 0xFF / 255.0, green: 0x90 / 255.0, blue: 0x88 / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0x5A / 255.0, green: 0x6A / 255.0, blue: 0x00 / 255.0),
+            dark: RGB(red: 0xC3 / 255.0, green: 0xD8 / 255.0, blue: 0x4E / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0x4F / 255.0, green: 0x62 / 255.0, blue: 0x72 / 255.0),
+            dark: RGB(red: 0xA8 / 255.0, green: 0xC0 / 255.0, blue: 0xCF / 255.0)),
+        SchemeRGB(
+            light: RGB(red: 0xA3 / 255.0, green: 0x16 / 255.0, blue: 0xB0 / 255.0),
+            dark: RGB(red: 0xF5 / 255.0, green: 0x8C / 255.0, blue: 0xFF / 255.0))
     ]
 
-    /// A speaker's color by number, from 1. A ninth speaker starts over;
+    /// A speaker's color by number, from 1. A thirteenth starts over;
     /// nil is someone unknown.
     public static func speaker(_ number: Int?) -> Color {
         guard let number else { return .secondary }

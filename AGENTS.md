@@ -308,12 +308,12 @@ otherwise.
   column width; its note column keeps its own margins. Each app passes the note's state, its localized
   strings, and the actions; the views hold no app state and run no work.
   A transcript with speakers shares its small parts (`NoteSpeakerName`,
-  `NoteSpeakerChip`, `NoteSpeakerDot`, `NoteSpeakerOverlapBadge`, #190).
+  `NoteSpeakerChip`, `NoteSpeakerDot`, `NoteSpeakerOverlapBadge`, `NoteSpeakerColorPicker`, #190).
   Platform differences stay in small `#if os` branches. The Mac's note
   window, shortcuts, and the work itself stay in `Sources/`.
 - `Packages/QuillDesignTokens/`: design tokens shared with the iPhone app
   (#623): spacing and radius scales, the issue colors (the warning one darker in
-  light mode), the speaker colors (`speaker-1` to `speaker-8`, #190), the status colors (system red; orange and green darker in light mode for 3:1, the system colors in dark), the note page
+  light mode), the speaker colors (`speaker-1` to `speaker-12`, #190), the status colors (system red; orange and green darker in light mode for 3:1, the system colors in dark), the note page
   background (the Mac's note colors on both apps, #697), the iPad list column's
   background (`surface-sidebar-iphone`, quill-universal-private#306), the tints (glass,
   toolbar, hairline, banner, chip, row hover, selection and badge, empty disc,
