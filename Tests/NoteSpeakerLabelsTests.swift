@@ -366,10 +366,14 @@ struct NoteSpeakerLabelsTests {
         shorter.fitLabels(to: cut, at: later)
         precondition(shorter.labels?.transcript == cut && shorter.labels?.speaker(1)?.name == "Mina")
         precondition(!String(decoding: shorter.data, as: UTF8.self).contains("금요일까지"))
-        shorter.fitLabels(to: whole.transcript, from: whole, at: later)
-        precondition(shorter.labels == whole)
+        shorter.fitLabels(to: whole.transcript, from: record, at: later)
+        precondition(shorter.labels == whole && shorter.summarySpeakers == record.summarySpeakers)
         shorter.fitLabels(to: " \n", at: later)
         precondition(shorter.labels == nil && !String(decoding: shorter.data, as: UTF8.self).contains("회의"))
+
+        shorter.fitLabels(to: whole.transcript, from: record, at: later)
+        precondition(shorter.labels == whole && shorter.summarySpeakers == record.summarySpeakers,
+                     "undone, the summary isn't out of date")
 
         // Deleted ones stay deleted, and their names aren't kept.
         var deleted = record

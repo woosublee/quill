@@ -86,13 +86,19 @@ public struct NoteSpeakerRecord: Equatable, Sendable {
     }
 
     /// The note's text changed: keeps labels for that text only, so nothing
-    /// deleted from the transcript stays here, or syncs. `base` is what they
-    /// are fitted from, when an earlier text had more of them. Labels that
-    /// don't fit any more go.
-    public mutating func fitLabels(to transcript: String, from base: NoteSpeakerLabels? = nil, at date: Date) {
-        guard let base = base ?? labels, labels?.fits(transcript) != true else { return }
+    /// deleted from the transcript stays here, or syncs. `base` is the record
+    /// from before the changes, which labels are fitted from, when an earlier
+    /// text had more of them. Labels that don't fit any more go.
+    public mutating func fitLabels(to transcript: String, from base: NoteSpeakerRecord? = nil, at date: Date) {
+        guard let from = base?.labels ?? labels, labels?.fits(transcript) != true else { return }
         let isBlank = transcript.allSatisfy(\.isWhitespace)
-        setLabels(isBlank ? nil : base.fits(transcript) ? base : base.fitted(to: transcript), at: date)
+        let hadLabels = labels != nil
+        setLabels(isBlank ? nil : from.fits(transcript) ? from : from.fitted(to: transcript), at: date)
+        // Back with the text, and so is what the summary used, unless one
+        // was made since.
+        if !hadLabels, labels != nil, summarySpeakers == [], let used = base?.summarySpeakers {
+            setSummarySpeakers(used, at: date)
+        }
     }
 
     /// The speakers were named or corrected after the summary used them.

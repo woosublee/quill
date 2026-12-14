@@ -98,7 +98,7 @@ final class SpeakerLabelController: ObservableObject {
     /// Labels as they were before the note's text changed under them, until
     /// the next correction: undoing the change brings them all back. What is
     /// saved fits the text as it is now.
-    private var bases: [UUID: NoteSpeakerLabels] = [:]
+    private var bases: [UUID: NoteSpeakerRecord] = [:]
     /// Labels from another device are saved here and about to show.
     private var receiving = Set<UUID>()
     /// How many times each note's speakers were found since launch.
@@ -170,7 +170,7 @@ final class SpeakerLabelController: ObservableObject {
     }
 
     /// What labels are fitted from when the text changes.
-    private func base(for noteID: UUID) -> NoteSpeakerLabels? { bases[noteID] ?? stored[noteID]?.labels }
+    private func base(for noteID: UUID) -> NoteSpeakerLabels? { (bases[noteID] ?? stored[noteID])?.labels }
 
     /// The note was saved. When its text changed, the labels are saved again
     /// for the new text: they hold a copy of it, which must not keep or sync
@@ -178,7 +178,7 @@ final class SpeakerLabelController: ObservableObject {
     func noteSaved(_ noteID: UUID) {
         Task {
             load(noteID)
-            guard let record = stored[noteID], let base = base(for: noteID),
+            guard let record = stored[noteID], let base = bases[noteID] ?? stored[noteID], base.labels != nil,
                   let transcript = host?.transcript(noteID), record.labels?.fits(transcript) != true else { return }
             let date = now()
             let fitted = await Task.detached(priority: .utility) {
@@ -321,7 +321,11 @@ final class SpeakerLabelController: ObservableObject {
         guard write(current, for: noteID) else { return failed(.save, noteID) }
         stored[noteID] = current
         fitted[noteID]?.isHidden = isHidden
-        bases[noteID]?.isHidden = isHidden
+        if var base = bases[noteID], var labels = base.labels {
+            labels.isHidden = isHidden
+            base.setLabels(labels, at: now())
+            bases[noteID] = base
+        }
     }
 
     /// The note goes back to its plain transcript, as before its speakers
