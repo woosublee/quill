@@ -94,56 +94,65 @@ public struct NoteSpeakerOverlapBadge: View {
     }
 }
 
-/// A speaker's color: only the chosen one until it's pressed, then all of
-/// them. `names` are localized, in the colors' order.
-public struct NoteSpeakerColorPicker: View {
-    @Binding var selection: Int
+/// A speaker's color beside their name. Pressing it shows or hides
+/// `NoteSpeakerColorPalette`.
+public struct NoteSpeakerColorButton: View {
+    let color: Int
     let title: String
-    let names: [String]
-    @State private var isExpanded: Bool
+    /// The color's localized name, for VoiceOver.
+    let colorName: String
+    @Binding var isPaletteShown: Bool
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
 
-    public init(selection: Binding<Int>, title: String, names: [String], isExpanded: Bool = false) {
-        _selection = selection
+    public init(color: Int, title: String, colorName: String, isPaletteShown: Binding<Bool>) {
+        self.color = color
         self.title = title
-        self.names = names
-        _isExpanded = State(initialValue: isExpanded)
+        self.colorName = colorName
+        _isPaletteShown = isPaletteShown
     }
 
     public var body: some View {
-        VStack(spacing: QuillSpacing.space6) {
-            Button { isExpanded.toggle() } label: {
-                HStack(spacing: QuillSpacing.space6) {
-                    Text(verbatim: title).font(SpeakerFont.name).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    NoteSpeakerDot(color: selection, size: 14)
-                    Image(systemName: "chevron.down")
-                        .font(SpeakerFont.badge)
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
-                }
+        Button { isPaletteShown.toggle() } label: {
+            NoteSpeakerDot(color: color, size: 14)
+                .padding(5)
+                .background(
+                    QuillColor.fillChip.color(for: colorScheme).opacity(isHovered || isPaletteShown ? 1 : 0), in: Circle())
                 #if os(iOS)
-                .frame(minHeight: QuillControlSize.touchMin)
-                #else
-                .frame(minHeight: 22)
+                .frame(minWidth: QuillControlSize.touchMin, minHeight: QuillControlSize.touchMin)
                 #endif
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(verbatim: title))
-            .accessibilityValue(Text(verbatim: names.indices.contains(selection - 1) ? names[selection - 1] : ""))
-            if isExpanded { grid }
+                .contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        #if os(macOS)
+        .help(title)
+        #endif
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityValue(Text(verbatim: colorName))
+    }
+}
+
+/// The colors a speaker can have, one of them chosen. `names` are localized,
+/// in the colors' order.
+public struct NoteSpeakerColorPalette: View {
+    let selection: Int
+    let names: [String]
+    let onSelect: (Int) -> Void
+
+    public init(selection: Int, names: [String], onSelect: @escaping (Int) -> Void) {
+        self.selection = selection
+        self.names = names
+        self.onSelect = onSelect
     }
 
-    private var grid: some View {
+    public var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 6), spacing: QuillSpacing.space6) {
             ForEach(Array(names.enumerated()), id: \.offset) { index, name in
                 let color = index + 1
                 let isSelected = selection == color
-                Button { selection = color } label: {
-                    Circle()
-                        .fill(QuillColor.speaker(color))
-                        .frame(width: 18, height: 18)
+                Button { onSelect(color) } label: {
+                    NoteSpeakerDot(color: color, size: 18)
                         .padding(3)
                         .overlay {
                             Circle().strokeBorder(QuillColor.speaker(color), lineWidth: 1.5).opacity(isSelected ? 1 : 0)

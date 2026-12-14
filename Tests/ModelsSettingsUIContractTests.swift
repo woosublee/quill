@@ -1037,6 +1037,16 @@ struct ModelsSettingsUIContractTests {
                 .contains("private func requestSpeakerLabels() {\n        guard !tellsSpeakersAreOff() else { return }"),
             "With Speakers off the button says how to turn it on, like the summary's"
         )
+        precondition(
+            ((try? source("Sources/NoteBrowserView.swift")) ?? "")
+                .contains("if speakerLabels.isSupported {\n            input.canLabelSpeakers = speakerLabelsUnavailable(actionState) == nil"),
+            "A note with only its recording shows the button dimmed, like the summary's"
+        )
+        precondition(
+            ((try? source("Sources/NoteBrowserView.swift")) ?? "")
+                .contains("hasTranscript: summaryTranscript == .present && !isDisplayedTranscriptBlank,"),
+            "Both buttons need the same finished transcript"
+        )
         precondition(localAIModelRow.contains("appState.localAIInstallState(for: model)"))
         precondition(localAIModelRow.contains("appState.pendingLocalAIModelID(for: feature)"))
         precondition(localAIModelRow.contains("model.localizedDescription()"))

@@ -12,6 +12,7 @@ struct SpeakerNameEditor: View {
 
     @State private var name: String
     @State private var color: Int
+    @State private var isPaletteShown = false
     @FocusState private var isFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -40,13 +41,25 @@ struct SpeakerNameEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: QuillSpacing.space8) {
-            TextField(text: $name, prompt: Text(verbatim: SpeakerLabelController.name(of: .init(id: speaker.id)))) {
-                Text("Name")
+            let colorNames = NoteSpeakerColor.nameKeys.map { localizedCatalogString($0) }
+            HStack(spacing: QuillSpacing.space4) {
+                NoteSpeakerColorButton(
+                    color: color, title: localizedCatalogString("Color"), colorName: colorNames[color - 1],
+                    isPaletteShown: $isPaletteShown)
+                TextField(text: $name, prompt: Text(verbatim: SpeakerLabelController.name(of: .init(id: speaker.id)))) {
+                    Text("Name")
+                }
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .focused($isFocused)
+                .onSubmit { onSave(name, color) }
             }
-            .labelsHidden()
-            .textFieldStyle(.roundedBorder)
-            .focused($isFocused)
-            .onSubmit { onSave(name, color) }
+            if isPaletteShown {
+                NoteSpeakerColorPalette(selection: color, names: colorNames) {
+                    color = $0
+                    isPaletteShown = false
+                }
+            }
             if let found = suggestions.matching(name, unchanged: name == (speaker.name ?? "")) {
                 Text(LocalizedStringKey(found.titleKey))
                     .font(.system(size: 11, weight: .semibold))
@@ -60,9 +73,6 @@ struct SpeakerNameEditor: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            NoteSpeakerColorPicker(
-                selection: $color, title: localizedCatalogString("Color"),
-                names: NoteSpeakerColor.nameKeys.map { localizedCatalogString($0) })
             HStack(spacing: QuillSpacing.space8) {
                 Spacer()
                 Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)

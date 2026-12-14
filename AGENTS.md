@@ -308,7 +308,8 @@ otherwise.
   column width; its note column keeps its own margins. Each app passes the note's state, its localized
   strings, and the actions; the views hold no app state and run no work.
   A transcript with speakers shares its small parts (`NoteSpeakerName`,
-  `NoteSpeakerChip`, `NoteSpeakerDot`, `NoteSpeakerOverlapBadge`, `NoteSpeakerColorPicker`, #190).
+  `NoteSpeakerChip`, `NoteSpeakerDot`, `NoteSpeakerOverlapBadge`, `NoteSpeakerColorButton`,
+  `NoteSpeakerColorPalette`, #190).
   Platform differences stay in small `#if os` branches. The Mac's note
   window, shortcuts, and the work itself stay in `Sources/`.
 - `Packages/QuillDesignTokens/`: design tokens shared with the iPhone app
