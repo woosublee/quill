@@ -3063,9 +3063,15 @@ private struct NoteDetailView: View {
             onRedo: requestSpeakerLabels,
             onDelete: {
                 SpeakerLabelController.askToSaveTyping(in: item.id)
-                endSpeakerUndo()
-                speakerLabels.removeLabels(item.id)
+                if speakerLabels.removeLabels(item.id) { endSpeakerUndo() }
             }))
+        .onChange(of: speakerLabels.failedChanges[item.id]) { failed in
+            guard let failed else { return }
+            switch failed.failure {
+            case .save: showToast(localizedCatalogString("Could not save the speakers."))
+            case .delete: showToast(localizedCatalogString("Could not delete the speakers."))
+            }
+        }
         // The transcript changed under the sheet, such as from another Mac.
         .onChange(of: noteSpeakerLabels == nil) { isGone in
             if isGone { showSpeakerSheet = false }

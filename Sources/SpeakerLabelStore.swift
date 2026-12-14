@@ -25,8 +25,9 @@ struct SpeakerLabelStore: Sendable {
         try JSONEncoder().encode(stored).write(to: url(noteID), options: .atomic)
     }
 
-    func delete(_ noteID: UUID) {
-        try? FileManager.default.removeItem(at: url(noteID))
+    /// Having none to delete isn't a failure.
+    func delete(_ noteID: UUID) throws {
+        do { try FileManager.default.removeItem(at: url(noteID)) } catch CocoaError.fileNoSuchFile {}
     }
 
     /// An empty file: the note's summary used speaker names that were deleted

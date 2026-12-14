@@ -60,6 +60,19 @@ final class SpeakerLabelController: ObservableObject {
 
     nonisolated static let notesFolderName = "Notes"
 
+    enum StorageFailure: Equatable {
+        case save, delete
+    }
+
+    /// A change the person made that couldn't be kept (#966): what is on
+    /// screen stays as it was. `count` tells two in a row apart.
+    struct FailedChange: Equatable {
+        let failure: StorageFailure
+        let count: Int
+    }
+
+    @Published private(set) var failedChanges: [UUID: FailedChange] = [:]
+
     /// False on macOS 13, Intel Macs, and builds without the helper.
     let isSupported: Bool
     private let store: SpeakerLabelStore
@@ -189,8 +202,9 @@ final class SpeakerLabelController: ObservableObject {
     // MARK: Correcting
 
     /// Applies a correction to the labels on screen and saves it. Returns
-    /// the labels to put back to undo it, or nil when nothing changed or the
-    /// labels don't fit `transcript`.
+    /// the labels to put back to undo it, or nil when nothing changed, the
+    /// labels don't fit `transcript`, or it couldn't be saved
+    /// (`failedChanges`).
     @discardableResult
     func edit(_ noteID: UUID, transcript: String, _ change: (inout NoteSpeakerLabels) -> Void) -> Undo? {
         guard var current = stored[noteID], var labels = labels(for: noteID, transcript: transcript) else { return nil }
@@ -198,8 +212,7 @@ final class SpeakerLabelController: ObservableObject {
         change(&labels)
         guard labels != fitted[noteID] else { return nil }
         current.setLabels(labels, at: now())
-        set(current, for: noteID)
-        return before
+        return set(current, for: noteID) ? before : nil
     }
 
     /// Saves what was typed in a turn. Returns the note's new transcript, or
@@ -213,8 +226,15 @@ final class SpeakerLabelController: ObservableObject {
             // Every word is gone, and the labels with them: the note is an
             // empty one to type in or to transcribe again.
             removeLabels(noteID)
-        } else {
-            edit(noteID, transcript: transcript) { $0 = labels }
+        } else if var current = stored[noteID] {
+            current.setLabels(labels, at: now())
+            if write(current, for: noteID) {
+                show(current, for: noteID)
+            } else {
+                // The text is the note's, so it's kept either way. The saved
+                // labels are fitted to it when the note opens next.
+                fitted[noteID] = labels
+            }
         }
         return labels.transcript
     }
@@ -228,7 +248,8 @@ final class SpeakerLabelController: ObservableObject {
             // The last turn was cleared, and the labels went with it.
             guard previous.fits(transcript) else { return }
             let used = store.hasNamedSummary(noteID) ? [String]() : nil
-            return set(NoteSpeakerRecord(labels: previous, editedAt: now(), summarySpeakers: used), for: noteID)
+            set(NoteSpeakerRecord(labels: previous, editedAt: now(), summarySpeakers: used), for: noteID)
+            return
         }
         if previous.fits(transcript) {
             return replaceLabels(of: current, with: previous, for: noteID)
@@ -264,20 +285,29 @@ final class SpeakerLabelController: ObservableObject {
         var labels = current.labels
         labels.isHidden = isHidden
         current.setLabels(labels, at: now())
+        guard write(current, for: noteID) else { return failed(.save, noteID) }
         stored[noteID] = current
         fitted[noteID]?.isHidden = isHidden
-        save(current, for: noteID)
     }
 
     /// The note goes back to its plain transcript, as before its speakers
-    /// were found.
-    func removeLabels(_ noteID: UUID) {
+    /// were found. False when they couldn't be deleted, and stay.
+    @discardableResult
+    func removeLabels(_ noteID: UUID) -> Bool {
+        do { try store.delete(noteID) } catch {
+            failed(.delete, noteID)
+            return false
+        }
         // Speakers found later still differ from the ones the summary used.
         if stored[noteID]?.summarySpeakers != nil { store.setNamedSummary(true, for: noteID) }
+        drop(noteID)
+        return true
+    }
+
+    private func drop(_ noteID: UUID) {
         stored[noteID] = nil
         fitted[noteID] = nil
         fitting[noteID] = nil
-        store.delete(noteID)
     }
 
     /// The speakers a summary that was just made used
@@ -287,7 +317,8 @@ final class SpeakerLabelController: ObservableObject {
         guard current.summarySpeakers != speakers else { return }
         current.summarySpeakers = speakers
         stored[noteID] = current
-        save(current, for: noteID)
+        // Only decides a notice, so a failure isn't told.
+        write(current, for: noteID)
     }
 
     /// The speakers were named or corrected after the summary used them.
@@ -303,17 +334,37 @@ final class SpeakerLabelController: ObservableObject {
         summaryMade(noteID, speakers: labels.summarySpeakers)
     }
 
-    private func set(_ value: NoteSpeakerRecord, for noteID: UUID) {
+    /// Saves labels, then shows them. When they can't be saved, the ones on
+    /// screen stay, so nothing there is gone after a restart.
+    @discardableResult
+    private func set(_ value: NoteSpeakerRecord, for noteID: UUID) -> Bool {
+        guard write(value, for: noteID) else {
+            failed(.save, noteID)
+            return false
+        }
+        show(value, for: noteID)
+        return true
+    }
+
+    private func show(_ value: NoteSpeakerRecord, for noteID: UUID) {
         stored[noteID] = value
         fitted[noteID] = value.labels
         fitting[noteID] = nil
-        save(value, for: noteID)
     }
 
-    private func save(_ value: NoteSpeakerRecord, for noteID: UUID) {
-        do { try store.save(value, for: noteID) } catch {
+    @discardableResult
+    private func write(_ value: NoteSpeakerRecord, for noteID: UUID) -> Bool {
+        do {
+            try store.save(value, for: noteID)
+            return true
+        } catch {
             print("Could not save speaker labels")
+            return false
         }
+    }
+
+    private func failed(_ failure: StorageFailure, _ noteID: UUID) {
+        failedChanges[noteID] = FailedChange(failure: failure, count: (failedChanges[noteID]?.count ?? 0) + 1)
     }
 
     // MARK: Labelling
@@ -419,10 +470,13 @@ final class SpeakerLabelController: ObservableObject {
         Self.askToSaveTyping(in: noteID)
         switch outcome {
         case .labels(let labels):
+            let used = stored[noteID]?.summarySpeakers ?? (store.hasNamedSummary(noteID) ? [] : nil)
+            let record = NoteSpeakerRecord(labels: labels, editedAt: now(), summarySpeakers: used)
+            // A notice, not a toast: the person may be in another note by now.
+            guard write(record, for: noteID) else { return notices[noteID] = .failed }
+            show(record, for: noteID)
             loaded.insert(noteID)
             runs[noteID, default: 0] += 1
-            let used = stored[noteID]?.summarySpeakers ?? (store.hasNamedSummary(noteID) ? [] : nil)
-            set(NoteSpeakerRecord(labels: labels, editedAt: now(), summarySpeakers: used), for: noteID)
             store.setNamedSummary(false, for: noteID)
             if let now = host.transcript(noteID) { update(noteID, transcript: now) }
         case .singleSpeaker:
@@ -438,8 +492,11 @@ final class SpeakerLabelController: ObservableObject {
     func forget(_ noteID: UUID) {
         cancel(noteID)
         notices[noteID] = nil
+        failedChanges[noteID] = nil
         loaded.remove(noteID)
-        removeLabels(noteID)
+        // The note is gone. A file that stays is removed at the next launch.
+        try? store.delete(noteID)
+        drop(noteID)
         store.setNamedSummary(false, for: noteID)
     }
 

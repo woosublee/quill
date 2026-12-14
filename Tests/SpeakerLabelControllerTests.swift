@@ -20,6 +20,7 @@ struct SpeakerLabelControllerTests {
         try await testUndoAfterTyping()
         try await testHiding()
         try await testDeletingLabels()
+        try await testFailedSaves()
         try await testModelDownload()
         try await testDownloadThenLabel()
         try await testCancellingTheWaitForTheModel()
@@ -475,6 +476,47 @@ struct SpeakerLabelControllerTests {
         later.controller.removeLabels(id)
         later.controller.restore(undo, for: id, transcript: transcript)
         precondition(later.labels(id) == labels)
+    }
+
+    /// A full or read-only disk (#966): the labels on screen stay as they
+    /// are saved, and the person is told.
+    @MainActor
+    static func testFailedSaves() async throws {
+        let root = temporaryFolder()
+        let notes = root.appendingPathComponent(SpeakerLabelController.notesFolderName)
+        func lock(_ locked: Bool) {
+            try! FileManager.default.setAttributes([.posixPermissions: locked ? 0o500 : 0o700], ofItemAtPath: notes.path)
+        }
+        let (app, id) = try await labelled(root)
+        defer {
+            lock(false)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let labels = app.labels(id)!
+        lock(true)
+        precondition(app.controller.edit(id, transcript: transcript) { $0.rename(labels.speakers[0].id, to: "Mina") } == nil)
+        precondition(app.labels(id) == labels && app.controller.failedChanges[id] == .init(failure: .save, count: 1))
+        app.controller.setHidden(true, for: id)
+        precondition(app.controller.hiddenSpeakerCount(id) == nil && app.controller.failedChanges[id]?.count == 2)
+        precondition(!app.controller.removeLabels(id) && app.labels(id) == labels)
+        precondition(app.controller.failedChanges[id] == .init(failure: .delete, count: 3))
+        // What was typed belongs to the note, so it's kept, and the saved
+        // labels move to it.
+        let typed = app.controller.type("그럼 시작할게요", in: labels.turns[0].id, of: id, transcript: transcript)!
+        app.transcripts[id] = typed
+        precondition(app.labels(id)?.turns[0].id == labels.turns[0].id && app.controller.failedChanges[id]?.count == 3)
+        let later = App(root)
+        later.transcripts[id] = typed
+        later.controller.update(id, transcript: typed)
+        try await wait("fitting the saved labels") { later.labels(id) != nil }
+        // New speakers that can't be saved.
+        app.controller.start(id)
+        try await wait("a failed run") { app.controller.notices[id] == .failed }
+
+        lock(false)
+        precondition(app.controller.edit(id, transcript: typed) { $0.rename(labels.speakers[0].id, to: "Mina") } != nil)
+        precondition(app.controller.removeLabels(id) && app.labels(id) == nil)
+        precondition(app.controller.removeLabels(id), "none to delete")
     }
 
     static func file(_ path: String, _ text: String) -> (SpeakerLabelModelFile, Data) {
