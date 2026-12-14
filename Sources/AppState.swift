@@ -3982,7 +3982,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 guard let item = self?.pipelineHistory.first(where: { $0.id == id }) else { return nil }
                 return item.spokenLanguage?.languageCode ?? item.transcriptionLanguageCode
             },
-            holdAudio: { [weak self] id, isHeld in self?.noteAudioExportChanged(id, isRunning: isHeld) }
+            holdAudio: { [weak self] id, isHeld in self?.noteAudioExportChanged(id, isRunning: isHeld) },
+            // Without a note to stamp, such as one whose deletion runs, there
+            // is nothing to send.
+            changed: { [weak self] id in try? self?.pipelineHistoryStore.speakersChanged(id: id) }
         )
         return controller
     }()
@@ -16113,6 +16116,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     private func connectNoteSync(to store: PipelineHistoryStore) {
+        Self.onMain { [weak self] in
+            guard let labels = self?.speakerLabels else { return }
+            store.speakers = (read: labels.syncedData, write: { try labels.receive($1, for: $0) })
+        }
         store.onChange = { [weak self] changes in
             Self.onMain {
                 // A deleted note's audio stops downloading.

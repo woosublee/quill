@@ -72,9 +72,9 @@ extension NoteFieldClock {
             ]
         case .audio:
             return [item.audioFileName]
-        case .notices, .unchangedRetranscription, .unchangedSummaryRegeneration:
+        case .notices, .unchangedRetranscription, .unchangedSummaryRegeneration, .speakers:
             // Not on the item; the store stamps them (`dismissNotice`,
-            // `setUnchangedRetranscription`).
+            // `setUnchangedRetranscription`, `speakersChanged`).
             return []
         case .deletion:
             return []

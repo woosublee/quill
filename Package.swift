@@ -33,6 +33,7 @@ let package = Package(
         ),
         .target(
             name: "QuillNoteSyncCore",
+            dependencies: ["QuillNoteCore"],
             path: "Packages/QuillNoteSyncCore/Sources",
             // The Makefile builds it with -swift-version 6 too.
             swiftSettings: [.swiftLanguageMode(.v6)]

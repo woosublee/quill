@@ -314,9 +314,10 @@ shared_core_compile = swiftc \
 		-target $*-apple-macosx13.0 \
 		$(2)
 
-$(SHARED_CORE_BUILD_DIR)/%/libQuillNoteSyncCore.a: $(NOTE_SYNC_CORE_SOURCES) Makefile $(SHARED_CORE_TOOLCHAIN) $(SHARED_CORE_SOURCES_STAMP)
+# Imports QuillNoteCore (the speaker labels it merges).
+$(SHARED_CORE_BUILD_DIR)/%/libQuillNoteSyncCore.a: $(NOTE_SYNC_CORE_SOURCES) $(SHARED_CORE_BUILD_DIR)/%/libQuillNoteCore.a Makefile $(SHARED_CORE_TOOLCHAIN) $(SHARED_CORE_SOURCES_STAMP)
 	@mkdir -p "$(@D)"
-	$(call shared_core_compile,QuillNoteSyncCore,$(NOTE_SYNC_CORE_SOURCES))
+	$(call shared_core_compile,QuillNoteSyncCore,$(NOTE_SYNC_CORE_SOURCES),-I "$(@D)")
 
 # Imports QuillUserIssueCore (the cleanup issue record).
 $(SHARED_CORE_BUILD_DIR)/%/libQuillAITextCore.a: $(AI_TEXT_CORE_SOURCES) $(SHARED_CORE_BUILD_DIR)/%/libQuillUserIssueCore.a Makefile $(SHARED_CORE_TOOLCHAIN) $(SHARED_CORE_SOURCES_STAMP)

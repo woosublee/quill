@@ -309,16 +309,18 @@ struct NoteSpeakerLabelsTests {
     }
 
     static func testRecord() {
-        var labels = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        let original = labels(meeting.map(\.1).joined(separator: " "), timeline(meeting))
+        var labels = original
         let made = Date(timeIntervalSince1970: 1_000), later = Date(timeIntervalSince1970: 2_000)
-        var record = NoteSpeakerRecord(labels: labels, editedAt: made)
+        var record = NoteSpeakerRecord(labels: labels, at: made)
         precondition(!record.summarySpeakersChanged(now: labels), "no summary used them")
-        record.summarySpeakers = labels.summarySpeakers
+        record.setSummarySpeakers(labels.summarySpeakers, at: made)
+        let before = record
         record.setLabels(labels, at: later)
-        precondition(record.editedAt == made && !record.summarySpeakersChanged(now: labels), "nothing changed")
+        precondition(record == before && !record.summarySpeakersChanged(now: labels), "nothing changed")
         labels.rename(1, to: "Mina")
         record.setLabels(labels, at: later)
-        precondition(record.editedAt == later && record.summarySpeakersChanged(now: labels))
+        precondition(record.labels == labels && record.summarySpeakersChanged(now: labels))
         precondition(labels.summarySpeakers[0].hasPrefix("Mina\n") && labels.summarySpeakers[1].hasPrefix("\n2\n"),
                      "numbers don't depend on the app's language")
 
@@ -328,17 +330,42 @@ struct NoteSpeakerLabelsTests {
         precondition(moved.turns.map(\.speaker) == labels.turns.map(\.speaker))
         precondition(moved.summarySpeakers != labels.summarySpeakers, "the summary may name the wrong one")
 
-        let data = try! JSONEncoder().encode(record)
-        precondition(try! JSONDecoder().decode(NoteSpeakerRecord.self, from: data) == record && record.isValid)
-        var object = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
-        func decoded() -> NoteSpeakerRecord {
-            try! JSONDecoder().decode(NoteSpeakerRecord.self, from: JSONSerialization.data(withJSONObject: object))
+        precondition(NoteSpeakerRecord(data: record.data) == record)
+        precondition(NoteSpeakerRecord(data: record.data)!.data == record.data, "the same bytes again")
+        precondition(NoteSpeakerRecord(data: Data("[]".utf8)) == nil && NoteSpeakerRecord().isEmpty)
+
+        // The later change of each part wins, whichever side it's on.
+        var summarized = before
+        summarized.setSummarySpeakers(["Mina"], at: Date(timeIntervalSince1970: 3_000))
+        for merged in [record.merged(with: summarized), summarized.merged(with: record)] {
+            precondition(merged.labels == labels && merged.summarySpeakers == ["Mina"])
         }
-        object["version"] = 2
-        precondition(!decoded().isValid, "a newer format isn't shown")
-        object["version"] = nil
-        object["editedAt"] = nil
-        precondition(decoded().isValid && decoded().editedAt == .distantPast, "files from before both were kept")
+        precondition(record.merged(with: before) == record && before.merged(with: record) == record,
+                     "an old copy sent back changes nothing")
+        // Two changes at one moment settle the same way on both devices.
+        var one = before, two = before
+        labels.rename(1, to: "Joon")
+        one.setLabels(labels, at: later)
+        labels.rename(1, to: "Sora")
+        two.setLabels(labels, at: later)
+        precondition(one.merged(with: two) == two.merged(with: one))
+        // A change follows what it replaces, also from a clock that's behind.
+        var behind = record
+        behind.setLabels(original, at: made)
+        precondition(behind.merged(with: record).labels == original)
+
+        // Deleted ones stay deleted, and their names aren't kept.
+        var deleted = record
+        deleted.setLabels(nil, at: later)
+        precondition(deleted.labels == nil && deleted.merged(with: record).labels == nil)
+        precondition(deleted.summarySpeakers == [] && !String(decoding: deleted.data, as: UTF8.self).contains("Mina"))
+
+        // A newer format, or one from a newer build: kept, not shown.
+        let newer = #"{"labels":{"at":9000000,"json":"{\"version\":2}"},"more":{"at":9000000,"json":"1"}}"#
+        let kept = record.merged(with: NoteSpeakerRecord(data: Data(newer.utf8))!)
+        precondition(kept.labels == nil && kept.summarySpeakers == record.summarySpeakers)
+        let text = String(decoding: kept.data, as: UTF8.self)
+        precondition(text.contains("more") && text.contains(#"\"version\":2"#))
     }
 
     static func testDisplayTurns() {

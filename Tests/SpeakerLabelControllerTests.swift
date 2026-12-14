@@ -21,6 +21,7 @@ struct SpeakerLabelControllerTests {
         try await testHiding()
         try await testDeletingLabels()
         try await testFailedSaves()
+        try await testLabelsFromAnotherDevice()
         try await testModelDownload()
         try await testDownloadThenLabel()
         try await testCancellingTheWaitForTheModel()
@@ -229,7 +230,7 @@ struct SpeakerLabelControllerTests {
         app.transcripts[id] = nil
         gate.open()
         try await wait("end") { !app.controller.isBusy(id) }
-        precondition(SpeakerLabelStore(directory: root.appendingPathComponent("Notes")).load(id) == nil,
+        precondition(SpeakerLabelStore(directory: root.appendingPathComponent("Notes")).load(id)?.labels == nil,
                      "a deleted note gets no labels")
 
         app.transcripts[id] = transcript
@@ -238,7 +239,7 @@ struct SpeakerLabelControllerTests {
         precondition(app.labels(id) != nil)
         app.controller.forget(id)
         precondition(app.labels(id) == nil)
-        precondition(SpeakerLabelStore(directory: root.appendingPathComponent("Notes")).load(id) == nil,
+        precondition(SpeakerLabelStore(directory: root.appendingPathComponent("Notes")).load(id)?.labels == nil,
                      "the file goes with the note")
     }
 
@@ -391,7 +392,7 @@ struct SpeakerLabelControllerTests {
             text = app.controller.type("", in: turn.id, of: id, transcript: text)!
         }
         precondition(text.trimmingCharacters(in: .whitespaces).isEmpty && !app.controller.hasLabels(id))
-        precondition(SpeakerLabelStore(directory: root.appendingPathComponent("Notes")).load(id) == nil)
+        precondition(SpeakerLabelStore(directory: root.appendingPathComponent("Notes")).load(id)?.labels == nil)
     }
 
     @MainActor
@@ -476,6 +477,54 @@ struct SpeakerLabelControllerTests {
         later.controller.removeLabels(id)
         later.controller.restore(undo, for: id, transcript: transcript)
         precondition(later.labels(id) == labels)
+    }
+
+    @MainActor
+    static func testLabelsFromAnotherDevice() async throws {
+        let root = temporaryFolder(), otherRoot = temporaryFolder()
+        defer { for url in [root, otherRoot] { try? FileManager.default.removeItem(at: url) } }
+        let (app, id) = try await labelled(root)
+        var changes = 0
+        app.controller.host?.changed = { _ in changes += 1 }
+        /// What sync does when a note arrives.
+        func send(_ from: App, _ to: App) async throws {
+            let theirs = NoteSpeakerRecord(data: from.controller.syncedData(id)!)!
+            let merged = to.controller.syncedData(id).flatMap(NoteSpeakerRecord.init)?.merged(with: theirs) ?? theirs
+            try to.controller.receive(merged.data, for: id)
+            var isDone = false
+            Task { @MainActor in isDone = true }
+            try await wait("the reload") { isDone }
+        }
+        let other = App(otherRoot)
+        other.transcripts[id] = transcript
+        other.controller.update(id, transcript: transcript)
+        try await send(app, other)
+        precondition(other.labels(id) == app.labels(id) && changes == 0, "what arrives isn't sent again")
+
+        // Corrected here, with the note open there, and an old copy back.
+        let undo = other.controller.edit(id, transcript: transcript) { $0.setColor(1, to: 5) }!
+        app.controller.edit(id, transcript: transcript) { $0.rename(1, to: "민지") }
+        precondition(changes == 1)
+        try await send(app, other)
+        precondition(other.labels(id)?.speaker(1)?.name == "민지", "the later change wins")
+        other.controller.restore(undo, for: id, transcript: transcript)
+        precondition(other.labels(id)?.speaker(1)?.name == "민지", "undo doesn't take it away")
+
+        // It comes with an edited transcript.
+        let edited = transcript.replacingOccurrences(of: "금요일", with: "목요일")
+        app.controller.update(id, transcript: edited)
+        app.transcripts[id] = edited
+        try await wait("fitting") { app.labels(id) != nil }
+        app.controller.edit(id, transcript: edited) { $0.rename(2, to: "준호") }
+        other.transcripts[id] = edited
+        try await send(app, other)
+        precondition(other.labels(id)?.speaker(2)?.name == "준호")
+
+        app.controller.removeLabels(id)
+        try await send(other, app)
+        precondition(app.labels(id) == nil, "an old copy doesn't bring deleted ones back")
+        try await send(app, other)
+        precondition(other.labels(id) == nil && !other.controller.hasLabels(id))
     }
 
     /// A full or read-only disk (#966): the labels on screen stay as they
@@ -775,11 +824,11 @@ struct SpeakerLabelControllerTests {
             preconditionFailure("no labels")
         }
         let kept = UUID(), gone = UUID(), broken = UUID()
-        try! store.save(.init(labels: labels, editedAt: Date()), for: kept)
-        try! store.save(.init(labels: labels, editedAt: Date()), for: gone)
+        try! store.save(.init(labels: labels, at: Date()), for: kept)
+        try! store.save(.init(labels: labels, at: Date()), for: gone)
         try! Data("{}".utf8).write(to: root.appendingPathComponent("\(broken.uuidString).json"))
         try! Data().write(to: root.appendingPathComponent("other.json"))
-        precondition(store.load(broken) == nil)
+        precondition(store.load(broken)?.labels == nil)
         store.sweep(keeping: [kept], savedBefore: Date().addingTimeInterval(-60))
         precondition(store.load(gone) != nil, "a file newer than the list of notes stays")
         store.sweep(keeping: [kept], savedBefore: Date().addingTimeInterval(60))

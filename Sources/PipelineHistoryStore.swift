@@ -132,6 +132,9 @@ final class PipelineHistoryStore {
     /// Called after every successful local write. Applying a synced record
     /// (`applySynced`, `removeSynced`) never calls it, so nothing echoes.
     var onChange: (([PipelineHistoryChange]) -> Void)?
+    /// The notes' speaker labels (#190), kept in files of their own. They
+    /// join a note's record when it's sent, and are written when one comes.
+    var speakers: (read: (UUID) -> Data?, write: (UUID, Data) throws -> Void)?
 
     private var isDurableStore: Bool {
         durability == .durable
@@ -687,7 +690,7 @@ final class PipelineHistoryStore {
     func syncRecord(id: UUID) -> NoteSyncRecord? {
         var record: NoteSyncRecord?
         container.viewContext.performAndWait {
-            record = (try? fetchEntry(id: id)).flatMap { $0.map(Self.syncRecord(from:)) }
+            record = (try? fetchEntry(id: id)).flatMap { $0.map(syncRecord(from:)) }
         }
         return record
     }
@@ -986,11 +989,11 @@ final class PipelineHistoryStore {
         container.viewContext.performAndWait {
             do {
                 let existing = try fetchEntry(id: remote.noteID)
-                let merged: NoteSyncRecord
+                var merged: NoteSyncRecord
                 let item: PipelineHistoryItem
                 let entity: PipelineHistoryEntry
                 if let existing {
-                    merged = NoteSyncMerge.merge(local: Self.syncRecord(from: existing), remote: remote)
+                    merged = NoteSyncMerge.merge(local: syncRecord(from: existing), remote: remote)
                     item = merged.applied(onto: Self.makeHistoryItem(from: existing))
                     didChangeAssetReferences = existing.audioFileName != item.audioFileName
                         || existing.transcriptFileName != item.transcriptFileName
@@ -1011,6 +1014,13 @@ final class PipelineHistoryStore {
                 if entity.audioFileName != item.audioFileName, let key = entity.audioSyncUploadKey {
                     entity.audioSyncUploadKey = nil
                     clearedUploadKeys[remote.noteID] = key
+                }
+                let speakersKey = NoteSyncField.speakers.rawValue
+                if let speakers, case .data(let data)? = merged.fields[speakersKey] {
+                    // First: if the note then can't be saved, the record
+                    // comes again and merges to the same.
+                    if speakers.read(remote.noteID) != data { try speakers.write(remote.noteID, data) }
+                    merged.fields[speakersKey] = nil
                 }
                 Self.apply(item, to: entity)
                 entity.fieldClockJSON = Self.encodeClock(merged.clock)
@@ -1163,6 +1173,12 @@ final class PipelineHistoryStore {
         }
     }
 
+    /// The note's speaker labels were written (`speakers`): stamps their
+    /// group, so the note is sent.
+    func speakersChanged(id: UUID) throws {
+        try updateExtraFields(id: id, group: .speakers) { $0 }
+    }
+
     /// Rewrites a note's extra fields and stamps `group`. `transform` returns
     /// nil when nothing changes.
     private func updateExtraFields(
@@ -1181,7 +1197,7 @@ final class PipelineHistoryStore {
                     throw PipelineHistoryStoreError.historyEntryNotFound
                 }
                 guard let extras = transform(Self.extraFields(of: entity)) else { return }
-                entity.syncExtraFieldsJSON = try NoteSyncPayload.encodeFields(extras)
+                entity.syncExtraFieldsJSON = extras.isEmpty ? nil : try NoteSyncPayload.encodeFields(extras)
                 let clock = (Self.decodeClock(entity.fieldClockJSON)
                     ?? NoteFieldClock.uniform(entity.timestamp ?? .distantPast))
                     .setting(group, to: now())
@@ -1249,12 +1265,15 @@ final class PipelineHistoryStore {
         )
     }
 
-    private static func syncRecord(from entity: PipelineHistoryEntry) -> NoteSyncRecord {
-        var record = NoteSyncRecord(item: makeHistoryItem(from: entity))
+    private func syncRecord(from entity: PipelineHistoryEntry) -> NoteSyncRecord {
+        var record = NoteSyncRecord(item: Self.makeHistoryItem(from: entity))
         if let manifest = entity.audioSyncManifestJSON {
             record.fields[NoteSyncField.audioManifest.rawValue] = .data(manifest)
         }
-        for (key, value) in extraFields(of: entity) {
+        if let data = speakers?.read(entity.id) {
+            record.fields[NoteSyncField.speakers.rawValue] = .data(data)
+        }
+        for (key, value) in Self.extraFields(of: entity) {
             if key == NoteSyncRecord.schemaVersionKey {
                 if case .int(let kept) = value, case .int(let current)? = record.fields[key], kept > current {
                     record.fields[key] = value

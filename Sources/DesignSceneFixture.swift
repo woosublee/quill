@@ -226,7 +226,7 @@ enum DesignSceneFixture {
         labels.isHidden = isHidden
         try? SpeakerLabelStore(
             directory: layout.speakerLabelsDirectory.appendingPathComponent(SpeakerLabelController.notesFolderName)
-        ).save(.init(labels: labels, editedAt: Date()), for: id)
+        ).save(.init(labels: labels, at: Date()), for: id)
     }
 
     private static func seed(_ scene: Scene, layout: AppStateStorageLayout) {

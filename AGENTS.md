@@ -179,8 +179,9 @@ otherwise.
   a note's speaker labels (`NoteSpeakerLabels`, #190: the model's speakers and
   timed words put on the note's own transcript, corrections, and
   `fitted(to:)`, which moves them to an edited or new transcript), what is kept
-  for a note (`NoteSpeakerRecord`: the labels, when they were last edited, and
-  the speakers its summary used; keep its keys), the names offered while naming
+  for a note (`NoteSpeakerRecord`: the labels and the speakers its summary
+  used, each with the time it changed, so the later one wins; it syncs as the
+  note's `speakers` bytes, so keep its keys), the names offered while naming
   one (`NoteSpeakerNameSuggestions`), and the menu, confirmations, names, and
   reasons the speakers can't be found (`NoteSpeakerCommand`,
   `NoteSpeakerConfirmation`, `NoteSpeakersUnavailable`; the iPhone doesn't use

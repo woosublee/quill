@@ -1,4 +1,5 @@
 import Foundation
+import QuillNoteCore
 
 /// Merges two versions of one note group by group: the later stamp wins.
 /// On a tie, the group whose encoded values sort higher wins, so every Mac
@@ -46,6 +47,10 @@ public enum NoteSyncMerge {
             merged.fields[conditionalKey] = conditional.value
         }
 
+        // Speakers keep the later change of each part, by its own time.
+        let speakersKey = NoteSyncField.speakers.rawValue
+        merged.fields[speakersKey] = mergedSpeakers(local.fields[speakersKey], remote.fields[speakersKey])
+
         // Groups from a newer build: keep the later stamp of each.
         let knownGroups = Set(NoteFieldGroup.allCases.map(\.rawValue))
         var stamps = merged.clock.stamps
@@ -81,6 +86,20 @@ public enum NoteSyncMerge {
             merged.fields[NoteSyncRecord.schemaVersionKey] = .int(remoteVersion)
         }
         return merged
+    }
+
+    /// One side's own bytes when it has the later change of everything, so a
+    /// device that has nothing to add doesn't upload the note again.
+    private static func mergedSpeakers(_ local: NoteSyncValue?, _ remote: NoteSyncValue?) -> NoteSyncValue? {
+        func record(_ value: NoteSyncValue?) -> NoteSpeakerRecord? {
+            if case .data(let data)? = value { return NoteSpeakerRecord(data: data) }
+            return nil
+        }
+        guard let mine = record(local) else { return record(remote) == nil ? local ?? remote : remote }
+        guard let theirs = record(remote) else { return local }
+        let merged = mine.merged(with: theirs)
+        if merged == theirs { return remote }
+        return merged == mine ? local : .data(merged.data)
     }
 
     private static func prefersRemote(
