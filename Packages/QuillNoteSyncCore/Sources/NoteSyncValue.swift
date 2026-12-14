@@ -46,6 +46,10 @@ public enum NoteSyncField: String, CaseIterable, Sendable {
     /// A summary regeneration that kept the shown summary, on any device
     /// (`NoteUnchangedSummaryRegeneration`).
     case unchangedSummaryRegeneration
+    /// Who says what in the transcript (`NoteSpeakerRecord`, #190). It
+    /// merges by the times inside it: an app that doesn't know it can send
+    /// an old one back.
+    case speakers
 
     /// Fields every record carries. A record missing one (a malformed or
     /// partial record) never overwrites the local value with a default.
@@ -75,6 +79,7 @@ public enum NoteSyncField: String, CaseIterable, Sendable {
         case .dismissedNotices, .noticeDismissals: return .notices
         case .unchangedRetranscription: return .unchangedRetranscription
         case .unchangedSummaryRegeneration: return .unchangedSummaryRegeneration
+        case .speakers: return .speakers
         }
     }
 
@@ -84,7 +89,7 @@ public enum NoteSyncField: String, CaseIterable, Sendable {
     public var valueKind: ValueKind {
         switch self {
         case .meetingSummaryJSON, .meetingSummaryAttempt, .calendarMatch, .audioManifest, .dismissedNotices,
-             .unchangedRetranscription, .noticeDismissals, .unchangedSummaryRegeneration: return .data
+             .unchangedRetranscription, .noticeDismissals, .unchangedSummaryRegeneration, .speakers: return .data
         case .timestamp, .recordingStartedAt, .recordingEndedAt: return .date
         case .usedLocalTranscription, .usedPostProcessing: return .bool
         default: return .string

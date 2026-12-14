@@ -1,5 +1,6 @@
 import CoreData
 import Foundation
+import QuillNoteCore
 import QuillNoteSyncCore
 
 @main
@@ -35,6 +36,7 @@ struct PipelineHistorySyncStoreTests {
         try testUnchangedRetranscriptionIsKeptAndSyncs()
         try testConditionalDismissalIsKeptAndSyncs()
         try testUnchangedSummaryRegenerationIsKeptAndSyncs()
+        try testSpeakersTravelWithTheNote()
         print("PipelineHistorySyncStoreTests passed")
     }
 
@@ -429,6 +431,82 @@ struct PipelineHistorySyncStoreTests {
         let reopened = PipelineHistoryStore(storeURL: url)
         precondition(reopened.noticeState().conditionalDismissals[note.id]?.isDismissed(warning, condition: "c1") == false)
         precondition(reopened.dismissedNotices() == [note.id: [NoteDismissedNotices.nothingToCleanUp]])
+    }
+
+    /// Speaker labels (#190) are files beside the notes that join the note's
+    /// record, and merge by their own times.
+    private static func testSpeakersTravelWithTheNote() throws {
+        let url = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let key = NoteSyncField.speakers.rawValue
+        /// With "Mina" at one time and what the summary used at another.
+        func speakers(_ text: String, at seconds: Double, summary: String? = nil) -> Data {
+            let entry = { (json: String, at: Double) in ["at": at * 1000, "json": json] as [String: Any] }
+            var object = ["labels": entry(text, seconds)]
+            if let summary { object["summarySpeakers"] = entry(summary, seconds + 5) }
+            return NoteSpeakerRecord(data: try! JSONSerialization.data(withJSONObject: object))!.data
+        }
+        var files: [UUID: Data] = [:]
+        let s = PipelineHistoryStore(storeURL: url)
+        s.now = { t0 }
+        s.speakers = (read: { files[$0] }, write: { files[$0] = $1 })
+        let note = makeItem()
+        _ = try s.append(note, maxCount: Int.max)
+        precondition(s.syncRecord(id: note.id)?.fields[key] == nil)
+        var changes: [PipelineHistoryChange] = []
+        s.onChange = { changes += $0 }
+        files[note.id] = speakers("\"new\"", at: 200)
+        s.now = { t0.addingTimeInterval(10) }
+        try s.speakersChanged(id: note.id)
+        precondition(changes == [.saved(note.id)])
+        let record = s.syncRecord(id: note.id)!
+        precondition(record.fields[key] == .data(files[note.id]!))
+        precondition(record.clock.stamp(for: .speakers) == t0.addingTimeInterval(10))
+        func apply(_ record: NoteSyncRecord) -> NoteSyncApplyResult { try! s.applySynced(record, systemFields: nil) }
+        precondition(apply(record) == .updated(needsUpload: false), "the same comes back")
+
+        // An older app that edited the title later sends the old labels,
+        // also after it dropped the group's time.
+        var stale = record
+        stale.fields[key] = .data(speakers("\"old\"", at: 100, summary: "[]"))
+        stale.fields[NoteSyncField.customTitle.rawValue] = .string("edited elsewhere")
+        stale.clock = stale.clock.setting(.title, to: t0.addingTimeInterval(50)).setting(.speakers, to: t0.addingTimeInterval(50))
+        precondition(apply(stale) == .updated(needsUpload: true), "the latest is sent again")
+        let kept = NoteSpeakerRecord(data: files[note.id]!)!
+        precondition(kept == NoteSpeakerRecord(data: speakers("\"new\"", at: 200))!
+            .merged(with: NoteSpeakerRecord(data: speakers("\"old\"", at: 100, summary: "[]"))!))
+        precondition(kept.summarySpeakers == [] && String(decoding: kept.data, as: UTF8.self).contains("new"))
+        precondition(s.loadAllHistory().first?.customTitle == "edited elsewhere")
+        // One that never had them.
+        var without = s.syncRecord(id: note.id)!
+        without.fields[key] = nil
+        without.clock = without.clock.setting(.speakers, to: t0.addingTimeInterval(90))
+        precondition(apply(without) == .updated(needsUpload: true))
+        precondition(files[note.id] != nil)
+
+        // Received by a version that didn't know them, then updated.
+        s.speakers = nil
+        var unknown = s.syncRecord(id: note.id)!
+        unknown.fields[key] = .data(speakers("\"later\"", at: 400))
+        unknown.clock = unknown.clock.setting(.speakers, to: t0.addingTimeInterval(95))
+        _ = apply(unknown)
+        precondition(s.syncRecord(id: note.id)?.fields[key] == unknown.fields[key], "kept")
+        s.speakers = (read: { files[$0] }, write: { files[$0] = $1 })
+        s.takeKeptSpeakers()
+        precondition(String(decoding: files[note.id]!, as: UTF8.self).contains("later"))
+        s.speakers = nil
+        precondition(s.syncRecord(id: note.id)?.fields[key] == nil, "in one place only")
+        s.speakers = (read: { files[$0] }, write: { files[$0] = $1 })
+
+        // A note that arrives with its speakers, and a disk that's full.
+        let other = UUID()
+        var new = NoteSyncRecord(noteID: other, fields: record.fields, clock: record.clock, deletedAt: nil)
+        precondition(apply(new) == .inserted)
+        precondition(files[other] == speakers("\"new\"", at: 200))
+        s.speakers = (read: { files[$0] }, write: { _, _ in throw CocoaError(.fileWriteOutOfSpace) })
+        new.fields[key] = .data(speakers("\"newer\"", at: 300))
+        precondition((try? s.applySynced(new, systemFields: nil)) == nil, "it isn't taken as saved")
+        precondition(s.syncRecord(id: other)?.fields[key] == .data(files[other]!))
     }
 
     /// The "same summary" marker is saved, cleared once, and a newer clear

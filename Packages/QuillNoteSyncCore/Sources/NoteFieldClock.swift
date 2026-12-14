@@ -22,6 +22,8 @@ public enum NoteFieldGroup: String, CaseIterable, Sendable {
     /// The "same summary" regeneration notice
     /// (`NoteUnchangedSummaryRegeneration`), last writer wins.
     case unchangedSummaryRegeneration
+    /// The note's speaker labels (`NoteSpeakerRecord`, #190).
+    case speakers
     case deletion
 }
 

@@ -24962,6 +24962,38 @@
           }
         }
       }
+    },
+    "Could not save the speakers.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save the speakers."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화자 정보를 저장하지 못했어요."
+          }
+        }
+      }
+    },
+    "Could not delete the speakers.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not delete the speakers."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화자 정보를 삭제하지 못했어요."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

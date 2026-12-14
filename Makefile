@@ -314,9 +314,10 @@ shared_core_compile = swiftc \
 		-target $*-apple-macosx13.0 \
 		$(2)
 
-$(SHARED_CORE_BUILD_DIR)/%/libQuillNoteSyncCore.a: $(NOTE_SYNC_CORE_SOURCES) Makefile $(SHARED_CORE_TOOLCHAIN) $(SHARED_CORE_SOURCES_STAMP)
+# Imports QuillNoteCore (the speaker labels it merges).
+$(SHARED_CORE_BUILD_DIR)/%/libQuillNoteSyncCore.a: $(NOTE_SYNC_CORE_SOURCES) $(SHARED_CORE_BUILD_DIR)/%/libQuillNoteCore.a Makefile $(SHARED_CORE_TOOLCHAIN) $(SHARED_CORE_SOURCES_STAMP)
 	@mkdir -p "$(@D)"
-	$(call shared_core_compile,QuillNoteSyncCore,$(NOTE_SYNC_CORE_SOURCES))
+	$(call shared_core_compile,QuillNoteSyncCore,$(NOTE_SYNC_CORE_SOURCES),-I "$(@D)")
 
 # Imports QuillUserIssueCore (the cleanup issue record).
 $(SHARED_CORE_BUILD_DIR)/%/libQuillAITextCore.a: $(AI_TEXT_CORE_SOURCES) $(SHARED_CORE_BUILD_DIR)/%/libQuillUserIssueCore.a Makefile $(SHARED_CORE_TOOLCHAIN) $(SHARED_CORE_SOURCES_STAMP)
@@ -1165,7 +1166,7 @@ _test-transcription: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(FULL_SOURCE_TRANSC
 	@$(TEST_BUILD_DIR)/LocalAIInstallerTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/SpeakerLabelModel.swift Sources/SpeakerLabelRuntime.swift Sources/SpeakerLabelStore.swift Sources/SpeakerLabelController.swift Tests/SpeakerLabelControllerTests.swift -o $(TEST_BUILD_DIR)/SpeakerLabelControllerTests
 	@$(TEST_BUILD_DIR)/SpeakerLabelControllerTests
-	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/SpeakerTurnNavigator.swift Tests/SpeakerTurnNavigatorTests.swift -o $(TEST_BUILD_DIR)/SpeakerTurnNavigatorTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/SpeakerTurnNavigator.swift Sources/SpeakerTurnSelection.swift Tests/SpeakerTurnNavigatorTests.swift -o $(TEST_BUILD_DIR)/SpeakerTurnNavigatorTests
 	@$(TEST_BUILD_DIR)/SpeakerTurnNavigatorTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/LocalAIModel.swift Sources/LocalASRRequestFormat.swift Sources/LocalAIDiagnostics.swift Sources/LocalAIServerProcess.swift Tests/LocalAIServerProcessTests.swift -o $(TEST_BUILD_DIR)/LocalAIServerProcessTests
 	@$(TEST_BUILD_DIR)/LocalAIServerProcessTests
