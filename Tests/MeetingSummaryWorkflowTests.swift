@@ -298,6 +298,14 @@ struct MeetingSummaryWorkflowTests {
             try expect(result?.draft.actionItems.first?.sourceQuote == kept, "\(quote) reads \(kept)")
             try expect(result?.evidenceVerification == (isVerified ? .verified : .unverified), "\(quote) as evidence")
         }
+        // The event's title, though someone else says its last word.
+        let withEvent = MeetingSummarySource(
+            transcript: transcript,
+            calendar: .init(title: "Mina: Friday", start: Date(), end: Date(), attendees: []),
+            languageContext: source.languageContext)
+        let eventQuote = MeetingSummarySpeakers(labels: labels, source: withEvent) { $0?.name ?? "Speaker" }?
+            .plainQuotes(makeWorkflowGenerationResult().replacingSourceQuotes { _ in "Mina: Friday" })
+        try expect(eventQuote?.draft.actionItems.first?.sourceQuote == "Mina: Friday", "an event's title stays whole")
     }
 
     /// A local primary that fell back to the cloud records the host the

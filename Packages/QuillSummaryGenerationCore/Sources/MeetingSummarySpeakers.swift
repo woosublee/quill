@@ -38,9 +38,13 @@ public struct MeetingSummarySpeakers: Sendable {
     public func plainQuotes(_ result: MeetingSummaryGenerationResult) -> MeetingSummaryGenerationResult {
         let named = namedSource.transcript
         var isVerified = true
+        let event = source.calendar.map { [$0.title] + $0.attendees } ?? []
         func plain(_ quote: String) -> String {
+            let isInTranscript = MeetingSummarySourceLocator.range(of: quote, in: named) != nil
+            // An event's "Mina: Planning" isn't Mina saying "Planning".
+            if !isInTranscript, event.contains(where: { $0.contains(quote) }) { return quote }
             if let found = labels.transcriptQuote(quote, name: name) { return found }
-            if MeetingSummarySourceLocator.range(of: quote, in: named) != nil { isVerified = false }
+            if isInTranscript { isVerified = false }
             return quote
         }
         let changed = result.replacingSourceQuotes(plain)

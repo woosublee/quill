@@ -91,6 +91,21 @@ final class SpeakerTurnNavigator {
         return true
     }
 
+    /// ⌘Z in a turn with nothing of its own to undo: the window's steps, such
+    /// as a corrected speaker or a turn cleared before. Each turn keeps its
+    /// typing apart, so AppKit would stop there. Returns false to leave the
+    /// key to AppKit.
+    static func undoInWindow(_ event: NSEvent, from view: NSTextView) -> Bool {
+        // The key itself with a layout that doesn't type Latin letters.
+        let isZ = event.charactersIgnoringModifiers?.lowercased() == "z" || event.characters?.lowercased() == "z"
+            || (event.keyCode == 6 && event.charactersIgnoringModifiers?.first?.isASCII != true)
+        guard isZ, event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
+              let window = view.window, window.firstResponder === view, !view.hasMarkedText(),
+              view.undoManager?.canUndo != true, let shared = window.undoManager, shared.canUndo else { return false }
+        shared.undo()
+        return true
+    }
+
     private func x(of caret: NSRect, at selection: NSRange, in id: UUID) -> CGFloat {
         if let column, column.id == id, selection == NSRange(location: column.location, length: 0) { return column.x }
         return caret.minX

@@ -17,6 +17,7 @@ struct SpeakerTurnNavigatorTests {
         testTurnNotOnScreen()
         testTurnNotOnScreenAfterLeaving()
         testCursorMovedMeanwhile()
+        testUndoInWindow()
         print("SpeakerTurnNavigatorTests passed")
     }
 
@@ -174,6 +175,44 @@ struct SpeakerTurnNavigatorTests {
         var isDone = false
         DispatchQueue.main.async { isDone = true }
         while !isDone { CFRunLoopRunInMode(.defaultMode, 0.01, false) }
+    }
+
+    private final class OwnUndo: NSObject, NSTextViewDelegate {
+        let manager = UndoManager()
+        func undoManager(for view: NSTextView) -> UndoManager? { manager }
+    }
+
+    private static func testUndoInWindow() {
+        let list = List(["one", "two"])
+        let own = OwnUndo(), target = NSObject()
+        own.manager.groupsByEvent = false
+        for view in list.views {
+            view.allowsUndo = true
+            view.delegate = own
+        }
+        list.put(0, in: 1)
+        func key(_ characters: String, _ flags: NSEvent.ModifierFlags = .command, code: UInt16 = 6) -> NSEvent {
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: list.window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+        }
+        var undone = 0
+        func register() { list.window.undoManager!.registerUndo(withTarget: target) { _ in undone += 1 } }
+        precondition(!SpeakerTurnNavigator.undoInWindow(key("z"), from: list.views[1]), "nothing to undo")
+        register()
+        precondition(!SpeakerTurnNavigator.undoInWindow(key("z"), from: list.views[0]), "only the turn with the cursor")
+        precondition(!SpeakerTurnNavigator.undoInWindow(key("z", [.command, .shift]), from: list.views[1]), "not Redo")
+        precondition(!SpeakerTurnNavigator.undoInWindow(key("a", code: 0), from: list.views[1]))
+        precondition(SpeakerTurnNavigator.undoInWindow(key("z"), from: list.views[1]) && undone == 1)
+        register()
+        precondition(SpeakerTurnNavigator.undoInWindow(key("ㅋ"), from: list.views[1]) && undone == 2, "a Korean layout")
+        // Typing in the turn is undone first.
+        register()
+        own.manager.beginUndoGrouping()
+        own.manager.registerUndo(withTarget: target) { _ in }
+        own.manager.endUndoGrouping()
+        precondition(!SpeakerTurnNavigator.undoInWindow(key("z"), from: list.views[1]) && undone == 2)
     }
 
     private static func testCursorMovedMeanwhile() {

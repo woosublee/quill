@@ -559,6 +559,10 @@ private struct SpeakerTurnText: NSViewRepresentable {
 private final class TurnTextView: CursorDeferringTextView {
     var makeMenu: ((NSMenu) -> Void)?
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        SpeakerTurnNavigator.undoInWindow(event, from: self) || super.performKeyEquivalent(with: event)
+    }
+
     func height(forWidth width: CGFloat) -> CGFloat {
         guard let storage = textStorage else { return 0 }
         let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
