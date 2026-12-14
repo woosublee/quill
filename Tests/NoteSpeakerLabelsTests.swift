@@ -228,6 +228,13 @@ struct NoteSpeakerLabelsTests {
         let name: (NoteSpeakerLabels.Speaker?) -> String = { $0.map { $0.name ?? "화자 \($0.id)" } ?? "화자 모름" }
         let text = labels.namedText(name: name) { "\(Int($0))초" }
         precondition(text.hasPrefix("민지 (0초)\n그럼 회의를 시작할게요 오늘은 일정부터 볼게요\n\n화자 2 ("), text)
+        // A selection over several turns (#967).
+        let ids = labels.turns.map(\.id)
+        let end = labels.turnTexts.last!.text.utf16.count
+        precondition(labels.namedText(from: (ids[0], 0), to: (ids[2], end), name: name) == labels.namedText(name: name))
+        precondition(labels.namedText(from: (ids[0], 7), to: (ids[1], 4), name: name) == "민지\n시작할게요 오늘은 일정부터 볼게요\n\n화자 2\n네 저는")
+        precondition(labels.namedText(from: (ids[0], 999), to: (ids[1], 0), name: name).isEmpty, "nothing between two turns")
+        precondition(labels.namedText(from: (ids[1], 0), to: (UUID(), 1), name: name).isEmpty)
         let summary = labels.summaryText(name: name)
         precondition(summary.split(separator: "\n").count == 3 && summary.hasPrefix("민지: 그럼"))
         precondition(labels.transcriptQuote("화자 2: 네 저는  금요일까지", name: name) == "네 저는 금요일까지")

@@ -12,22 +12,40 @@ final class SpeakerTurnNavigator {
     var coveredTop: CGFloat = 0
     var coveredBottom: CGFloat = 0
 
-    private enum Place {
-        case start, end
+    /// What's selected over several turns (`SpeakerTurnSelection.swift`).
+    var selection: (anchor: SpeakerTextPlace, head: SpeakerTextPlace)?
+    /// The end of a turn's own selection that stays while Shift extends it.
+    var extendedFrom: SpeakerTextPlace?
+    /// Where the cursor was before a click, by the click's number.
+    var left: (anchor: SpeakerTextPlace, event: Int)?
+    /// Has the keyboard while a selection runs over several turns.
+    weak var host: SpeakerSelectionHost?
+    /// How long a turn's text is, also for one that has no view.
+    var textLength: ((UUID) -> Int)?
+    /// What Copy puts on the clipboard.
+    var copiedText: ((_ start: SpeakerTextPlace, _ end: SpeakerTextPlace) -> String)?
+
+    enum Place {
+        case start, end, offset(Int)
         case firstLine(x: CGFloat), lastLine(x: CGFloat)
     }
 
-    private struct WeakView { weak var view: NSTextView? }
+    struct WeakView {
+        weak var view: NSTextView?
+        /// Draws the turn's part of a selection over several turns.
+        var paint: ((NSRange?) -> Void)?
+    }
 
-    private var views: [UUID: WeakView] = [:]
-    private var pending: (id: UUID, place: Place, from: WeakView, selection: NSRange, at: Date)?
+    var views: [UUID: WeakView] = [:]
+    var pending: (id: UUID, place: Place, from: WeakView, selection: NSRange, at: Date)?
     /// Where the last move up or down landed, so going on through a short
     /// line keeps the column it started from.
-    private var column: (id: UUID, location: Int, x: CGFloat)?
+    var column: (id: UUID, location: Int, x: CGFloat)?
 
-    func register(_ view: NSTextView, for id: UUID) {
+    func register(_ view: NSTextView, for id: UUID, paint: ((NSRange?) -> Void)? = nil) {
         views = views.filter { $0.value.view != nil }
-        views[id] = WeakView(view: view)
+        views[id] = WeakView(view: view, paint: paint)
+        paint?(selectedRange(in: id))
         guard pending?.id == id else { return }
         // Once the list has placed it.
         DispatchQueue.main.async { [weak self, weak view] in
@@ -45,6 +63,7 @@ final class SpeakerTurnNavigator {
     func handle(_ command: Selector, in view: NSTextView, of id: UUID) -> Bool {
         pending = nil
         guard !view.hasMarkedText(), let index = order.firstIndex(of: id) else { return false }
+        if extend(command, in: view, of: id) { return true }
         let selection = view.selectedRange()
         let length = (view.string as NSString).length
         let isAtStart = selection.length == 0 && selection.location == 0
@@ -120,7 +139,7 @@ final class SpeakerTurnNavigator {
         }
     }
 
-    private func land(in view: NSTextView, _ id: UUID, _ place: Place) {
+    func land(in view: NSTextView, _ id: UUID, _ place: Place) {
         pending = nil
         column = nil
         guard view.window?.makeFirstResponder(view) == true else { return }
@@ -129,6 +148,7 @@ final class SpeakerTurnNavigator {
         switch place {
         case .start: location = 0
         case .end: location = length
+        case .offset(let offset): location = min(offset, length)
         case .firstLine(let x): location = Self.location(x: x, onLineAt: 0, in: view)
         case .lastLine(let x): location = Self.location(x: x, onLineAt: length, in: view)
         }
@@ -137,18 +157,19 @@ final class SpeakerTurnNavigator {
         let line = switch place {
         case .start, .firstLine: Self.caret(at: 0, in: view)
         case .end, .lastLine: Self.caret(at: length, in: view)
+        case .offset: Self.caret(at: location, in: view)
         }
         let endsLine = location > 0 && Self.caret(at: location, in: view).midY > line.maxY
         view.setSelectedRange(
             NSRange(location: location, length: 0), affinity: endsLine ? .upstream : .downstream, stillSelecting: false)
         switch place {
         case .firstLine(let x), .lastLine(let x): column = (id, location, x)
-        case .start, .end: break
+        case .start, .end, .offset: break
         }
         showCaret(at: location, endsLine: endsLine, in: view)
     }
 
-    private func showCaret(at location: Int, endsLine: Bool, in view: NSTextView) {
+    func showCaret(at location: Int, endsLine: Bool, in view: NSTextView) {
         guard let document = view.enclosingScrollView?.documentView else { return }
         var rect = document.convert(Self.caret(at: location, endsLine: endsLine, in: view), from: view)
         let (above, below) = document.isFlipped ? (coveredTop, coveredBottom) : (coveredBottom, coveredTop)
@@ -157,7 +178,7 @@ final class SpeakerTurnNavigator {
         document.scrollToVisible(rect.intersection(document.bounds))
     }
 
-    private static func location(x: CGFloat, onLineAt location: Int, in view: NSTextView) -> Int {
+    static func location(x: CGFloat, onLineAt location: Int, in view: NSTextView) -> Int {
         let line = caret(at: location, in: view)
         return min(
             view.characterIndexForInsertion(at: NSPoint(x: x, y: line.midY)), (view.string as NSString).length)
@@ -165,7 +186,7 @@ final class SpeakerTurnNavigator {
 
     /// The cursor's place in the view's own coordinates. `endsLine` when it's
     /// after the character before it, at the end of a wrapped line.
-    private static func caret(at location: Int, endsLine: Bool = false, in view: NSTextView) -> NSRect {
+    static func caret(at location: Int, endsLine: Bool = false, in view: NSTextView) -> NSRect {
         guard let window = view.window else { return .zero }
         let range = endsLine && location > 0
             ? (view.string as NSString).rangeOfComposedCharacterSequence(at: location - 1)
@@ -176,7 +197,7 @@ final class SpeakerTurnNavigator {
     }
 
     /// By the first letter that has a direction.
-    private static func isRightToLeft(_ text: String) -> Bool {
+    static func isRightToLeft(_ text: String) -> Bool {
         guard let letter = text.unicodeScalars.first(where: { $0.properties.isAlphabetic }) else { return false }
         return (0x0590...0x08FF).contains(letter.value) || (0xFB1D...0xFEFC).contains(letter.value)
     }

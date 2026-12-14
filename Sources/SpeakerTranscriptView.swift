@@ -65,6 +65,7 @@ struct SpeakerTranscriptView: View {
                     .padding(.top, topFadeHeight)
                     .padding(.bottom, bottomInset)
                 }
+                .background { SelectionHost(navigator: navigator) }
                 .topScrollFade(height: topFadeHeight)
                 .onAppear { show(quote: highlightedQuote, scroll) }
                 .onChange(of: highlightedQuote) { show(quote: $0, scroll) }
@@ -80,7 +81,9 @@ struct SpeakerTranscriptView: View {
         .onReceive(position.$playFrom) { canPlay = $0 != nil }
         .onChange(of: labels.turns.map(\.id)) { ids in
             selection.formIntersection(ids)
+            if navigator.selectedPlaces == nil { navigator.clearSelection() }
         }
+        .onChange(of: isSelecting) { if $0 { navigator.clearSelection() } }
         .onExitCommand {
             if isSelecting { endSelecting() }
         }
@@ -108,6 +111,15 @@ struct SpeakerTranscriptView: View {
     private func prepareNavigator(_ scroll: ScrollViewProxy) {
         navigator.order = labels.turns.map(\.id)
         navigator.reveal = { scroll.scrollTo($0) }
+        let labels = labels
+        navigator.textLength = { id in
+            labels.turnTexts.first { $0.turn.id == id }?.text.utf16.count ?? 0
+        }
+        navigator.copiedText = { start, end in
+            labels.namedText(
+                from: (start.turn, start.offset), to: (end.turn, end.offset),
+                name: SpeakerLabelController.name(of:), time: NoteAudioDuration.text)
+        }
         navigator.coveredTop = topFadeHeight
         navigator.coveredBottom = bottomInset
     }
@@ -360,6 +372,21 @@ struct SpeakerTranscriptView: View {
     }
 }
 
+private struct SelectionHost: NSViewRepresentable {
+    let navigator: SpeakerTurnNavigator
+
+    func makeNSView(context: Context) -> SpeakerSelectionHost {
+        let host = SpeakerSelectionHost()
+        host.setAccessibilityElement(false)
+        return host
+    }
+
+    func updateNSView(_ host: SpeakerSelectionHost, context: Context) {
+        host.navigator = navigator
+        navigator.host = host
+    }
+}
+
 /// One turn's text, editable in place. "Different Speaker from Here" in its
 /// menu cuts it at the cursor.
 private struct SpeakerTurnText: NSViewRepresentable {
@@ -397,7 +424,7 @@ private struct SpeakerTurnText: NSViewRepresentable {
         view.delegate = context.coordinator
         context.coordinator.view = view
         view.onFocusChange = { [weak coordinator = context.coordinator] focused in
-            if !focused { coordinator?.commit(isLeaving: true) }
+            if !focused { coordinator?.leave() }
         }
         view.makeMenu = { [weak coordinator = context.coordinator] menu in coordinator?.addSplitItems(to: menu) }
         return view
@@ -407,6 +434,7 @@ private struct SpeakerTurnText: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         view.isEditable = isEditable
+        view.turn = (navigator, id)
         // Typed text waiting to be saved, or a character being composed, is
         // never replaced.
         if view.string != text, !coordinator.hasPendingEdit, !view.hasMarkedText(),
@@ -419,17 +447,10 @@ private struct SpeakerTurnText: NSViewRepresentable {
             view.undoManager?.removeAllActions()
             view.setSelectedRange(NSRange(location: min(selection.location, text.utf16.count), length: 0))
             coordinator.shownHighlight = nil
+            coordinator.shownSelection = nil
             view.invalidateIntrinsicContentSize()
         }
-        if coordinator.shownHighlight != highlight, let storage = view.textStorage {
-            storage.removeAttribute(.backgroundColor, range: NSRange(location: 0, length: storage.length))
-            if let highlight, NSMaxRange(highlight) <= storage.length {
-                storage.addAttribute(
-                    .backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.28), range: highlight)
-            }
-            coordinator.shownHighlight = highlight
-        }
-        navigator.register(view, for: id)
+        navigator.register(view, for: id) { [weak coordinator] in coordinator?.paint(selection: $0) }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: TurnTextView, context: Context) -> CGSize? {
@@ -447,6 +468,7 @@ private struct SpeakerTurnText: NSViewRepresentable {
         var parent: SpeakerTurnText?
         weak var view: TurnTextView?
         var shownHighlight: NSRange?
+        var shownSelection: NSRange?
         private var timer: Timer?
         private var pending: String?
         private let undo = UndoManager()
@@ -477,6 +499,32 @@ private struct SpeakerTurnText: NSViewRepresentable {
         func textView(_ textView: NSTextView, doCommandBy command: Selector) -> Bool {
             guard let parent else { return false }
             return parent.navigator.handle(command, in: textView, of: parent.id)
+        }
+
+        func leave() {
+            if let view, let parent {
+                parent.navigator.leaves(.init(turn: parent.id, offset: view.selectedRange().location))
+            }
+            commit(isLeaving: true)
+        }
+
+        /// The summary's quote, and over it this turn's part of a selection
+        /// that runs over several.
+        func paint(selection: NSRange?) {
+            let highlight = parent?.highlight
+            guard shownHighlight != highlight || shownSelection != selection, let storage = view?.textStorage
+            else { return }
+            storage.removeAttribute(.backgroundColor, range: NSRange(location: 0, length: storage.length))
+            if let highlight, NSMaxRange(highlight) <= storage.length {
+                storage.addAttribute(
+                    .backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.28), range: highlight)
+            }
+            if let selection, NSMaxRange(selection) <= storage.length {
+                storage.addAttribute(
+                    .backgroundColor, value: NSColor.selectedTextBackgroundColor, range: selection)
+            }
+            shownHighlight = highlight
+            shownSelection = selection
         }
 
         func textDidChange(_ notification: Notification) {
@@ -558,6 +606,21 @@ private struct SpeakerTurnText: NSViewRepresentable {
 /// A text view as tall as its text, for a list of turns.
 private final class TurnTextView: CursorDeferringTextView {
     var makeMenu: ((NSMenu) -> Void)?
+    var turn: (navigator: SpeakerTurnNavigator, id: UUID)?
+
+    override func mouseDown(with event: NSEvent) {
+        guard let turn else { return super.mouseDown(with: event) }
+        if event.modifierFlags.contains(.shift) {
+            // Within one turn, the text view extends its own selection.
+            if !turn.navigator.extend(to: event, in: self) { super.mouseDown(with: event) }
+            return
+        }
+        turn.navigator.track(self, of: turn.id, from: event) { super.mouseDown(with: event) }
+    }
+
+    override func selectAll(_ sender: Any?) {
+        if turn?.navigator.selectAll() != true { super.selectAll(sender) }
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         SpeakerTurnNavigator.undoInWindow(event, from: self) || super.performKeyEquivalent(with: event)
@@ -580,6 +643,14 @@ private final class TurnTextView: CursorDeferringTextView {
         // A right-click puts the cursor where it lands, unless it's on a
         // selection.
         let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        if let turn, let range = turn.navigator.selectedRange(in: turn.id), NSLocationInRange(index, range) {
+            let menu = NSMenu()
+            let item = NSMenuItem(
+                title: localizedCatalogString("Copy"), action: #selector(SpeakerSelectionHost.copy(_:)), keyEquivalent: "")
+            item.target = turn.navigator.host
+            menu.addItem(item)
+            return menu
+        }
         if !NSLocationInRange(index, selectedRange()) { setSelectedRange(NSRange(location: index, length: 0)) }
         let menu = super.menu(for: event) ?? NSMenu()
         makeMenu?(menu)

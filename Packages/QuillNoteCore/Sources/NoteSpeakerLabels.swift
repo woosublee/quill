@@ -153,7 +153,33 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
     /// The transcript as text with each speaker's name above what they say,
     /// for copying and saving.
     public func namedText(name: (Speaker?) -> String, time: ((Double) -> String)? = nil) -> String {
-        turnTexts.filter { !$0.text.isEmpty }.map { turn, text in
+        namedText(turnTexts, name: name, time: time)
+    }
+
+    /// The same for a part of the transcript that starts in one turn and ends
+    /// in another, or the same one. Offsets are in UTF-16, in each turn's text
+    /// as it's shown (`turnTexts`). Empty when a turn isn't there.
+    public func namedText(
+        from start: (turn: UUID, offset: Int), to end: (turn: UUID, offset: Int),
+        name: (Speaker?) -> String, time: ((Double) -> String)? = nil
+    ) -> String {
+        let all = turnTexts
+        guard let first = all.firstIndex(where: { $0.turn.id == start.turn }),
+              let last = all.firstIndex(where: { $0.turn.id == end.turn }), first <= last else { return "" }
+        let part = all[first...last].map { turn, text in
+            let text = text as NSString
+            let to = turn.id == end.turn ? min(max(0, end.offset), text.length) : text.length
+            let from = turn.id == start.turn ? min(max(0, start.offset), to) : 0
+            return (turn: turn, text: text.substring(with: NSRange(location: from, length: to - from))
+                .trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return namedText(part, name: name, time: time)
+    }
+
+    private func namedText(
+        _ parts: [(turn: Turn, text: String)], name: (Speaker?) -> String, time: ((Double) -> String)?
+    ) -> String {
+        parts.filter { !$0.text.isEmpty }.map { turn, text in
             let heading = name(speaker(turn.speaker)) + (time.map { " (\($0(turn.start)))" } ?? "")
             return heading + "\n" + text
         }.joined(separator: "\n\n")
