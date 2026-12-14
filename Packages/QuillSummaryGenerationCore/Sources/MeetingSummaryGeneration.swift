@@ -30,6 +30,38 @@ public struct MeetingSummaryGenerationResult: Equatable, Sendable {
     }
 }
 
+public extension MeetingSummaryGenerationResult {
+    /// The same summary with each source quote changed, such as one made from
+    /// a transcript with speaker names (#190). `isVerified` false when some of
+    /// them turned out to be no evidence.
+    func replacingSourceQuotes(
+        isVerified: Bool = true, _ change: (String) -> String
+    ) -> MeetingSummaryGenerationResult {
+        func points(_ points: [MeetingSummaryPoint]) -> [MeetingSummaryPoint] {
+            points.map { MeetingSummaryPoint(id: $0.id, text: $0.text, sourceQuote: $0.sourceQuote.map(change)) }
+        }
+        return MeetingSummaryGenerationResult(
+            draft: MeetingSummaryDraftContentV2(
+                overview: MeetingSummaryEvidenceText(
+                    text: draft.overview.text, sourceQuotes: draft.overview.sourceQuotes.map(change)),
+                keyPoints: points(draft.keyPoints),
+                decisions: points(draft.decisions),
+                actionItems: draft.actionItems.map {
+                    MeetingSummaryActionItem(
+                        id: $0.id, task: $0.task, owner: $0.owner, dueDate: $0.dueDate,
+                        sourceQuote: $0.sourceQuote.map(change), isCompleted: $0.isCompleted)
+                },
+                openQuestions: points(draft.openQuestions)
+            ),
+            promptVersion: promptVersion,
+            modelID: modelID,
+            backendKind: backendKind,
+            evidenceVerification: isVerified ? evidenceVerification : .unverified,
+            providerHost: providerHost
+        )
+    }
+}
+
 public enum MeetingSummaryError: Error, Equatable {
     case invalidInput
     case requestFailed(

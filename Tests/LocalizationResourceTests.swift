@@ -473,7 +473,7 @@ struct LocalizationResourceTests {
 
     /// The transcript's notices read their copy from the shared table (#697).
     private static func testSharedTranscriptNoticeKeysAreInTheCatalog(_ strings: [String: Any]) throws {
-        let missing = Set(NoteTranscriptNotice.allCopyKeys).filter { key in
+        let missing = Set(NoteTranscriptNotice.allCopyKeys + NoteSpeakerCopy.allKeys).filter { key in
             let localizations = (strings[key] as? [String: Any])?["localizations"] as? [String: Any]
             return ["en", "ko"].contains { language in
                 let unit = (localizations?[language] as? [String: Any])?["stringUnit"] as? [String: Any]

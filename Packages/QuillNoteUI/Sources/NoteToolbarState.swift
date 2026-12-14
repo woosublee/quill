@@ -50,10 +50,13 @@ public enum NoteToolbarFirstAction: Equatable, CaseIterable, Sendable {
     case cancelRetranscription
     case cancelPostProcessing
     case cancelSummary
+    /// Stops finding the note's speakers (#190, the Mac).
+    case cancelSpeakerLabels
 
     public var isCancel: Bool {
         switch self {
-        case .cancelTranscription, .cancelRetranscription, .cancelPostProcessing, .cancelSummary: true
+        case .cancelTranscription, .cancelRetranscription, .cancelPostProcessing, .cancelSummary,
+             .cancelSpeakerLabels: true
         case .transcribe, .retry, .retranscribe, .openModelSetup, .runSummary: false
         }
     }
@@ -87,6 +90,14 @@ public struct NoteToolbarInput: Equatable, Sendable {
     /// without a transcript keeps ✨ dimmed whatever this says. Both apps fill
     /// the summary fields from `NoteToolbarSummaryInput` (#782).
     public var canCreateSummary: Bool?
+    /// The transcript tab's speaker button (#190), which follows ✨'s rule:
+    /// nil when the app has none, else
+    /// whether it can run now, before the work rules apply.
+    public var canLabelSpeakers: Bool? = nil
+    /// The note has speakers: the speaker button opens their menu instead.
+    public var hasSpeakers = false
+    /// The note's speakers are being found.
+    public var isLabellingSpeakers = false
     /// The transcript has text to copy: a cleared transcript, or one of only
     /// spaces and line breaks, has none (decision t3). Both apps fill it
     /// from `hasCopyableText(_:)`.
@@ -151,10 +162,20 @@ public struct NoteToolbarState: Equatable, Sendable {
         case button(isEnabled: Bool)
     }
 
+    /// The speaker button, after ✨ on the transcript tab.
+    public enum SpeakerLabelsSlot: Equatable, Sendable {
+        case none
+        /// Finds the speakers.
+        case button(isEnabled: Bool)
+        /// The note has speakers: edit, find again, hide, or delete them.
+        case menu(isEnabled: Bool)
+    }
+
     public var firstSlot: FirstSlot
     public var isCopyEnabled: Bool
     public var isSaveEnabled: Bool
     public var createSummary: CreateSummarySlot
+    public var speakerLabels: SpeakerLabelsSlot
     public var isDeleteEnabled: Bool
 
     public init(
@@ -162,12 +183,14 @@ public struct NoteToolbarState: Equatable, Sendable {
         isCopyEnabled: Bool,
         isSaveEnabled: Bool,
         createSummary: CreateSummarySlot,
+        speakerLabels: SpeakerLabelsSlot = .none,
         isDeleteEnabled: Bool
     ) {
         self.firstSlot = firstSlot
         self.isCopyEnabled = isCopyEnabled
         self.isSaveEnabled = isSaveEnabled
         self.createSummary = createSummary
+        self.speakerLabels = speakerLabels
         self.isDeleteEnabled = isDeleteEnabled
     }
 
@@ -188,7 +211,7 @@ public struct NoteToolbarState: Equatable, Sendable {
     /// The #690 table.
     public static func make(_ input: NoteToolbarInput) -> Self {
         let work = input.work
-        let isAnyWork = work.isRunning || input.isMakingSummary
+        let isAnyWork = work.isRunning || input.isMakingSummary || input.isLabellingSpeakers
         // Save and Delete open the same picker from either tab: off during
         // any work.
         let isSaveEnabled = input.hasFilesToSave && !isAnyWork
@@ -202,6 +225,11 @@ public struct NoteToolbarState: Equatable, Sendable {
                 isCopyEnabled: input.hasTranscriptToCopy && !work.isRunning,
                 isSaveEnabled: isSaveEnabled,
                 createSummary: createSummarySlot(input),
+                speakerLabels: input.hasSpeakers
+                    ? .menu(isEnabled: !isAnyWork)
+                    : input.canLabelSpeakers.map {
+                        .button(isEnabled: $0 && input.hasTranscriptToCopy && !isAnyWork)
+                    } ?? .none,
                 isDeleteEnabled: isDeleteEnabled
             )
         case .summary:
@@ -210,6 +238,7 @@ public struct NoteToolbarState: Equatable, Sendable {
                 : .button(
                     .runSummary,
                     isEnabled: input.canRunSummary && !work.isRunning && !input.isSummaryActionBlocked
+                        && !input.isLabellingSpeakers
                 )
             return Self(
                 firstSlot: firstSlot,
@@ -233,6 +262,7 @@ public struct NoteToolbarState: Equatable, Sendable {
         case .waitingToPostProcess, .postProcessing:
             cancel = .cancelPostProcessing
         case .none:
+            if input.isLabellingSpeakers { return .button(.cancelSpeakerLabels, isEnabled: true) }
             guard let action = input.transcriptAction else { return .none }
             let firstAction: NoteToolbarFirstAction = switch action {
             case .transcribe: .transcribe
@@ -255,7 +285,7 @@ public struct NoteToolbarState: Equatable, Sendable {
         guard !input.hasSummaryTab, !input.isMakingSummary else { return .none }
         // A note without a summary keeps ✨ in its slot, dimmed, until
         // transcription and post-processing have both finished.
-        if input.work.isRunning { return .button(isEnabled: false) }
+        if input.work.isRunning || input.isLabellingSpeakers { return .button(isEnabled: false) }
         // A note with no transcript yet (audio only, still to be transcribed,
         // or a Mac note on the iPhone whose action is ↻) keeps ✨ in its
         // slot, dimmed, on both apps: there's nothing to summarize yet

@@ -15,7 +15,8 @@ struct NoteTranscriptNoticesTests {
             blank: Bool = false,
             nothingDismissed: Bool = false,
             warningDismissed: Bool = false,
-            working: Bool = false
+            working: Bool = false,
+            speakers: NoteTranscriptNotice? = nil
         ) -> NoteTranscriptNoticeGroup {
             NoteTranscriptNoticeGroup(
                 showsSameAsCurrent: same,
@@ -23,7 +24,8 @@ struct NoteTranscriptNoticesTests {
                 isDisplayedTranscriptBlank: blank,
                 isNothingToCleanUpDismissed: nothingDismissed,
                 isWarningDismissed: warningDismissed,
-                isWorkRunning: working
+                isWorkRunning: working,
+                speakers: speakers
             )
         }
 
@@ -51,6 +53,11 @@ struct NoteTranscriptNoticesTests {
         precondition(both.folds && both.hiddenCount == 1)
         precondition(both.shown(isExpanded: false) == [.sameAsCurrent])
         precondition(both.shown(isExpanded: true) == [.sameAsCurrent, .warning])
+        // #190: what the speaker button ended with leads, never hidden.
+        let speakersFailed = group(same: true, pp: .warning, speakers: .speakersFailed)
+        precondition(speakersFailed.shown(isExpanded: false) == [.speakersFailed] && speakersFailed.hiddenCount == 2)
+        precondition(group(speakers: .singleSpeaker).notices == [.singleSpeaker])
+        precondition(group(working: true, speakers: .speakersFailed).notices.isEmpty)
         let sameOnly = group(same: true)
         precondition(!sameOnly.folds && sameOnly.hiddenCount == nil && sameOnly.shown(isExpanded: false) == [.sameAsCurrent])
         let warningOnly = group(pp: .warning)
@@ -65,7 +72,11 @@ struct NoteTranscriptNoticesTests {
         precondition(NoteTranscriptNotice.nothingToCleanUp.titleKey == "Nothing to clean up; showing the original transcript.")
         precondition(NoteTranscriptNotice.nothingToCleanUp.detailKey == nil)
         precondition(NoteTranscriptNotice.warning.titleKey == nil)
-        precondition(NoteTranscriptNotice.allCopyKeys.count == 5)
+        precondition(NoteTranscriptNotice.singleSpeaker.systemImage == "info.circle")
+        precondition(NoteTranscriptNotice.singleSpeaker.titleKey == "Only one voice was found")
+        precondition(NoteTranscriptNotice.speakersFailed.systemImage == "exclamationmark.triangle.fill")
+        precondition(NoteTranscriptNotice.speakersFailed.titleKey == "Couldn't find the speakers")
+        precondition(NoteTranscriptNotice.allCopyKeys.count == 9)
 
         // quill-universal-private#429: a failed retranscription shows after the
         // same-result notice and before the post-processing one, folds like

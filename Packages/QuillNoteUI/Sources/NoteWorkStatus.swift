@@ -218,6 +218,10 @@ public enum NoteWorkStatus: Equatable, Sendable {
     case recovering
     case creatingSummary
     case regeneratingSummary
+    /// Finding who says what (#190), first downloading its model when it
+    /// isn't there.
+    case downloadingSpeakerModel(NoteWorkProgress?)
+    case findingSpeakers(NoteWorkProgress?)
 
     public enum Indicator: Equatable, Sendable {
         /// Work is running.
@@ -264,6 +268,8 @@ public enum NoteWorkStatus: Equatable, Sendable {
         case .recovering: return "Recovering…"
         case .creatingSummary: return "Creating summary…"
         case .regeneratingSummary: return "Regenerating summary…"
+        case .downloadingSpeakerModel: return "Downloading the speaker model..."
+        case .findingSpeakers: return "Finding speakers..."
         }
     }
 
@@ -277,7 +283,8 @@ public enum NoteWorkStatus: Equatable, Sendable {
     public var progress: NoteWorkProgress? {
         switch self {
         case .transcribing(let progress), .resumingCloudTranscription(let progress), .retranscribing(let progress),
-             .restartingTranscription(_, let progress), .postProcessing(let progress):
+             .restartingTranscription(_, let progress), .postProcessing(let progress),
+             .downloadingSpeakerModel(let progress), .findingSpeakers(let progress):
             return progress
         default:
             return nil
@@ -324,6 +331,7 @@ public enum NoteWorkStatus: Equatable, Sendable {
         case cancellingTranscription, transcriptionPaused, waitingToPostProcess, postProcessing
         case recovering, creatingSummary, regeneratingSummary
         case retranscriptionPaused, restartingTranscription, preparingTranscript
+        case downloadingSpeakerModel, findingSpeakers
 
         /// One status per title this kind can show.
         public var examples: [NoteWorkStatus] {
@@ -342,6 +350,8 @@ public enum NoteWorkStatus: Equatable, Sendable {
             case .retranscriptionPaused: return [.retranscriptionPaused(reason: nil)]
             case .restartingTranscription: return [.restartingTranscription(modelName: "Model", nil)]
             case .preparingTranscript: return [.preparingTranscript(reason: nil)]
+            case .downloadingSpeakerModel: return [.downloadingSpeakerModel(nil)]
+            case .findingSpeakers: return [.findingSpeakers(nil)]
             }
         }
     }
@@ -362,6 +372,8 @@ public enum NoteWorkStatus: Equatable, Sendable {
         case .retranscriptionPaused: return .retranscriptionPaused
         case .restartingTranscription: return .restartingTranscription
         case .preparingTranscript: return .preparingTranscript
+        case .downloadingSpeakerModel: return .downloadingSpeakerModel
+        case .findingSpeakers: return .findingSpeakers
         }
     }
 
@@ -406,6 +418,7 @@ extension NoteToolbarFirstAction {
         case .cancelRetranscription: return "Cancel Retranscription"
         case .cancelPostProcessing: return "Cancel Post-processing"
         case .cancelSummary: return "Cancel Summary"
+        case .cancelSpeakerLabels: return "Cancel Speaker Labels"
         case .openModelSetup, .runSummary: return nil
         }
     }

@@ -20,6 +20,7 @@ struct NoteFileExportView: View {
     @AppStorage("note_file_export_last_directory")
     private var lastDirectoryPath = ""
     @State private var includeTranscript: Bool
+    @State private var includeSpeakerNames = true
     @State private var includeSummary: Bool
     @State private var includeAudio: Bool
     @State private var textFormat = NoteFileExportTextFormat.plainText
@@ -123,6 +124,13 @@ struct NoteFileExportView: View {
             Toggle("Transcript Text", isOn: $includeTranscript)
                 .toggleStyle(.checkbox)
                 .disabled(source.transcript == nil)
+            if source.namedTranscript != nil {
+                Toggle("Include Speaker Names", isOn: $includeSpeakerNames)
+                    .toggleStyle(.checkbox)
+                    .disabled(!includeTranscript)
+                    .padding(.leading, 22)
+                    .padding(.top, 6)
+            }
             if source.transcript == nil {
                 Text("No transcript text is available.")
                     .font(.caption)
@@ -292,7 +300,7 @@ struct NoteFileExportView: View {
     private var currentRequest: NoteFileExportRequest? {
         guard let destinationDirectory, !selectedItems.isEmpty else { return nil }
         return NoteFileExportRequest(
-            source: source,
+            source: includeSpeakerNames ? source.withSpeakerNames : source,
             selectedItems: selectedItems,
             textFormat: textFormat,
             baseName: NoteFileExporter.sanitizedBaseName(

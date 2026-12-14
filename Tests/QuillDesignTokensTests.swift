@@ -141,7 +141,7 @@ struct QuillDesignTokensTests {
         let entries = color?["tokens"] as? [[String: Any]] ?? []
         let themeIDs = Set((color?["themes"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
         precondition(!themeIDs.isEmpty, "tokens.json has no color themes")
-        let perTheme: [(String, (String) -> QuillColor.RGB)] = [
+        var perTheme: [(String, (String) -> QuillColor.RGB)] = [
             ("issue-warning", { $0 == "dark" ? QuillColor.issueWarningRGB.dark : QuillColor.issueWarningRGB.light }),
             ("issue-error", { $0 == "dark" ? QuillColor.issueErrorRGB.dark : QuillColor.issueErrorRGB.light }),
             ("fill-alert-warning", { _ in QuillColor.issueWarningRGB.light }),
@@ -149,6 +149,11 @@ struct QuillDesignTokensTests {
             ("status-processing", { $0 == "dark" ? QuillColor.statusProcessingRGB.dark : QuillColor.statusProcessingRGB.light }),
             ("status-done", { $0 == "dark" ? QuillColor.statusDoneRGB.dark : QuillColor.statusDoneRGB.light }),
         ]
+        // Apart, for compilers that can't type-check it in one expression.
+        for (index, rgb) in QuillColor.speakerRGBs.enumerated() {
+            perTheme.append(("speaker-\(index + 1)", { theme in theme == "dark" ? rgb.dark : rgb.light }))
+        }
+        precondition(QuillColor.speakerRGBs.count == 12, "one for each NoteSpeakerColor name")
         for (name, rgbFor) in perTheme {
             let entry = entries.first { $0["name"] as? String == name }
             guard let themes = entry?["value"] as? [String: String], !themes.isEmpty else {

@@ -66,6 +66,15 @@ LLAMA_HELPER = $(LLAMA_CPP_DIR)/build/bin/llama-server
 LLAMA_STAMP = $(BUILD_DIR)/.llama-server-helper
 LLAMA_BUILD_SETTINGS = $(BUILD_DIR)/.llama-build-settings
 LLAMA_VERIFY_SCRIPT = BuildSupport/LlamaRuntime/verify-llama-server.sh
+# The speaker-label helper (#190), a Swift package of its own because
+# FluidAudio needs macOS 14. SPEAKER_LABELS=0 leaves it out of the app, which
+# then has no speaker button; use a new BUILD_DIR when switching.
+SPEAKER_LABELS ?= 1
+SPEAKER_PACKAGE_DIR = Helpers/QuillSpeakers
+SPEAKER_BUILD_SCRIPT = BuildSupport/SpeakerRuntime/build-speaker-helper.sh
+SPEAKER_SCRATCH_DIR = $(BUILD_DIR)/speaker-helper
+SPEAKER_STAMP = $(if $(filter 1,$(SPEAKER_LABELS)),$(BUILD_DIR)/.speaker-helper)
+SPEAKER_SOURCES = $(shell find $(SPEAKER_PACKAGE_DIR)/Sources -name '*.swift' -type f | LC_ALL=C sort)
 empty :=
 space := $(empty) $(empty)
 APP_EXECUTABLE = $(MACOS_DIR)/$(APP_NAME)
@@ -196,7 +205,7 @@ all: $(APP_EXECUTABLE_TARGET)
 
 $(BUILD_SETTINGS): FORCE
 	@mkdir -p "$(BUILD_DIR)"
-	@printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$(ARCH)" "$(APP_NAME)" "$(BUNDLE_ID)" "$(APP_VERSION)" "$(BUILD_NUMBER)" "$(BUILD_TAG)" "$(GOOGLE_CALENDAR_OAUTH_CLIENT_ID)" "$(GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET)" "$(CODESIGN_IDENTITY)" "$(CODESIGN_TIMESTAMP)" "$(PROVISIONING_PROFILE)" "$(ICLOUD_CONTAINER)" "$(ICLOUD_ENVIRONMENT)" > "$@.tmp"
+	@printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$(ARCH)" "$(APP_NAME)" "$(BUNDLE_ID)" "$(APP_VERSION)" "$(BUILD_NUMBER)" "$(BUILD_TAG)" "$(GOOGLE_CALENDAR_OAUTH_CLIENT_ID)" "$(GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET)" "$(CODESIGN_IDENTITY)" "$(CODESIGN_TIMESTAMP)" "$(SPEAKER_LABELS)" "$(PROVISIONING_PROFILE)" "$(ICLOUD_CONTAINER)" "$(ICLOUD_ENVIRONMENT)" > "$@.tmp"
 	@if [ ! -f "$@" ] || ! cmp -s "$@.tmp" "$@"; then \
 		rm -f "$(APP_EXECUTABLE)"; \
 		mv "$@.tmp" "$@"; \
@@ -223,6 +232,11 @@ $(WHISPER_STAMP): BuildSupport/WhisperRuntime/build-whisper.cpp.sh $(WHISPER_VER
 	@mkdir -p "$(BUILD_DIR)"
 	@case "$(WHISPER_HELPER)" in /*) helper="$(WHISPER_HELPER)" ;; *) helper="$(CURDIR)/$(WHISPER_HELPER)" ;; esac; \
 		printf '%s\n' "$$helper" > "$@"
+
+$(BUILD_DIR)/.speaker-helper: $(SPEAKER_BUILD_SCRIPT) $(SPEAKER_PACKAGE_DIR)/Package.swift $(SPEAKER_PACKAGE_DIR)/Package.resolved $(SPEAKER_SOURCES)
+	@mkdir -p "$(BUILD_DIR)"
+	@case "$(SPEAKER_SCRATCH_DIR)" in /*) scratch="$(SPEAKER_SCRATCH_DIR)" ;; *) scratch="$(CURDIR)/$(SPEAKER_SCRATCH_DIR)" ;; esac; \
+		helper="$$(bash $(SPEAKER_BUILD_SCRIPT) "$(SPEAKER_PACKAGE_DIR)" "$$scratch")" && printf '%s\n' "$$helper" > "$@"
 
 native-whisper-helper-test: $(WHISPER_STAMP)
 	@helper="$$(cat "$(WHISPER_STAMP)")"; \
@@ -357,7 +371,7 @@ $(SHARED_CORE_BUILD_DIR)/%/libQuillSummaryGenerationCore.a: $(SUMMARY_GENERATION
 	@mkdir -p "$(@D)"
 	$(call shared_core_compile,QuillSummaryGenerationCore,$(SUMMARY_GENERATION_CORE_SOURCES),-I "$(@D)")
 
-$(APP_EXECUTABLE_TARGET): $(SOURCES) Info.plist $(ICON_ICNS) $(BUILD_SETTINGS) $(SPARKLE_STAMP) $(WHISPER_STAMP) $(LLAMA_STAMP) $(LOCALIZATION_STAMP) $(APP_SOURCES_STAMP) Quill.entitlements $(PROVISIONING_SCRIPT) $(PROVISIONING_PROFILE) $(if $(filter universal,$(ARCH)),$(foreach arch,$(SHARED_CORE_ARCHS),$(call shared_core_lib,$(arch))),$(call shared_core_lib,$(ARCH)))
+$(APP_EXECUTABLE_TARGET): $(SOURCES) Info.plist $(ICON_ICNS) $(BUILD_SETTINGS) $(SPARKLE_STAMP) $(WHISPER_STAMP) $(LLAMA_STAMP) $(LOCALIZATION_STAMP) $(APP_SOURCES_STAMP) $(SPEAKER_STAMP) Quill.entitlements $(PROVISIONING_SCRIPT) $(PROVISIONING_PROFILE) $(if $(filter universal,$(ARCH)),$(foreach arch,$(SHARED_CORE_ARCHS),$(call shared_core_lib,$(arch))),$(call shared_core_lib,$(ARCH)))
 	@mkdir -p "$(MACOS_DIR)" "$(RESOURCES)" "$(FRAMEWORKS)"
 	@framework="$$(cat "$(SPARKLE_STAMP)" 2>/dev/null)"; \
 		if [ -z "$$framework" ] || [ ! -d "$$framework" ]; then \
@@ -446,6 +460,17 @@ endif
 		chmod 755 "$(RESOURCES)/llama/llama-server"; \
 		cp "$$llama_license" "$(RESOURCES)/llama/LICENSE"; \
 		test -s "$(RESOURCES)/llama/LICENSE"
+ifeq ($(SPEAKER_LABELS),1)
+	@mkdir -p "$(RESOURCES)/speakers"
+	@set -e; speaker_helper="$$(cat "$(SPEAKER_STAMP)")"; \
+		speaker_licenses="$(SPEAKER_SCRATCH_DIR)/checkouts/FluidAudio"; \
+		cp "$$speaker_helper" "$(RESOURCES)/speakers/quill-speakers"; \
+		chmod 755 "$(RESOURCES)/speakers/quill-speakers"; \
+		cp "$$speaker_licenses/LICENSE" "$(RESOURCES)/speakers/LICENSE"; \
+		ditto --norsrc --noextattr "$$speaker_licenses/ThirdPartyLicenses" "$(RESOURCES)/speakers/ThirdPartyLicenses"; \
+		chmod -R u+w "$(RESOURCES)/speakers"; \
+		test -s "$(RESOURCES)/speakers/LICENSE"
+endif
 	@xattr -cr "$(APP_BUNDLE)"
 	@rm -rf "$(BUILD_DIR)/codesign-staging"
 	@mkdir -p "$(BUILD_DIR)/codesign-staging"
@@ -476,6 +501,9 @@ endif
 			echo "Missing bundled llama-server helper in staging app." >&2; \
 			exit 1; \
 		fi
+ifeq ($(SPEAKER_LABELS),1)
+	@codesign --force --options runtime $(CODESIGN_TIMESTAMP) --sign "$(CODESIGN_IDENTITY)" "$(BUILD_DIR)/codesign-staging/$(APP_NAME).app/Contents/Resources/speakers/quill-speakers"
+endif
 	@staged_profile="$(BUILD_DIR)/codesign-staging/$(APP_NAME).app/Contents/embedded.provisionprofile"; \
 		if [ -n "$(PROVISIONING_PROFILE)" ]; then \
 			rm -f "$(SIGNING_ENTITLEMENTS)"; \
@@ -948,6 +976,8 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/CloudTranscriptionResumeDecisionTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteTranscriptEditTests.swift -o $(TEST_BUILD_DIR)/NoteTranscriptEditTests
 	@$(TEST_BUILD_DIR)/NoteTranscriptEditTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSpeakerLabelsTests.swift -o $(TEST_BUILD_DIR)/NoteSpeakerLabelsTests
+	@$(TEST_BUILD_DIR)/NoteSpeakerLabelsTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteExportPlanTests.swift -o $(TEST_BUILD_DIR)/NoteExportPlanTests
 	@$(TEST_BUILD_DIR)/NoteExportPlanTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteDeletionConfirmationTests.swift -o $(TEST_BUILD_DIR)/NoteDeletionConfirmationTests
@@ -1133,6 +1163,10 @@ _test-transcription: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(FULL_SOURCE_TRANSC
 	@$(TEST_BUILD_DIR)/LocalAIModelStoreTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/LocalAIModel.swift Sources/LocalASRRequestFormat.swift Sources/LocalAIInstaller.swift Tests/LocalAIInstallerTests.swift -o $(TEST_BUILD_DIR)/LocalAIInstallerTests
 	@$(TEST_BUILD_DIR)/LocalAIInstallerTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/SpeakerLabelModel.swift Sources/SpeakerLabelRuntime.swift Sources/SpeakerLabelStore.swift Sources/SpeakerLabelController.swift Tests/SpeakerLabelControllerTests.swift -o $(TEST_BUILD_DIR)/SpeakerLabelControllerTests
+	@$(TEST_BUILD_DIR)/SpeakerLabelControllerTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/SpeakerTurnNavigator.swift Tests/SpeakerTurnNavigatorTests.swift -o $(TEST_BUILD_DIR)/SpeakerTurnNavigatorTests
+	@$(TEST_BUILD_DIR)/SpeakerTurnNavigatorTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/LocalAIModel.swift Sources/LocalASRRequestFormat.swift Sources/LocalAIDiagnostics.swift Sources/LocalAIServerProcess.swift Tests/LocalAIServerProcessTests.swift -o $(TEST_BUILD_DIR)/LocalAIServerProcessTests
 	@$(TEST_BUILD_DIR)/LocalAIServerProcessTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalAIDiagnostics.swift Tests/LocalAIDiagnosticsTests.swift -o $(TEST_BUILD_DIR)/LocalAIDiagnosticsTests

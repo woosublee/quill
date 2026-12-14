@@ -17,6 +17,7 @@ struct MeetingSummaryWorkflowTests {
         try await testCandidateSuccessSavesNothingUntilChosen()
         try await testSameTextCandidateIsSavedKeepingCurrentRows()
         try await testDifferentTextStillWaitsAsCandidate()
+        try await testSpeakerNamesReachOnlyTheGenerator()
         try await testExplicitLanguageOverridesSpokenLanguage()
         try await testEngineDetectedLanguageRequiresNoPreliminaryWrite()
         try await testTranscriptInferredLanguagePersistsBeforeGeneration()
@@ -236,6 +237,75 @@ struct MeetingSummaryWorkflowTests {
         try expect(workflow.state.candidates[initial.id] != nil, "a different summary waits to be chosen")
         try expect(history.storedItem?.meetingSummary == current, "the saved summary is unchanged")
         try expect(workflow.state.unchangedSummaries[initial.id] == nil, "no unchanged note")
+    }
+
+    /// The generator reads who says what (#190); the saved summary's quotes
+    /// and fingerprint stay the plain transcript's, which other devices have.
+    @MainActor
+    private static func testSpeakerNamesReachOnlyTheGenerator() async throws {
+        let transcript = "We ship Friday.\n\nI write the release notes."
+        var words: [SpeakerTimeline.Word] = []
+        for word in transcript.split(whereSeparator: \.isWhitespace) {
+            let start = Double(words.count) * 2
+            words.append(.init(text: String(word), start: start, end: start + 1.5))
+        }
+        let timeline = SpeakerTimeline(duration: 20, segments: [
+            .init(start: 0, end: 5.8, speaker: 0), .init(start: 6, end: 20, speaker: 1),
+        ], words: words)
+        guard case .labels(var labels) = NoteSpeakerLabels.make(transcript: transcript, timeline: timeline) else {
+            return try expect(false, "two speakers")
+        }
+        labels.rename(2, to: "Mina")
+
+        let initial = makeWorkflowItem(transcript: transcript)
+        for (usedLabels, isCurrent) in [(labels, true), (labels.fitted(to: transcript + " And more.")!, false)] {
+            let history = MeetingSummaryWorkflowHistoryRecorder(item: initial)
+            let sourceRecorder = MeetingSummaryWorkflowSourceRecorder()
+            let workflow = MeetingSummaryWorkflow(
+                dependencies: .init(
+                    makeGenerator: { _ in
+                        MeetingSummaryWorkflowGeneratorStub { source in
+                            await sourceRecorder.record(source)
+                            return makeWorkflowGenerationResult().replacingSourceQuotes { _ in
+                                isCurrent ? "We ship Friday.\nMina: I write" : "I write"
+                            }
+                        }
+                    },
+                    now: { Date(timeIntervalSince1970: 2_000) }
+                )
+            )
+            var request = makeWorkflowRequest(item: initial)
+            request.speakerLabels = { usedLabels }
+            _ = await workflow.generate(request: request, history: history.access)
+
+            let read = await sourceRecorder.latest()?.transcript
+            try expect(read?.contains("Mina: I write the release notes.") == isCurrent, "names go to the generator: \(read ?? "")")
+            let saved = history.storedItem?.meetingSummary
+            let quote = saved?.content.actionItems.first?.sourceQuote
+            try expect(quote == (isCurrent ? "We ship Friday.\n\nI write" : "I write"), "quotes are the transcript's own: \(quote ?? "")")
+            try expect(
+                saved?.sourceFingerprint == MeetingSummaryWorkflow.availabilitySource(for: initial).fingerprint,
+                "the summary isn't stale on a device without labels")
+        }
+
+        // A quote from elsewhere stays, and a name nobody said is no evidence.
+        let source = MeetingSummaryWorkflow.availabilitySource(for: initial)
+        let speakers = MeetingSummarySpeakers(labels: labels, source: source) { $0?.name ?? "Speaker" }
+        for (quote, kept, isVerified) in [
+            ("Mina: Planning", "Mina: Planning", true), ("Mina:", "Mina:", false), ("Mina: I write", "I write", true),
+        ] {
+            let result = speakers?.plainQuotes(makeWorkflowGenerationResult().replacingSourceQuotes { _ in quote })
+            try expect(result?.draft.actionItems.first?.sourceQuote == kept, "\(quote) reads \(kept)")
+            try expect(result?.evidenceVerification == (isVerified ? .verified : .unverified), "\(quote) as evidence")
+        }
+        // The event's title, though someone else says its last word.
+        let withEvent = MeetingSummarySource(
+            transcript: transcript,
+            calendar: .init(title: "Mina: Friday", start: Date(), end: Date(), attendees: []),
+            languageContext: source.languageContext)
+        let eventQuote = MeetingSummarySpeakers(labels: labels, source: withEvent) { $0?.name ?? "Speaker" }?
+            .plainQuotes(makeWorkflowGenerationResult().replacingSourceQuotes { _ in "Mina: Friday" })
+        try expect(eventQuote?.draft.actionItems.first?.sourceQuote == "Mina: Friday", "an event's title stays whole")
     }
 
     /// A local primary that fell back to the cloud records the host the

@@ -162,6 +162,9 @@ struct NoteWorkStatusTests {
             (.restartingTranscription(modelName: "Synthetic Model", nil), "Transcribing with %@...", .spinner, nil),
             (.restartingTranscription(modelName: "Synthetic Model", half), "Transcribing with %@...", .spinner, half),
             (.preparingTranscript(reason: nil), "Preparing transcript", .spinner, nil),
+            (.downloadingSpeakerModel(half), "Downloading the speaker model...", .spinner, half),
+            (.findingSpeakers(nil), "Finding speakers...", .spinner, nil),
+            (.findingSpeakers(half), "Finding speakers...", .spinner, half),
         ]
         for (status, key, indicator, expectedProgress) in rows {
             precondition(status.titleKey == key, "\(status) title")
@@ -206,7 +209,7 @@ struct NoteWorkStatusTests {
 
     private static func testAllTitleKeysCoversEveryState() {
         let keys = Set(NoteWorkStatus.allTitleKeys)
-        precondition(keys.count == 14, "\(keys.count) keys")
+        precondition(keys.count == 16, "\(keys.count) keys")
         precondition(NoteWorkStatus.Kind.allCases.allSatisfy { kind in kind.examples.allSatisfy { $0.kind == kind } })
         for key in [
             "Waiting to transcribe...", "Transcribing...",
@@ -214,6 +217,7 @@ struct NoteWorkStatusTests {
             "Transcription paused", "Waiting to post-process", "Post-processing...",
             "Recovering…", "Creating summary…", "Regenerating summary…",
             "Retranscription paused", "Transcribing with %@...", "Preparing transcript",
+            "Downloading the speaker model...", "Finding speakers...",
         ] {
             precondition(keys.contains(key), key)
         }

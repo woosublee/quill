@@ -1027,6 +1027,26 @@ struct ModelsSettingsUIContractTests {
         precondition(modelDropdown.contains("isEditing = focused"))
 
         precondition(!localAIModelRow.isEmpty, "Missing LocalAIModelRowView source")
+        precondition(localAIModelRow.contains("ModelDownloadProgressView("))
+        precondition(
+            ((try? source("Sources/SpeakerLabelSheets.swift")) ?? "").contains("ModelDownloadProgressView("),
+            "The speaker model's download shows the same ring and cancel as the other models"
+        )
+        precondition(
+            ((try? source("Sources/NoteBrowserView.swift")) ?? "")
+                .contains("private func requestSpeakerLabels() {\n        guard !tellsSpeakersAreOff() else { return }"),
+            "With Speakers off the button says how to turn it on, like the summary's"
+        )
+        precondition(
+            ((try? source("Sources/NoteBrowserView.swift")) ?? "")
+                .contains("if speakerLabels.isSupported {\n            input.canLabelSpeakers = speakerLabelsUnavailable(actionState) == nil"),
+            "A note with only its recording shows the button dimmed, like the summary's"
+        )
+        precondition(
+            ((try? source("Sources/NoteBrowserView.swift")) ?? "")
+                .contains("hasTranscript: !isAudioOnly && !isDisplayedTranscriptBlank\n                && (noteWork.isActive || !item.isIncompleteTranscription),"),
+            "Text kept by a failed retranscription can have speakers; a note still to be transcribed can't"
+        )
         precondition(localAIModelRow.contains("appState.localAIInstallState(for: model)"))
         precondition(localAIModelRow.contains("appState.pendingLocalAIModelID(for: feature)"))
         precondition(localAIModelRow.contains("model.localizedDescription()"))
@@ -1036,7 +1056,8 @@ struct ModelsSettingsUIContractTests {
         precondition(localAIModelRow.contains("appState.localAIReplacementInProgress(for: model) ?? model"))
         precondition(localAIModelRow.contains("appState.deleteLocalAIModel(model)"))
         precondition(localAIModelRow.contains("if state.isInstalling, state.progress.isCancelled"))
-        precondition(localAIModelRow.contains(".accessibilityLabel(\"Cancel Local AI model download\")"))
+        precondition(localAIModelRow.contains("cancelLabel: \"Cancel Local AI model download\""))
+        precondition(localAIModelRow.contains(".accessibilityLabel(cancelLabel)"))
         precondition(localAIModelRow.contains(".accessibilityLabel(\"Delete Model\")"))
         precondition(localAIModelRow.contains("localizedCatalogString(isSelected ? \"Selected\" : \"Not selected\")"))
         precondition(localAIModelRow.contains("QuillUserIssueView("))

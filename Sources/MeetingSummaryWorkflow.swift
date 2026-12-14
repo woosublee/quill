@@ -1,5 +1,6 @@
 import Foundation
 import QuillAITextCore
+import QuillNoteCore
 import QuillUserIssueCore
 import QuillSummaryFormatCore
 import QuillSummaryGenerationCore
@@ -27,6 +28,10 @@ struct MeetingSummaryWorkflowRequest {
     /// Keeps a successful result as a candidate instead of saving it, so the
     /// person can compare it with an edited summary first (#262).
     var deliversCandidate = false
+    /// Who says what (#190), for the transcript as it is now. Asked for once
+    /// the note shows as being summarized, since fitting labels to a changed
+    /// transcript can take a moment.
+    var speakerLabels: (@MainActor @Sendable () async -> NoteSpeakerLabels?)?
 }
 
 /// A newly generated summary waiting for the person to keep it or not.
@@ -186,7 +191,12 @@ final class MeetingSummaryWorkflow: @unchecked Sendable {
         )
         let result: MeetingSummaryGenerationResult
         do {
-            result = try await generator.generate(source: source)
+            let speakers = await request.speakerLabels?().flatMap { labels in
+                MeetingSummarySpeakers(labels: labels, source: source) { SpeakerLabelController.name(of: $0) }
+            }
+            try Task.checkCancellation()
+            let generated = try await generator.generate(source: speakers?.namedSource ?? source)
+            result = speakers?.plainQuotes(generated) ?? generated
         } catch {
             return persistFailure(
                 error,

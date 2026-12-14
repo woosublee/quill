@@ -22,6 +22,11 @@ struct AppStateStorageLayout: Sendable {
         rootDirectory.appendingPathComponent("Sync", isDirectory: true)
     }
 
+    /// Speaker labels and the models that make them (#190).
+    var speakerLabelsDirectory: URL {
+        rootDirectory.appendingPathComponent("SpeakerLabels", isDirectory: true)
+    }
+
     var cloudTranscriptionJobsDirectory: URL {
         rootDirectory.appendingPathComponent(
             "cloud-transcription/jobs",

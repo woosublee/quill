@@ -552,6 +552,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private let disableAutoPasteStorageKey = "disable_auto_paste"
     private let disablePostProcessingStorageKey = "disable_post_processing"
     private let disableMeetingSummaryStorageKey = "disable_meeting_summary"
+    private static let disableSpeakerLabelsStorageKey = "disable_speaker_labels"
     private let transcriptionLanguageStorageKey = "transcription_language"
     private let outputLanguageStorageKey = "output_language"
     private let localTranscriptionModelStorageKey = AppState.localTranscriptionModelStorageKeyName
@@ -1311,6 +1312,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
         didSet {
             UserDefaults.standard.set(disablePostProcessing, forKey: disablePostProcessingStorageKey)
             noteWorkSettingChanged()
+        }
+    }
+
+    /// No speakers are found while off (#190). Ones already found stay.
+    @Published var disableSpeakerLabels = UserDefaults.standard.bool(forKey: AppState.disableSpeakerLabelsStorageKey) {
+        didSet {
+            UserDefaults.standard.set(disableSpeakerLabels, forKey: Self.disableSpeakerLabelsStorageKey)
         }
     }
 
@@ -3954,6 +3962,32 @@ final class AppState: ObservableObject, @unchecked Sendable {
         cancelDownload: { [weak self] id in self?.noteAudioDownloader.cancel(noteID: id) },
         deleteFromICloud: { [weak self] in await self?.noteSyncController?.turnOff(deleteFromICloud: true) ?? false }
     ))
+    /// Speaker labels (#190), kept in their own folder apart from the notes.
+    @MainActor private(set) lazy var speakerLabels: SpeakerLabelController = {
+        let controller = SpeakerLabelController(
+            rootDirectory: storageLayout.speakerLabelsDirectory,
+            isSupported: SpeakerLabelRuntime.bundled() != nil
+        )
+        controller.host = .init(
+            transcript: { [weak self] id in self?.pipelineHistory.first { $0.id == id }?.displayedTranscript },
+            audio: { [weak self] id in
+                guard let self, let item = pipelineHistory.first(where: { $0.id == id }) else { return nil }
+                return await downloadNoteAudio(for: item)
+            },
+            isDownloadingAudio: { [weak self] id in
+                self?.noteAudioDownloader.downloadingNotes.contains(id) == true
+            },
+            cancelAudioDownload: { [weak self] id in self?.noteAudioDownloader.cancel(noteID: id) },
+            languageCode: { [weak self] id in
+                guard let item = self?.pipelineHistory.first(where: { $0.id == id }) else { return nil }
+                return item.spokenLanguage?.languageCode ?? item.transcriptionLanguageCode
+            },
+            holdAudio: { [weak self] id, isHeld in self?.noteAudioExportChanged(id, isRunning: isHeld) }
+        )
+        return controller
+    }()
+    /// The speakers a summary waiting to be chosen was made with.
+    @MainActor private var candidateSummarySpeakers: [UUID: [String]] = [:]
     private var recordingJournalStore: RecordingJournalStore
     private var cloudTranscriptionJobStore: CloudTranscriptionJobStore
     @MainActor private let cloudTranscriptionHistoryCoordinator =
@@ -4566,6 +4600,18 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 if referenceTrust.permitsStartupReferenceCleanup {
                     let sweepReferenceTrust = referenceTrust
                     let sweepNow = Date()
+                    let speakerLabelStore = SpeakerLabelStore(
+                        directory: storageLayout.speakerLabelsDirectory
+                            .appendingPathComponent(SpeakerLabelController.notesFolderName, isDirectory: true)
+                    )
+                    let storedNoteIDs = Set(savedHistory.map(\.id))
+                    // Notes in an archived history can still come back, and
+                    // their labels aren't in the archive.
+                    if historyStartup.state.snapshots.isEmpty {
+                        Task.detached(priority: .background) {
+                            speakerLabelStore.sweep(keeping: storedNoteIDs, savedBefore: sweepNow)
+                        }
+                    }
                     Task.detached(priority: .background) {
                         startupNoteAssetStore.sweepOrphans(
                             referencedAudioFileNames: referencedAudioFileNames,
@@ -7843,6 +7889,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         survivingHistory: [PipelineHistoryItem]? = nil
     ) {
         transcriptionRetryWorkflow.forget(noteID: assets.historyID)
+        speakerLabels.forget(assets.historyID)
         cloudTranscriptionHistoryCoordinator.cancelAndInvalidate(
             historyID: assets.historyID,
             store: cloudTranscriptionJobStore
@@ -10270,6 +10317,15 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
         var request = meetingSummaryWorkflowRequest(for: startItem)
         request.deliversCandidate = asCandidate
+        // The names for the transcript being summarized, which a
+        // retranscription or an edit may have just changed (#190).
+        var usedLabels: NoteSpeakerLabels?
+        let transcript = startItem.displayedTranscript
+        request.speakerLabels = { [speakerLabels] in
+            let labels = await speakerLabels.fittedLabels(for: id, transcript: transcript)
+            usedLabels = labels?.isHidden == true ? nil : labels
+            return usedLabels
+        }
         // A new summary ends the "same summary" notice on every device.
         clearUnchangedMeetingSummary(noteID: id)
         let history = meetingSummaryHistoryAccess()
@@ -10287,6 +10343,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         switch outcome {
         case .verifiedSuccess, .unverifiedSuccess:
+            let speakers = usedLabels?.summarySpeakers
+            if meetingSummaryCandidates[id] != nil {
+                candidateSummarySpeakers[id] = speakers
+            } else {
+                speakerLabels.summaryMade(id, speakers: speakers)
+            }
             return
         case .invalidInput:
             throw MeetingSummaryError.invalidInput
@@ -10377,6 +10439,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         pipelineHistory[noteIndex] = updated
         meetingSummaryWorkflow.discardCandidate(noteID: noteID)
+        speakerLabels.summaryMade(noteID, speakers: candidateSummarySpeakers.removeValue(forKey: noteID))
     }
 
     /// Keeps the current summary and drops the waiting new one.
@@ -16053,7 +16116,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         store.onChange = { [weak self] changes in
             Self.onMain {
                 // A deleted note's audio stops downloading.
-                for case .deleted(let id, _, _) in changes { self?.noteAudioDownloader.cancel(noteID: id) }
+                for case .deleted(let id, _, _) in changes {
+                    self?.noteAudioDownloader.cancel(noteID: id)
+                    self?.speakerLabels.forget(id)
+                }
                 self?.noteSyncController?.handleLocalChanges(changes)
             }
         }
@@ -16213,6 +16279,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             || retry.candidateNoteIDs.contains(id) || transcriptionCandidates[id] != nil { return true }
         if stoppedCloudTranscriptionIDs.contains(id)
             || cloudTranscriptionHistoryCoordinator.activeSession(historyID: id) != nil { return true }
+        if speakerLabels.isBusy(id) { return true }
         if postProcessingNoteIDs.contains(id) || noteAudioDownloader.downloadingNotes.contains(id) { return true }
         if noteAudioPlayerViews[id] != nil || noteAudioExports[id] != nil { return true }
         // A saved cloud job resumes from this file; one that can't be read

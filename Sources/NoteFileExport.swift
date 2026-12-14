@@ -33,6 +33,16 @@ struct NoteFileExportSource: Sendable {
     let audioNeedsDownload: Bool
     /// Why there is no audio to save, when it isn't simply missing.
     let audioUnavailableMessage: String?
+    /// The transcript with speaker names (#190), when the note shows them.
+    let namedTranscript: String?
+
+    /// The same files with the names in the transcript.
+    var withSpeakerNames: NoteFileExportSource {
+        guard let namedTranscript else { return self }
+        return NoteFileExportSource(
+            transcript: namedTranscript, audioURL: audioURL, summary: summary, isSummaryStale: isSummaryStale,
+            audioNeedsDownload: audioNeedsDownload, audioUnavailableMessage: audioUnavailableMessage)
+    }
 
     init(
         transcript: String,
@@ -40,7 +50,8 @@ struct NoteFileExportSource: Sendable {
         summary: String? = nil,
         isSummaryStale: Bool = false,
         audioNeedsDownload: Bool = false,
-        audioUnavailableMessage: String? = nil
+        audioUnavailableMessage: String? = nil,
+        namedTranscript: String? = nil
     ) {
         plan = NoteExportPlan(
             transcript: transcript,
@@ -51,6 +62,7 @@ struct NoteFileExportSource: Sendable {
         self.audioURL = audioURL
         self.audioNeedsDownload = audioURL != nil && audioNeedsDownload
         self.audioUnavailableMessage = audioUnavailableMessage
+        self.namedTranscript = namedTranscript
     }
 
     /// Nil when there is no text to save.
