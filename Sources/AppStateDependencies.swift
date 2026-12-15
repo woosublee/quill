@@ -172,7 +172,9 @@ struct AppStateDependencies {
     #endif
 
     static var live: AppStateDependencies {
-        AppStateDependencies(
+        // Before any model store looks at its folder.
+        DevelopmentModelSharing.applyAtLaunch()
+        return AppStateDependencies(
             storageLayout: .live,
             credentialStorageLayout: .live,
             localAI: .live,

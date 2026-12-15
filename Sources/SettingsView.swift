@@ -237,6 +237,31 @@ private struct SettingsSidebarRow: View {
 // localization-exclusion: developer-diagnostics-start
 // MARK: - Debug Settings
 
+/// Whether Quill Dev uses the models Quill downloaded (#972).
+private struct DevelopmentModelSharingSettings: View {
+    @AppStorage(DevelopmentModelSharing.ignoresProductionModelsKey) private var ignoresProductionModels = false
+    @State private var sharedFiles: [String] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Quill Dev links the models Quill downloaded on this Mac instead of downloading them again. Quill's files are never changed: deleting a linked model here removes only Quill Dev's link, and it comes back at the next launch. Turn this off to test a first download. Changes apply at the next launch.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Toggle("Use Quill's downloaded models", isOn: Binding(
+                get: { !ignoresProductionModels },
+                set: { ignoresProductionModels = !$0 }
+            ))
+
+            Text(sharedFiles.isEmpty ? "No model is linked from Quill now." : "Linked from Quill now: \(sharedFiles.joined(separator: ", "))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+        .task { sharedFiles = DevelopmentModelSharing.liveSharedModels }
+    }
+}
+
 struct DebugSettingsView: View {
     @EnvironmentObject var appState: AppState
 
@@ -279,6 +304,10 @@ struct DebugSettingsView: View {
                             appState.showDebugMeetingReminderOverlay()
                         }
                     }
+                }
+
+                SettingsCard("Models from Quill", icon: "square.and.arrow.down.on.square") {
+                    DevelopmentModelSharingSettings()
                 }
 
                 SettingsCard("Combined Capture", icon: "mic.and.signal.meter") {

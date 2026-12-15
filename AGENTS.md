@@ -46,6 +46,15 @@ otherwise.
   and quit, when the screen is locked (glass doesn't draw this way).
   Quit the open scene (`pkill -x "Quill Shots"`) before launching the next:
   every scene uses the same temporary folder and empties it at launch and quit.
+- `Sources/DevelopmentModelSharing.swift`: Quill Dev uses the models the
+  released Quill downloaded on the same Mac (#972). At launch it hard-links
+  each Native Whisper model, whole Local AI model, and whole speaker model
+  Quill has and it has nothing of; Quill's files are never written, because
+  every installer renames a temporary file into place. The links made are
+  recorded in `SharedModelLinks.json`, so Settings › Debug can turn it off to
+  test a first download (they are removed at the next launch) even after
+  Quill replaced its own copy. The released app never runs it
+  (`DevelopmentModelSharing+Live.swift`).
 - `Packages/QuillNoteSyncCore/`: note sync record, merge, payload, CloudKit,
   and audio-part logic shared with the iPhone app (#634), and how the sync
   status reads (`NoteSyncStatusPresentation`): which problem shows first
