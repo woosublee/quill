@@ -8,6 +8,17 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.7.0] - 2026-12-15
+
+### Added
+
+- **See who said what in a meeting note.** The speaker button on a note's Transcript tab finds the speakers in its recording on this Mac and shows the transcript by speaker, each turn with its time. Name speakers (calendar attendees and recent names are suggested), give them colors, merge or split them, and fix a turn's speaker, with undo. Click a time to play from there. Copy, Save Files, and summaries use the names. It needs macOS 14 or later on a Mac with Apple silicon, and asks before downloading its models (about 800 MB) the first time. Turn it off in Settings › Models.
+- **Speaker labels sync with iCloud.** With iCloud sync on, a note's speakers and their names go with it to your other Macs, and to the iPhone once its app supports them.
+- **Select across turns.** Drag, press ⌘A, or Shift-click to select text over several speakers' turns; copying it keeps the speaker names.
+
+A summary made with a cloud AI provider now sends the speaker names along with the transcript.
+
+
 ## [1.6.3] - 2026-12-13
 
 ### Fixed
