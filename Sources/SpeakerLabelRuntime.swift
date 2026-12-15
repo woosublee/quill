@@ -24,25 +24,6 @@ struct SpeakerLabelRuntime: Sendable {
         #endif
     }
 
-    /// The word model knows languages, not scripts or regions: "zh" for
-    /// "zh-Hans". Nil lets it find the language itself.
-    static func modelLanguage(_ code: String?) -> String? {
-        guard let primary = code?.split(whereSeparator: { $0 == "-" || $0 == "_" }).first?.lowercased(),
-              primary != "auto" else { return nil }
-        return primary
-    }
-
-    /// What the word model knows. In any other language its words wouldn't
-    /// match the transcript.
-    private static let languages: Set<String> = [
-        "en", "fr", "de", "es", "it", "pt", "nl", "pl", "el", "ar", "ja", "zh", "vi", "ko",
-    ]
-
-    /// True when the language isn't known, so the model finds it itself.
-    static func supports(language code: String?) -> Bool {
-        modelLanguage(code).map(languages.contains) ?? true
-    }
-
     /// The fraction in one of the helper's progress lines.
     static func progress(inLine line: some StringProtocol) -> Double? {
         guard line.hasPrefix("progress "), let value = Double(line.dropFirst(9)), (0...1).contains(value)
@@ -80,7 +61,7 @@ struct SpeakerLabelRuntime: Sendable {
             "--word-model", models.wordModelDirectory.path,
             "--output", outputURL.path,
         ]
-        if let language = Self.modelLanguage(languageCode) { process.arguments? += ["--language", language] }
+        if let language = SpeakerPipelineRules.modelLanguage(languageCode) { process.arguments? += ["--language", language] }
         process.environment = ["PATH": "/usr/bin:/bin", "HOME": manager.homeDirectoryForCurrentUser.path]
         let output = Pipe()
         process.standardOutput = output

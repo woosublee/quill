@@ -3701,7 +3701,7 @@ private struct NoteDetailView: View {
                 && (noteWork.isActive || !item.isIncompleteTranscription),
             isWorkRunning: noteWork.isActive || isGeneratingSummary || speakerLabels.isBusy(item.id)
                 || appState.postProcessingNoteIDs.contains(item.id),
-            supportsLanguage: SpeakerLabelRuntime.supports(
+            supportsLanguage: SpeakerPipelineRules.supports(
                 language: item.spokenLanguage?.languageCode ?? item.transcriptionLanguageCode),
             hasRecording: storedAudioURL != nil || appState.noteAudioState(for: item).isInICloud)
         switch reason {
