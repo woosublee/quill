@@ -152,6 +152,21 @@ final class SpeakerLabelController: ObservableObject {
     /// The labels are being moved to a transcript that just changed.
     func isFitting(_ noteID: UUID) -> Bool { fitting[noteID] != nil }
 
+    /// The labels shown with `transcript`, read now for a note that may not be
+    /// on screen (MCP `get_note`, #973): the saved labels, fitted to it when
+    /// the text changed since they were saved. Nil when there are none, when
+    /// they're hidden, or when they can't be fitted.
+    func shownLabels(for noteID: UUID, transcript: String) -> NoteSpeakerLabels? {
+        load(noteID)
+        // What is saved is current, also while labels from another device
+        // are still being put on screen.
+        guard let saved = stored[noteID]?.labels, !saved.isHidden else { return nil }
+        if saved.fits(transcript) { return saved }
+        guard var labels = base(for: noteID)?.fitted(to: transcript) else { return nil }
+        labels.isHidden = false
+        return labels
+    }
+
     func hasLabels(_ noteID: UUID) -> Bool { stored[noteID]?.labels != nil }
 
     /// The labels for a transcript that may have just changed, once they fit.

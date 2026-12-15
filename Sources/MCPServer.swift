@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Combine
+import QuillNoteCore
 import QuillSummaryFormatCore
 
 // MCP server over HTTP (localhost:3457; any build other than the release uses 13457)
@@ -340,7 +341,7 @@ final class MCPServer {
             ],
             [
                 "name": "get_note",
-                "description": "Get one Quill note as JSON: title and title_source (custom: set by the person, calendar: the event title, automatic: made from the note), timestamps, matched calendar event and attendees, audio file location, summary (Markdown, with is_stale true when the transcript changed after it was made), transcript, original transcript, and app context.",
+                "description": "Get one Quill note as JSON: title and title_source (custom: set by the person, calendar: the event title, automatic: made from the note), timestamps, matched calendar event and attendees, audio file location, summary (Markdown, with is_stale true when the transcript changed after it was made), speakers (null unless the note has speaker labels shown: speakers with id, name (null until named) and label, turns with speaker, start and end seconds, overlaps and text, and text, the transcript with names and times), transcript, original transcript, and app context.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [
@@ -461,6 +462,8 @@ final class MCPServer {
                     )
                 },
                 audio: Self.audio(of: item, appState: appState),
+                speakers: appState.speakerLabels.shownLabels(for: item.id, transcript: item.displayedTranscript)
+                    .map { NotePayload.speakers($0, name: SpeakerLabelController.name(of:), time: NoteAudioDuration.text) },
                 formatter: Self.localISOFormatter()
             )
             return jsonContent(payload)

@@ -10,6 +10,8 @@ struct NotePayloadTests {
         testCalendarIsNullWhenNoMatch()
         testAudioCarriesWhereItIs()
         testAudioIsNullWithoutAudio()
+        testSpeakersAreNullWithoutLabels()
+        testSpeakersCarryNamesTurnsAndText()
         testResourceAttendeeFlagFromEmail()
         testTimestampsUseProvidedFormatter()
         try testCalendarTitleWithLineBreaksIsSentAndFoundAsOneLine()
@@ -83,7 +85,8 @@ struct NotePayloadTests {
         _ item: PipelineHistoryItem,
         title: String = "Note title",
         summary: NotePayload.Summary? = nil,
-        audio: NotePayload.Audio? = nil
+        audio: NotePayload.Audio? = nil,
+        speakers: [String: Any]? = nil
     ) -> [String: Any] {
         NotePayload.make(
             item: item,
@@ -91,8 +94,50 @@ struct NotePayloadTests {
             titleSource: NoteTitleResolver.displayTitleSource(for: item).rawValue,
             summary: summary,
             audio: audio,
+            speakers: speakers,
             formatter: seoulFormatter()
         )
+    }
+
+    private static func testSpeakersAreNullWithoutLabels() {
+        precondition(note(makeItem())["speakers"] is NSNull)
+    }
+
+    /// #973: who said what, for MCP clients.
+    private static func testSpeakersCarryNamesTurnsAndText() {
+        let transcript = "Shall we start? Yes, by Friday. Good, next."
+        let runs = [(0, "Shall we start?"), (1, "Yes, by Friday."), (0, "Good, next.")]
+        var words: [SpeakerTimeline.Word] = []
+        var segments: [SpeakerTimeline.Segment] = []
+        var time = 0.0
+        for (speaker, text) in runs {
+            let start = time
+            for word in text.split(separator: " ") {
+                words.append(.init(text: String(word), start: time, end: time + 0.9))
+                time += 1
+            }
+            segments.append(.init(start: start, end: time - 0.1, speaker: speaker))
+        }
+        guard case .labels(var labels) = NoteSpeakerLabels.make(
+            transcript: transcript, timeline: .init(duration: time, segments: segments, words: words)
+        ) else { preconditionFailure("no labels") }
+        let first = labels.speakers[0].id
+        labels.rename(first, to: "Mina")
+        let name: (NoteSpeakerLabels.Speaker?) -> String = { $0?.name ?? "Speaker \($0?.id ?? 0)" }
+
+        let speakers = NotePayload.speakers(labels, name: name, time: { "\(Int($0))s" })
+        let payload = note(makeItem(), speakers: speakers)["speakers"] as! [String: Any]
+
+        let people = payload["speakers"] as! [[String: Any]]
+        precondition(people.count == 2)
+        precondition(people[0]["id"] as? Int == first && people[0]["name"] as? String == "Mina")
+        precondition(people[1]["name"] is NSNull && people[1]["label"] as? String == "Speaker \(labels.speakers[1].id)")
+        let turns = payload["turns"] as! [[String: Any]]
+        precondition(turns.map { $0["text"] as? String } == ["Shall we start?", "Yes, by Friday.", "Good, next."])
+        precondition(turns[0]["speaker"] as? String == "Mina" && turns[0]["speaker_id"] as? Int == first)
+        precondition(turns[1]["start"] as? Double == 3 && turns[1]["overlaps"] as? Bool == false)
+        precondition((payload["text"] as? String)?.hasPrefix("Mina (0s)\nShall we start?") == true)
+        precondition(JSONSerialization.isValidJSONObject(payload), "goes out as JSON")
     }
 
     private static func testNoteCarriesDisplayTitleAndSummary() {

@@ -25,7 +25,9 @@ otherwise.
   models (about 801 MB) are pinned by commit and SHA-256 in
   `SpeakerLabelModel.swift` and downloaded only when the person asks. Labels
   are never part of the note: they are one file per note in
-  `SpeakerLabels/Notes/`, stay on this Mac, and are deleted with the note
+  `SpeakerLabels/Notes/`, sync as the note's `speakers` field, go to an MCP
+  client in `get_note` (#973, only when the person turned MCP on), and are
+  deleted with the note
   (files of notes that are gone are swept only while no archived history could
   bring them back). Turns on screen save what was typed when
   `SpeakerLabelController.saveTyping` is posted, before labels are replaced. A
