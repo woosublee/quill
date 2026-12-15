@@ -41,6 +41,7 @@ enum NotePayload {
         titleSource: String,
         summary: Summary?,
         audio: Audio?,
+        speakers: [String: Any]? = nil,
         formatter: ISO8601DateFormatter
     ) -> [String: Any] {
         [
@@ -53,9 +54,38 @@ enum NotePayload {
                 ["filename": $0.filename, "path": $0.path, "exists": $0.existsHere, "in_icloud": $0.inICloud] as [String: Any]
             } ?? NSNull(),
             "summary": summary.map { ["markdown": $0.markdown, "is_stale": $0.isStale] as [String: Any] } ?? NSNull(),
+            "speakers": speakers ?? NSNull(),
             "transcript": item.postProcessedTranscript,
             "raw_transcript": item.rawTranscript,
             "context": item.contextSummary,
+        ]
+    }
+
+    /// A note's speaker labels (#973): each speaker's number, the name
+    /// given to it (null until named) and the name the app shows; each
+    /// turn's speaker (null when unknown), its start and end in seconds from
+    /// the recording's start, whether someone talks over it, and its text;
+    /// and the transcript with names and times, as Copy gives it.
+    static func speakers(
+        _ labels: NoteSpeakerLabels,
+        name: (NoteSpeakerLabels.Speaker?) -> String,
+        time: @escaping (Double) -> String
+    ) -> [String: Any] {
+        [
+            "speakers": labels.speakers.map { speaker -> [String: Any] in
+                ["id": speaker.id, "name": speaker.name.map { $0 as Any } ?? NSNull(), "label": name(speaker)]
+            },
+            "turns": labels.turnTexts.filter { !$0.text.isEmpty }.map { turn, text -> [String: Any] in
+                [
+                    "speaker_id": turn.speaker.map { $0 as Any } ?? NSNull(),
+                    "speaker": name(labels.speaker(turn.speaker)),
+                    "start": turn.start,
+                    "end": turn.end,
+                    "overlaps": turn.overlaps,
+                    "text": text,
+                ]
+            },
+            "text": labels.namedText(name: name, time: time),
         ]
     }
 

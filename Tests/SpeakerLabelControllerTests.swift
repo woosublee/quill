@@ -19,6 +19,7 @@ struct SpeakerLabelControllerTests {
         try await testTypingInTurns()
         try await testUndoAfterTyping()
         try await testHiding()
+        try await testShownLabelsForANoteNotOnScreen()
         try await testDeletingLabels()
         try await testFailedSaves()
         try await testLabelsFromAnotherDevice()
@@ -433,6 +434,25 @@ struct SpeakerLabelControllerTests {
         precondition(app.labels(id)?.isHidden == true)
         app.controller.setHidden(false, for: id)
         precondition(app.labels(id)?.isHidden == false)
+    }
+
+    /// MCP `get_note` reads them for a note that isn't open (#973).
+    @MainActor
+    static func testShownLabelsForANoteNotOnScreen() async throws {
+        let root = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (app, id) = try await labelled(root)
+        let other = App(root)
+        precondition(other.controller.shownLabels(for: id, transcript: transcript)?.turns.count == 3,
+                     "read from the saved file")
+        let edited = transcript + " 끝"
+        precondition(other.controller.shownLabels(for: id, transcript: edited)?.fits(edited) == true,
+                     "fitted to a transcript changed since they were saved")
+        precondition(other.controller.shownLabels(for: UUID(), transcript: transcript) == nil, "none for another note")
+        app.controller.setHidden(true, for: id)
+        precondition(app.controller.shownLabels(for: id, transcript: transcript) == nil, "none while hidden")
+        precondition(App(root).controller.shownLabels(for: id, transcript: transcript) == nil,
+                     "hidden is saved too")
     }
 
     @MainActor
