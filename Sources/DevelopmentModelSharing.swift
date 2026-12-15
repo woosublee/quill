@@ -44,10 +44,29 @@ enum DevelopmentModelSharing {
     }
 
     @discardableResult
-    static func apply(production: URL, development: URL, ignoresProduction: Bool, models: Models) -> Result {
+    static func apply(
+        production: URL, development: URL, ignoresProduction: Bool, models: Models,
+        afterLink: (String) -> Void = { _ in }
+    ) -> Result {
         var record = currentLinks(in: development)
+        var result = link(
+            production: production, development: development, ignoresProduction: ignoresProduction,
+            models: models, record: &record, afterLink: afterLink)
+        // A link the record doesn't hold couldn't be found again, so it isn't kept.
+        if !save(record, in: development), !result.linked.isEmpty {
+            for path in result.linked {
+                try? FileManager.default.removeItem(at: development.appendingPathComponent(path))
+            }
+            result.linked = []
+        }
+        return result
+    }
+
+    private static func link(
+        production: URL, development: URL, ignoresProduction: Bool, models: Models,
+        record: inout [String: FileID], afterLink: (String) -> Void
+    ) -> Result {
         var result = Result()
-        defer { save(record, in: development) }
 
         if ignoresProduction {
             let speakerPrefix = "\(speakerFolder)/\(models.speakerFolderName)/"
@@ -74,18 +93,25 @@ enum DevelopmentModelSharing {
 
         func linkAll(_ paths: [String]) -> Bool {
             var made: [String] = []
+            func undo() -> Bool {
+                for path in made {
+                    try? FileManager.default.removeItem(at: development.appendingPathComponent(path))
+                    record[path] = nil
+                }
+                return false
+            }
             for path in paths {
                 guard let id = link(production.appendingPathComponent(path), development.appendingPathComponent(path))
-                else {
-                    for path in made {
-                        try? FileManager.default.removeItem(at: development.appendingPathComponent(path))
-                        record[path] = nil
-                    }
-                    return false
-                }
+                else { return undo() }
                 record[path] = id
                 made.append(path)
+                afterLink(path)
             }
+            // Quill replaced a file while they were linked: they may come from
+            // two versions, so none is kept.
+            guard paths.allSatisfy({
+                fileID(production.appendingPathComponent($0)) == record[$0]
+            }) else { return undo() }
             return true
         }
 
@@ -154,15 +180,16 @@ enum DevelopmentModelSharing {
         return record.filter { path, id in fileID(development.appendingPathComponent(path)) == id }
     }
 
-    private static func save(_ record: [String: FileID], in development: URL) {
+    /// False when the record couldn't be written.
+    private static func save(_ record: [String: FileID], in development: URL) -> Bool {
         let url = development.appendingPathComponent(recordName)
         guard !record.isEmpty else {
             try? FileManager.default.removeItem(at: url)
-            return
+            return true
         }
-        guard let data = try? JSONEncoder().encode(record) else { return }
+        guard let data = try? JSONEncoder().encode(record) else { return false }
         try? FileManager.default.createDirectory(at: development, withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+        return (try? data.write(to: url, options: .atomic)) != nil
     }
 
     // MARK: Files

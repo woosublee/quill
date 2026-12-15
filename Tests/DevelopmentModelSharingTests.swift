@@ -15,6 +15,8 @@ struct DevelopmentModelSharingTests {
         try testIgnoringQuillRemovesOnlyItsLinks()
         try testIgnoringQuillRemovesLinksAfterQuillReplacedItsCopy()
         try testRelinksAtTheNextLaunchAfterDeleting()
+        try testDropsAModelQuillReplacedWhileLinking()
+        try testKeepsNoLinksWhenTheRecordCantBeSaved()
         print("DevelopmentModelSharingTests passed")
     }
 
@@ -188,6 +190,44 @@ struct DevelopmentModelSharingTests {
             try FileManager.default.removeItem(at: dev.appendingPathComponent("LocalWhisper/Models/ggml-test.bin"))
 
             check(apply(quill, dev).linked == ["LocalWhisper/Models/ggml-test.bin"], "linked again")
+        }
+    }
+
+    /// Quill updates a model of two files while Quill Dev links them.
+    private static func testDropsAModelQuillReplacedWhileLinking() throws {
+        try withFolders { quill, dev in
+            try write("v1 one", to: quill, "LocalAI/Models/split-1.gguf")
+            try write("v1 two", to: quill, "LocalAI/Models/split-2.gguf")
+
+            let result = DevelopmentModelSharing.apply(
+                production: quill, development: dev, ignoresProduction: false, models: models,
+                afterLink: { path in
+                    guard path == "LocalAI/Models/split-2.gguf" else { return }
+                    try? write("v2 one", to: quill, "LocalAI/Models/split-1.gguf.download")
+                    _ = try? FileManager.default.replaceItemAt(
+                        quill.appendingPathComponent("LocalAI/Models/split-1.gguf"),
+                        withItemAt: quill.appendingPathComponent("LocalAI/Models/split-1.gguf.download"))
+                })
+
+            check(result.linked.isEmpty, "a model whose files changed while linking isn't kept")
+            check(!exists(dev, "LocalAI/Models/split-1.gguf") && !exists(dev, "LocalAI/Models/split-2.gguf"),
+                  "neither file is left")
+            check(shared(dev).isEmpty, "nothing recorded")
+            check(apply(quill, dev).linked.count == 2, "linked whole at the next launch")
+        }
+    }
+
+    private static func testKeepsNoLinksWhenTheRecordCantBeSaved() throws {
+        try withFolders { quill, dev in
+            try write("whisper", to: quill, "LocalWhisper/Models/ggml-test.bin")
+            // A folder where the record goes: it can't be written.
+            try FileManager.default.createDirectory(
+                at: dev.appendingPathComponent(DevelopmentModelSharing.recordName), withIntermediateDirectories: true)
+            try write("x", to: dev, "\(DevelopmentModelSharing.recordName)/keep")
+
+            check(apply(quill, dev).linked.isEmpty, "no link it couldn't find again")
+            check(!exists(dev, "LocalWhisper/Models/ggml-test.bin"), "the link is removed")
+            try check(read(quill, "LocalWhisper/Models/ggml-test.bin") == "whisper", "Quill's file kept")
         }
     }
 
