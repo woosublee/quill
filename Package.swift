@@ -1,9 +1,11 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
     name: "QuillSparkleDependencies",
-    platforms: [.macOS(.v13), .iOS(.v16)],
+    // The Mac app builds from the Makefile and still runs on macOS 13; these
+    // are what FluidAudio, which QuillSpeakerPipeline needs, supports.
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .executable(name: "SparkleResolver", targets: ["SparkleResolver"]),
         // Shared with the iPhone app, which depends on this repository for it
@@ -18,10 +20,20 @@ let package = Package(
         .library(name: "QuillAudioFormatCore", targets: ["QuillAudioFormatCore"]),
         .library(name: "QuillNoteCore", targets: ["QuillNoteCore"]),
         .library(name: "QuillNoteUI", targets: ["QuillNoteUI"]),
-        .library(name: "QuillDesignTokens", targets: ["QuillDesignTokens"])
+        .library(name: "QuillDesignTokens", targets: ["QuillDesignTokens"]),
+        // Finding speakers (#190): the Mac's quill-speakers helper and the
+        // iPhone app. The Mac app itself never links it.
+        .library(name: "QuillSpeakerPipeline", targets: ["QuillSpeakerPipeline"])
     ],
     dependencies: [
-        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.2")
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.2"),
+        // v0.18.7, pinned by commit: a moved tag can't change the signed
+        // helper. Only the diarizer and speech parts are compiled.
+        .package(
+            url: "https://github.com/FluidInference/FluidAudio.git",
+            revision: "a4a2679591e9c9c2fa73c417f60c5cdc1930bdfb",
+            traits: ["Diarizer"]
+        )
     ],
     targets: [
         .executableTarget(
@@ -94,6 +106,12 @@ let package = Package(
         .target(
             name: "QuillDesignTokens",
             path: "Packages/QuillDesignTokens/Sources",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+        .target(
+            name: "QuillSpeakerPipeline",
+            dependencies: ["QuillNoteCore", .product(name: "FluidAudio", package: "FluidAudio")],
+            path: "Packages/QuillSpeakerPipeline/Sources",
             swiftSettings: [.swiftLanguageMode(.v6)]
         )
     ],

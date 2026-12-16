@@ -31,6 +31,7 @@ struct SpeakerLabelControllerTests {
         try await testCancelledNoteLeavesTheLine()
         testStore()
         testHelperProgress()
+        testPipelineRules()
         print("SpeakerLabelControllerTests passed")
     }
 
@@ -893,13 +894,36 @@ struct SpeakerLabelControllerTests {
                      "only note files are swept")
     }
 
+    /// The cuts and the word-time check both apps run (#190).
+    static func testPipelineRules() {
+        let rate = SpeakerPipelineRules.sampleRate
+        precondition(SpeakerPipelineRules.windows([]).isEmpty)
+        precondition(SpeakerPipelineRules.windows([Float](repeating: 0.5, count: 90 * rate)) == [0..<(90 * rate)],
+                     "a short recording is one window")
+        // Loud everywhere but a quiet tenth of a second 115 s in.
+        var audio = [Float](repeating: 0.5, count: 300 * rate)
+        let quiet = 115 * rate
+        for index in quiet..<(quiet + rate / 10) { audio[index] = 0 }
+        let windows = SpeakerPipelineRules.windows(audio)
+        precondition(windows.first == 0..<(quiet + rate / 20), "cut in the quiet part of the last ten seconds")
+        precondition(windows.allSatisfy { $0.count <= 120 * rate }, "no window longer than two minutes")
+        precondition(windows.last?.upperBound == audio.count && zip(windows, windows.dropFirst()).allSatisfy {
+            $0.upperBound == $1.lowerBound
+        }, "the windows cover the recording without gaps")
+
+        precondition(SpeakerPipelineRules.letters("안녕, 3 people!") == 9)
+        precondition(SpeakerPipelineRules.hasEnoughWordTimes(recognizedLetters: 100, timedLetters: 80))
+        precondition(!SpeakerPipelineRules.hasEnoughWordTimes(recognizedLetters: 100, timedLetters: 79))
+        precondition(SpeakerPipelineRules.hasEnoughWordTimes(recognizedLetters: 0, timedLetters: 0))
+    }
+
     static func testHelperProgress() {
-        precondition(SpeakerLabelRuntime.modelLanguage("ko") == "ko")
-        precondition(SpeakerLabelRuntime.modelLanguage("zh-Hans") == "zh" && SpeakerLabelRuntime.modelLanguage("zh_TW") == "zh")
-        precondition(SpeakerLabelRuntime.modelLanguage("auto") == nil && SpeakerLabelRuntime.modelLanguage("") == nil)
-        precondition(SpeakerLabelRuntime.modelLanguage(nil) == nil)
-        precondition(["ko", "en-US", "zh-Hans", "auto", nil].allSatisfy { SpeakerLabelRuntime.supports(language: $0) })
-        precondition(["ru", "he", "th-TH"].allSatisfy { !SpeakerLabelRuntime.supports(language: $0) })
+        precondition(SpeakerPipelineRules.modelLanguage("ko") == "ko")
+        precondition(SpeakerPipelineRules.modelLanguage("zh-Hans") == "zh" && SpeakerPipelineRules.modelLanguage("zh_TW") == "zh")
+        precondition(SpeakerPipelineRules.modelLanguage("auto") == nil && SpeakerPipelineRules.modelLanguage("") == nil)
+        precondition(SpeakerPipelineRules.modelLanguage(nil) == nil)
+        precondition(["ko", "en-US", "zh-Hans", "auto", nil].allSatisfy { SpeakerPipelineRules.supports(language: $0) })
+        precondition(["ru", "he", "th-TH"].allSatisfy { !SpeakerPipelineRules.supports(language: $0) })
         precondition(SpeakerLabelRuntime.progress(inLine: "progress 0.250") == 0.25)
         for line in ["progress", "progress x", "progress 2", "error audio", ""] {
             precondition(SpeakerLabelRuntime.progress(inLine: line) == nil, line)

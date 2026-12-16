@@ -21,9 +21,12 @@ otherwise.
 - `Sources/SpeakerLabel*.swift`, `Sources/SpeakerTranscriptView.swift`, and
   `Helpers/QuillSpeakers/`: speaker labels (#190). The helper is its own Swift
   package because FluidAudio needs macOS 14 (Apple silicon only); the app runs
-  it like `whisper-cli`, and shows no speaker button where it can't run. Both
-  models (about 801 MB) are pinned by commit and SHA-256 in
-  `SpeakerLabelModel.swift` and downloaded only when the person asks. Labels
+  it like `whisper-cli`, and shows no speaker button where it can't run. The
+  helper only reads its arguments and writes the result: the work is
+  `Packages/QuillSpeakerPipeline` (below), which the iPhone runs in its app.
+  Both models (about 801 MB) are pinned by commit and SHA-256 in
+  `QuillNoteCore`'s `SpeakerLabelModel` and downloaded only when the person
+  asks. Labels
   are never part of the note: they are one file per note in
   `SpeakerLabels/Notes/`, sync as the note's `speakers` field, go to an MCP
   client in `get_note` (#973, only when the person turned MCP on), and are
@@ -186,10 +189,20 @@ otherwise.
   (`CanonicalAudioFileConversion`; the Mac uses it for on-device
   transcription of an import). Recording, journaling, recovery, chunking,
   and the import sheet stay in `Sources/`.
+- `Packages/QuillSpeakerPipeline/`: finding speakers in a recording (#190)
+  with FluidAudio, for the Mac's `quill-speakers` helper and the iPhone app.
+  The Mac app never links it (FluidAudio needs macOS 14); only the root
+  `Package.swift` builds it, which is why that package says macOS 14 and
+  iOS 17. FluidAudio is pinned by commit there, with only its `Diarizer`
+  trait.
 - `Packages/QuillNoteCore/`: note data and rules shared with the iPhone app:
   a note's speaker labels (`NoteSpeakerLabels`, #190: the model's speakers and
   timed words put on the note's own transcript, corrections, and
-  `fitted(to:)`, which moves them to an edited or new transcript), what is kept
+  `fitted(to:)`, which moves them to an edited or new transcript), the speaker
+  models' files, download, and checks (`SpeakerLabelModel`,
+  `SpeakerLabelModelStore`, `SpeakerLabelModelInstaller`), how a recording
+  goes through them (`SpeakerPipelineRules`: two-minute windows cut at a
+  quiet moment, the model's language, and the 80% word-time check), what is kept
   for a note (`NoteSpeakerRecord`: the labels and the speakers its summary
   used, each with the time it changed, so the later one wins; it syncs as the
   note's `speakers` bytes, so keep its keys), the names offered while naming

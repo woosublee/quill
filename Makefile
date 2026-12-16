@@ -74,7 +74,9 @@ SPEAKER_PACKAGE_DIR = Helpers/QuillSpeakers
 SPEAKER_BUILD_SCRIPT = BuildSupport/SpeakerRuntime/build-speaker-helper.sh
 SPEAKER_SCRATCH_DIR = $(BUILD_DIR)/speaker-helper
 SPEAKER_STAMP = $(if $(filter 1,$(SPEAKER_LABELS)),$(BUILD_DIR)/.speaker-helper)
-SPEAKER_SOURCES = $(shell find $(SPEAKER_PACKAGE_DIR)/Sources -name '*.swift' -type f | LC_ALL=C sort)
+# The helper builds QuillSpeakerPipeline and the modules it imports from the
+# root package.
+SPEAKER_SOURCES = $(shell find $(SPEAKER_PACKAGE_DIR)/Sources Packages/QuillSpeakerPipeline/Sources Packages/QuillNoteCore/Sources Packages/QuillUserIssueCore/Sources -name '*.swift' -type f | LC_ALL=C sort) Package.swift
 empty :=
 space := $(empty) $(empty)
 APP_EXECUTABLE = $(MACOS_DIR)/$(APP_NAME)
@@ -1164,7 +1166,7 @@ _test-transcription: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(FULL_SOURCE_TRANSC
 	@$(TEST_BUILD_DIR)/LocalAIModelStoreTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/LocalAIModel.swift Sources/LocalASRRequestFormat.swift Sources/LocalAIInstaller.swift Tests/LocalAIInstallerTests.swift -o $(TEST_BUILD_DIR)/LocalAIInstallerTests
 	@$(TEST_BUILD_DIR)/LocalAIInstallerTests
-	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/SpeakerLabelModel.swift Sources/SpeakerLabelRuntime.swift Sources/SpeakerLabelStore.swift Sources/SpeakerLabelController.swift Tests/SpeakerLabelControllerTests.swift -o $(TEST_BUILD_DIR)/SpeakerLabelControllerTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/SpeakerLabelRuntime.swift Sources/SpeakerLabelStore.swift Sources/SpeakerLabelController.swift Tests/SpeakerLabelControllerTests.swift -o $(TEST_BUILD_DIR)/SpeakerLabelControllerTests
 	@$(TEST_BUILD_DIR)/SpeakerLabelControllerTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/SpeakerTurnNavigator.swift Sources/SpeakerTurnSelection.swift Tests/SpeakerTurnNavigatorTests.swift -o $(TEST_BUILD_DIR)/SpeakerTurnNavigatorTests
 	@$(TEST_BUILD_DIR)/SpeakerTurnNavigatorTests

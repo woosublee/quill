@@ -3,21 +3,21 @@ import Foundation
 
 /// One file of the speaker-label models, pinned to a commit and checked by
 /// its SHA-256 before it's used.
-struct SpeakerLabelModelFile: Equatable, Sendable {
-    enum Source: Sendable {
+public struct SpeakerLabelModelFile: Equatable, Sendable {
+    public enum Source: Sendable {
         /// Nemotron 3 Diarization (OpenMDW 1.1): who speaks when.
         case speaker
         /// Cohere Transcribe 2.0 Nano (Apache 2.0): when each word is said.
         case word
 
-        var repository: String {
+        public var repository: String {
             switch self {
             case .speaker: "FluidInference/nemotron-3-diarization-coreml"
             case .word: "FluidInference/cohere-transcribe-2.0-nano-coreml"
             }
         }
 
-        var revision: String {
+        public var revision: String {
             switch self {
             case .speaker: "25a90f97f254428d4b30374b76af9c74fdee8327"
             case .word: "79acae34e5ca9a7f6c21615788db8fd67305423e"
@@ -25,30 +25,38 @@ struct SpeakerLabelModelFile: Equatable, Sendable {
         }
     }
 
-    let source: Source
-    let remotePath: String
+    public let source: Source
+    public let remotePath: String
     /// Where it goes below the model's folder.
-    let path: String
-    let bytes: Int64
-    let sha256: String
+    public let path: String
+    public let bytes: Int64
+    public let sha256: String
 
-    var downloadURL: URL {
+    public init(source: Source, remotePath: String, path: String, bytes: Int64, sha256: String) {
+        self.source = source
+        self.remotePath = remotePath
+        self.path = path
+        self.bytes = bytes
+        self.sha256 = sha256
+    }
+
+    public var downloadURL: URL {
         URL(string: "https://huggingface.co/\(source.repository)/resolve/\(source.revision)/\(remotePath)")!
     }
 }
 
 /// The two models speaker labels need (#190), downloaded and deleted as one.
-enum SpeakerLabelModel {
-    static let displayName = "Nemotron 3 Diarization"
+public enum SpeakerLabelModel {
+    public static let displayName = "Nemotron 3 Diarization"
     /// The most people the model tells apart in one recording.
-    static let maximumSpeakers = 8
+    public static let maximumSpeakers = 8
     /// The folder name changes with the files, so an app update never mixes
     /// versions.
-    static let folderName = "nemotron-3-diarization-1"
+    public static let folderName = "nemotron-3-diarization-1"
 
-    static var totalBytes: Int64 { files.reduce(0) { $0 + $1.bytes } }
+    public static var totalBytes: Int64 { files.reduce(0) { $0 + $1.bytes } }
 
-    static let files: [SpeakerLabelModelFile] = [
+    public static let files: [SpeakerLabelModelFile] = [
         .init(source: .speaker, remotePath: "learnable_sil_emb.bin", path: "speaker/learnable_sil_emb.bin", bytes: 2_048, sha256: "d4417b3c0eabdf7c47032fac2b5b5a7ee83d819a6ddda8fd8eaf74e2b5cc4ac7"),
         .init(source: .speaker, remotePath: "monolithic/v2/Nemotron3Diarizer_offline.mlmodelc/analytics/coremldata.bin", path: "speaker/Nemotron3Diarizer_offline.mlmodelc/analytics/coremldata.bin", bytes: 243, sha256: "491594df92282a4f2cef65e96d236e210a5c4627063e37e822ec858aaaad416d"),
         .init(source: .speaker, remotePath: "monolithic/v2/Nemotron3Diarizer_offline.mlmodelc/coremldata.bin", path: "speaker/Nemotron3Diarizer_offline.mlmodelc/coremldata.bin", bytes: 758, sha256: "8b790c919c65744648c17290a26d3371e0e55db655310e7f8445080757b0bf08"),
@@ -79,51 +87,51 @@ enum SpeakerLabelModel {
     ]
 }
 
-/// Where the models are on this Mac.
-struct SpeakerLabelModelStore: Sendable {
-    let rootDirectory: URL
-    let files: [SpeakerLabelModelFile]
+/// Where the models are on this device.
+public struct SpeakerLabelModelStore: Sendable {
+    public let rootDirectory: URL
+    public let files: [SpeakerLabelModelFile]
 
-    init(rootDirectory: URL, files: [SpeakerLabelModelFile] = SpeakerLabelModel.files) {
+    public init(rootDirectory: URL, files: [SpeakerLabelModelFile] = SpeakerLabelModel.files) {
         self.rootDirectory = rootDirectory
         self.files = files
     }
 
-    var modelDirectory: URL {
+    public var modelDirectory: URL {
         rootDirectory.appendingPathComponent(SpeakerLabelModel.folderName, isDirectory: true)
     }
 
     /// The download builds the folder here and moves it into place once every
     /// file has been checked, so `modelDirectory` is always complete.
-    var partialDirectory: URL {
+    public var partialDirectory: URL {
         rootDirectory.appendingPathComponent(SpeakerLabelModel.folderName + ".partial", isDirectory: true)
     }
 
-    var speakerModelDirectory: URL { modelDirectory.appendingPathComponent("speaker", isDirectory: true) }
-    var wordModelDirectory: URL { modelDirectory.appendingPathComponent("words", isDirectory: true) }
+    public var speakerModelDirectory: URL { modelDirectory.appendingPathComponent("speaker", isDirectory: true) }
+    public var wordModelDirectory: URL { modelDirectory.appendingPathComponent("words", isDirectory: true) }
 
     /// Every file is there with its size. Their contents were checked when
     /// they were downloaded.
-    var isInstalled: Bool {
+    public var isInstalled: Bool {
         files.allSatisfy { Self.size(of: modelDirectory.appendingPathComponent($0.path)) == $0.bytes }
     }
 
-    var hasPartial: Bool { FileManager.default.fileExists(atPath: partialDirectory.path) }
+    public var hasPartial: Bool { FileManager.default.fileExists(atPath: partialDirectory.path) }
 
-    func deletePartial() { try? FileManager.default.removeItem(at: partialDirectory) }
+    public func deletePartial() { try? FileManager.default.removeItem(at: partialDirectory) }
 
-    func delete() throws {
+    public func delete() throws {
         for directory in [modelDirectory, partialDirectory]
         where FileManager.default.fileExists(atPath: directory.path) {
             try FileManager.default.removeItem(at: directory)
         }
     }
 
-    static func size(of url: URL) -> Int64? {
+    public static func size(of url: URL) -> Int64? {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64
     }
 
-    static func sha256(of url: URL) throws -> String {
+    public static func sha256(of url: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hash = SHA256()
@@ -132,7 +140,7 @@ struct SpeakerLabelModelStore: Sendable {
     }
 }
 
-enum SpeakerLabelModelInstallError: Error, Equatable {
+public enum SpeakerLabelModelInstallError: Error, Equatable {
     case download
     /// A file isn't the one this version of Quill expects.
     case verification
@@ -141,19 +149,19 @@ enum SpeakerLabelModelInstallError: Error, Equatable {
 
 /// Downloads the models one file after another. A file already downloaded and
 /// checked is kept, so trying again continues where it stopped.
-struct SpeakerLabelModelInstaller: Sendable {
-    typealias Download = @Sendable (URL, URL, @escaping @Sendable (Int64) -> Void) async throws -> Void
+public struct SpeakerLabelModelInstaller: Sendable {
+    public typealias Download = @Sendable (URL, URL, @escaping @Sendable (Int64) -> Void) async throws -> Void
 
-    let store: SpeakerLabelModelStore
-    let download: Download
+    public let store: SpeakerLabelModelStore
+    public let download: Download
 
-    init(store: SpeakerLabelModelStore, download: @escaping Download = SpeakerLabelModelInstaller.urlSessionDownload) {
+    public init(store: SpeakerLabelModelStore, download: @escaping Download = SpeakerLabelModelInstaller.urlSessionDownload) {
         self.store = store
         self.download = download
     }
 
     /// `progress` gets the bytes downloaded so far, of `totalBytes`.
-    func install(progress: @escaping @Sendable (Int64) -> Void) async throws {
+    public func install(progress: @escaping @Sendable (Int64) -> Void) async throws {
         let manager = FileManager.default
         guard !store.isInstalled else { return }
         do { try manager.createDirectory(at: store.partialDirectory, withIntermediateDirectories: true) } catch {
@@ -208,7 +216,7 @@ struct SpeakerLabelModelInstaller: Sendable {
         return false
     }
 
-    static let urlSessionDownload: Download = { source, destination, progress in
+    public static let urlSessionDownload: Download = { source, destination, progress in
         let delegate = DownloadProgress(report: progress)
         let (file, response) = try await URLSession.shared.download(from: source, delegate: delegate)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
