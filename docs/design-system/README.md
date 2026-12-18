@@ -48,7 +48,7 @@ Quill은 말로 쓰는 노트 앱입니다. 화면은 조용하고, 녹음 중�
 
 - 반경 단계: `radius-3`(정지 사각형·요약 하이라이트) → `radius-6`(작은 컨트롤) → `radius-7`(Mac 노트 목록의 26pt 컨트롤: 검색창, 소스·모델 선택) → `radius-8`(행·선택 카드) → `radius-9`(배너·토스트) → `radius-10`(설정 카드·오버레이 토스트) → `radius-12`(녹음 오버레이 아래 모서리·오디오 카드) → `radius-16`(iPhone 카드·패널, Mac 권한 안내 창) → `radius-18`(유리 캡슐) → `radius-20`(iPhone 녹음 선반) → `radius-26`(회의 알림). 알약·배지는 `radius-capsule`. 오버레이처럼 화면 위에 뜨는 것은 연속 곡률(`.continuous`)을 씁니다.
 - 카드 스타일은 역할이 있을 때만: 설정 카드, 선택 카드, 배너, 토스트. 노트 본문에는 카드 없음.
-- 유리(재질)는 노트 사이드바(`.ultraThinMaterial`), 삭제 알림 캡슐, 노트 툴바 캡슐에만. macOS 26 이상은 `glassEffect`, 투명도 줄이기에서는 `surface-window`로 불투명하게.
+- 유리(재질)는 노트 사이드바(`.ultraThinMaterial`), 삭제 알림 캡슐, 노트 툴바 캡슐, 노트 탭(전사문·요약)에서 고른 알약에만(#978). macOS 26 이상은 `glassEffect`, 투명도 줄이기에서는 `surface-window`로 불투명하게.
 - 그림자는 다섯 가지뿐: `shadow-banner`, `shadow-row-selected`, `shadow-toast`, `shadow-glass`, `shadow-record`.
 
 ## 움직임

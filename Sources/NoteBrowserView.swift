@@ -3414,45 +3414,23 @@ private struct NoteDetailView: View {
 
     // MARK: Content
 
-    private static let tabIndicatorRoom = "\u{2002}\u{2002}"
-
+    /// Shown only with a Summary tab.
     private var contentModePicker: some View {
-        Picker("Note Content", selection: userContentModeSelection) {
-            // Room for the sign drawn inside a segment (before "Transcript",
-            // after "Summary") is always kept, on both sides so the title
-            // stays centered, so neither segment changes width when a sign
-            // comes or goes (for example when a retranscription starts).
-            (Text(verbatim: Self.tabIndicatorRoom) + Text("Transcript") + Text(verbatim: Self.tabIndicatorRoom))
-                .tag(NoteContentMode.transcript)
-            if showsSummaryTab {
-                (Text(verbatim: Self.tabIndicatorRoom) + Text("Summary") + Text(verbatim: Self.tabIndicatorRoom))
-                    .tag(NoteContentMode.summary)
-            }
-        }
-        .labelsHidden()
-        .pickerStyle(.segmented)
-        .controlSize(.small)
-        // Sized to its segments, so the sign sits inside "Summary", the last one.
-        .fixedSize()
-        .overlay(alignment: .trailing) {
-            summaryTabIndicator
-                .padding(.trailing, 9)
-                .allowsHitTesting(false)
-        }
-        // "Transcript" is the first segment, so its sign sits at the leading edge.
-        .overlay(alignment: .leading) {
+        NoteContentTabs(
+            mode: userContentModeSelection,
+            transcript: localizedCatalogString("Transcript"),
+            summary: localizedCatalogString("Summary"),
+            label: localizedCatalogString("Note Content")
+        ) {
             transcriptTabIndicator
-                .padding(.leading, 9)
-                .allowsHitTesting(false)
+        } summarySign: {
+            summaryTabIndicator
         }
-        .frame(maxWidth: 220)
-        .accessibilityLabel("Note Content")
         .frame(maxWidth: .infinity)
         .padding(.horizontal, QuillSpacing.space40)
         .padding(.top, QuillSpacing.space12)
         .padding(.bottom, QuillSpacing.space4)
     }
-
 
     /// While the Summary tab is open: a spinner when the note is being
     /// retranscribed, a dot when a new transcript waits to be chosen.
@@ -4740,10 +4718,10 @@ private struct NoteDetailView: View {
     }
 
     private func switchToSummaryTab(unless cancelled: @escaping () -> Bool = { false }) {
-        // The Summary segment is only added to the picker once showsSummaryTab
-        // flips true. Selecting it in the same update as its first appearance
-        // can be dropped by the underlying segmented control, so defer the
-        // selection to the next run loop turn once the segment already exists.
+        // The tabs are only added once showsSummaryTab flips true. Selecting
+        // Summary in the same update as their first appearance can be dropped
+        // by the underlying system control, so defer the selection to the
+        // next run loop turn once they already exist.
         DispatchQueue.main.async {
             guard !cancelled() else { return }
             selectedContentMode = .summary

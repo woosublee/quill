@@ -566,6 +566,18 @@ public enum QuillControlSize {
     public static let noteToolbarButton = noteToolbarButtonIPhone
     #endif
 
+    /// `size-note-tab`: the height of a note's Transcript or Summary tab,
+    /// inside their track, where the system doesn't draw them. The iPhone's
+    /// grows with Dynamic Type.
+    public static let noteTabMac: CGFloat = 20
+    public static let noteTabIPhone: CGFloat = touchMin
+
+    #if os(macOS)
+    public static let noteTab = noteTabMac
+    #else
+    public static let noteTab = noteTabIPhone
+    #endif
+
     /// `size-status-progress`: the width of a work-status progress bar.
     public static let statusProgress: CGFloat = 200
 
@@ -644,6 +656,8 @@ public enum QuillControlSize {
         ("size-note-toolbar", noteToolbar),
         ("size-note-toolbar-button", noteToolbarButtonMac),
         ("size-note-toolbar-button-iphone", noteToolbarButtonIPhone),
+        ("size-note-tab", noteTabMac),
+        ("size-note-tab-iphone", noteTabIPhone),
         ("size-status-progress", statusProgress),
         ("size-touch-min", touchMin),
         ("size-note-row", noteRow),
@@ -1203,6 +1217,8 @@ public struct QuillCurve: Sendable, Equatable {
     /// `motion-setup-choice`: the setup screen's processing choice
     /// changing.
     public static let setupChoice = QuillCurve(.spring(dampingFraction: 1, blendDuration: 0), duration: 0.35)
+    /// `motion-note-tab`: the pill sliding to a note's other tab.
+    public static let noteTab = QuillCurve(.spring(dampingFraction: 0.8, blendDuration: 0), duration: 0.32)
     /// `motion-comparison-push`: a Keep/Use choice pushing the other side
     /// away.
     public static let comparisonPush = QuillCurve(.timingCurve(0.2, 0.8, 0.2, 1), duration: 0.55)
@@ -1231,6 +1247,7 @@ public struct QuillCurve: Sendable, Equatable {
         ("motion-initializing-dots", initializingDots),
         ("motion-meeting-reminder", meetingReminder),
         ("motion-setup-choice", setupChoice),
+        ("motion-note-tab", noteTab),
         ("motion-comparison-push", comparisonPush),
         ("motion-comparison-settle", comparisonSettle),
         ("motion-spinner-row", spinnerRow),
