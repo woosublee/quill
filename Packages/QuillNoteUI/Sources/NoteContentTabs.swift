@@ -129,6 +129,8 @@ struct NoteContentTabsFallback: View {
 
     private func tab(_ tab: NoteContentMode, title: String) -> some View {
         Button {
+            // As a picker: pressing the open tab isn't a choice.
+            guard mode != tab else { return }
             withAnimation(reduceMotion ? nil : QuillCurve.noteTab.animation) { pill = tab }
             mode = tab
         } label: {

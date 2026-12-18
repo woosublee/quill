@@ -310,7 +310,7 @@ struct MeetingSummaryUIContractTests {
         precondition(tabs.contains("return room + title + room"), "a system tab's width never depends on its sign")
         precondition(tabs.contains(".padding(.horizontal, QuillSpacing.space24)\n                .frame(minHeight: QuillControlSize.noteTab)"), "nor does a drawn one's")
         precondition(!tabs.contains("accentColor"), "the open tab is neutral")
-        precondition(tabs.contains("withAnimation(reduceMotion ? nil : QuillCurve.noteTab.animation) { pill = tab }\n            mode = tab"), "only a press slides the pill, and not under Reduce Motion")
+        precondition(tabs.contains("guard mode != tab else { return }\n            withAnimation(reduceMotion ? nil : QuillCurve.noteTab.animation) { pill = tab }\n            mode = tab"), "only a press slides the pill, and not under Reduce Motion")
         precondition(tabs.contains(".accessibilityAddTraits(mode == tab ? .isSelected : [])"), "VoiceOver reads which tab is open")
         // The summary column keeps its width whatever notices show (it used
         // to shrink to its widest row during a retranscription).
