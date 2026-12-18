@@ -1,4 +1,5 @@
 import Foundation
+import QuillNoteCore
 
 extension DevelopmentModelSharing {
     /// Runs in Quill Dev only, before any model store looks at its folder.
