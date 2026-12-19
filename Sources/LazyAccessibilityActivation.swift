@@ -64,18 +64,26 @@ enum LazyAccessibilityActivationCore {
         return results
     }
 
-    /// VS Code can acknowledge the first opt-in but still expose an empty selection.
-    /// A second request after the editor has initialized lets subsequent selections through.
+    /// An app that is still launching doesn't answer, so it is asked again a
+    /// few times. VS Code can acknowledge the first request but still expose an
+    /// empty selection, so it gets a second one once its editor has started.
     static func prepare(
         bundleIdentifier: String?,
-        activate: @escaping @Sendable () -> Void,
-        schedule: (TimeInterval, @escaping @Sendable () -> Void) -> Void
+        activate: @escaping @Sendable () -> Bool,
+        schedule: @escaping @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void
     ) {
-        activate()
-        if bundleIdentifier == "com.microsoft.VSCode" {
-            schedule(2.5, activate)
+        @Sendable func attempt(retriesLeft: Int, asksAgain: Bool) {
+            if activate() {
+                guard asksAgain else { return }
+                schedule(retryDelay) { attempt(retriesLeft: retriesLeft, asksAgain: false) }
+            } else if retriesLeft > 0 {
+                schedule(retryDelay) { attempt(retriesLeft: retriesLeft - 1, asksAgain: asksAgain) }
+            }
         }
+        attempt(retriesLeft: 3, asksAgain: bundleIdentifier == "com.microsoft.VSCode")
     }
+
+    static let retryDelay: TimeInterval = 2.5
 
     static func isElectronBundle(at bundleURL: URL?, fileExists: (String) -> Bool) -> Bool {
         guard let bundleURL else { return false }
@@ -159,15 +167,17 @@ enum LazyAccessibilityActivation {
         }
     }
 
-    /// Check trust, focus and cancellation again on every attempt, including the delayed one.
-    private static func activate(app: NSRunningApplication, processIdentifier: pid_t, request: LazyAccessibilityRequest) {
+    /// Check trust, focus and cancellation again on every attempt, including
+    /// the delayed ones. False when the app didn't answer.
+    private static func activate(app: NSRunningApplication, processIdentifier: pid_t, request: LazyAccessibilityRequest) -> Bool {
         func canWrite() -> Bool {
             request.allowsWrite(
                 isTrusted: AXIsProcessTrusted(),
                 isCurrentTarget: app.isActive && isSameRunningApp(app)
             )
         }
-        guard canWrite() else { return }
+        guard canWrite() else { return true }
+        var answered = true
         let appElement = AXUIElementCreateApplication(processIdentifier)
         AXUIElementSetMessagingTimeout(appElement, messagingTimeout)
         LazyAccessibilityActivationCore.activate(
@@ -179,9 +189,12 @@ enum LazyAccessibilityActivation {
             },
             canWrite: canWrite,
             setTrue: { attribute in
-                // A busy app is left alone until it comes to the front again:
-                // whose setting it was couldn't be told when restoring it.
-                guard let wasOn = isOn(attribute, in: appElement) else { return false }
+                // A busy app is left alone for now: whose setting it was
+                // couldn't be told when restoring it.
+                guard let wasOn = isOn(attribute, in: appElement) else {
+                    answered = false
+                    return false
+                }
                 // Reading can take a moment, in which the app may have changed.
                 guard canWrite() else { return false }
                 let result = AXUIElementSetAttributeValue(appElement, attribute as CFString, kCFBooleanTrue)
@@ -191,5 +204,6 @@ enum LazyAccessibilityActivation {
                 return result == .success
             }
         )
+        return answered
     }
 }

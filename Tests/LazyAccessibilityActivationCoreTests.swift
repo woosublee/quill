@@ -60,43 +60,29 @@ struct LazyAccessibilityActivationCoreTests {
         TestSupport.expectEqual(writes, ["AXManualAccessibility"])
     }
 
-    private static func testVSCodeRetry() {
-        for cancel in [false, true] {
-            let request = LazyAccessibilityRequest()
-            let writes = OSAllocatedUnfairLock(initialState: [String]())
-            var retry: (@Sendable () -> Void)?
-            core.prepare(
-                bundleIdentifier: "com.microsoft.VSCode",
-                activate: {
-                    core.activate(
-                        bundleIdentifier: "com.microsoft.VSCode",
-                        isElectronApp: { true },
-                        canWrite: { request.allowsWrite(isTrusted: true, isCurrentTarget: true) },
-                        setTrue: { attribute in
-                            writes.withLock { $0.append(attribute) }
-                            return true
-                        }
-                    )
-                },
-                schedule: { delay, work in
-                    TestSupport.expectEqual(delay, 2.5)
-                    TestSupport.expect(retry == nil, "Only one retry should be scheduled")
-                    retry = work
-                }
-            )
-            TestSupport.expectEqual(writes.withLock { $0 }, ["AXManualAccessibility"])
-            TestSupport.expect(retry != nil, "VS Code needs a delayed opt-in even after a successful write")
-            if cancel { request.cancel() }
-            retry?()
-            let expected = Array(repeating: "AXManualAccessibility", count: cancel ? 1 : 2)
-            TestSupport.expectEqual(writes.withLock { $0 }, expected)
-        }
+    /// Runs the delayed attempts right away and counts them all.
+    private static func attempts(_ bundleIdentifier: String?, answers: [Bool]) -> Int {
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        core.prepare(
+            bundleIdentifier: bundleIdentifier,
+            activate: { count.withLock { $0 += 1; return $0 <= answers.count ? answers[$0 - 1] : true } },
+            schedule: { delay, work in
+                TestSupport.expectEqual(delay, core.retryDelay)
+                work()
+            }
+        )
+        return count.withLock { $0 }
+    }
 
+    private static func testVSCodeRetry() {
+        TestSupport.expectEqual(attempts("com.microsoft.VSCode", answers: [true, true]), 2)
         for bundle in ["com.google.Chrome", "com.microsoft.VSCodeOther", "com.example.editor", nil] {
-            core.prepare(bundleIdentifier: bundle, activate: {}, schedule: { _, _ in
-                fatalError("Only VS Code should receive a delayed retry")
-            })
+            TestSupport.expectEqual(attempts(bundle, answers: [true]), 1)
         }
+        // Still launching: asked again until it answers, at most three times.
+        TestSupport.expectEqual(attempts("com.google.Chrome", answers: [false, false, true]), 3)
+        TestSupport.expectEqual(attempts("com.google.Chrome", answers: [false, false, false, false, false]), 4)
+        TestSupport.expectEqual(attempts("com.microsoft.VSCode", answers: [false, true, true]), 3)
     }
 
     private static func testNativeAppIsNeverWritten() {
