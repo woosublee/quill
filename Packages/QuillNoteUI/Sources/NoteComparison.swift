@@ -406,7 +406,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
                 .frame(minHeight: QuillControlSize.touchMin)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(NoteComparisonButtonStyle())
             .accessibilityAddTraits(isShown ? .isSelected : [])
         }
         return Group {
@@ -709,8 +709,8 @@ private struct DimmedWhenSlow: ViewModifier {
     }
 }
 
-/// Dims a press, and leaves a disabled button to `NoteComparisonButton`: the
-/// plain style dims it at once.
+/// Dims a press. The plain style also dims a disabled button at once; here
+/// `DimmedWhenSlow` does, so a short save doesn't flash.
 private struct NoteComparisonButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.7 : 1)

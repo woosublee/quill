@@ -52,6 +52,13 @@ public struct NoteTranscriptComparison: View {
         let currentTurns: [NoteComparisonTurn]?
     }
 
+    /// Also runs again when a choice couldn't be saved, since the note's
+    /// speakers may have changed during the save.
+    private struct FittingTask: Equatable {
+        let input: FittingInput
+        let isChosen: Bool
+    }
+
     private struct Fitted {
         let input: FittingInput
         let turns: [NoteComparisonTurn]?
@@ -134,8 +141,8 @@ public struct NoteTranscriptComparison: View {
             }
             .quillTextStyle(.transcript)
         }
-        .task(id: input) {
-            guard currentTurns != nil, chosen == nil else { return }
+        .task(id: FittingTask(input: input, isChosen: chosen != nil)) {
+            guard currentTurns != nil, chosen == nil, fitted?.input != input else { return }
             let turns = await fitTurns()
             if !Task.isCancelled { fitted = Fitted(input: input, turns: turns) }
         }
