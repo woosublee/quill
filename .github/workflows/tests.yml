@@ -16,9 +16,9 @@ concurrency:
 jobs:
   test-shards:
     name: ${{ matrix.name }}
-    # The image macos-latest resolves to today, named so a label move can't
-    # change the toolchain under the tests. Bump all three jobs together.
-    runs-on: macos-26
+    # The same image the release workflows build on (#989), so what is tested
+    # is what ships. Bump all three jobs and those workflows together.
+    runs-on: xcode-27
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -56,7 +56,7 @@ jobs:
 
   localization:
     name: Localization bundle
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 25
 
     steps:
@@ -82,7 +82,7 @@ jobs:
 
   repository-validation:
     name: Repository validation
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 10
 
     steps:
