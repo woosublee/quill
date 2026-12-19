@@ -1,11 +1,13 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 
 extension View {
-    /// Opening a sheet should not put a focus ring on its first control, as
-    /// in the note window (`AppDelegate.clearInitialFocus`). Tab still moves
-    /// keyboard focus there.
-    func clearsInitialFocus() -> some View {
+    /// Opening a sheet or popover on the Mac should not put a focus ring on
+    /// its first control (#994). Tab still moves keyboard focus there. Not
+    /// for one that opens on a text field to type in. `onExitCommand` needs
+    /// focus, so Escape has to come from a `.cancelAction` button instead.
+    public func clearsInitialFocus() -> some View {
         background(InitialFocusClearer().accessibilityHidden(true))
     }
 }
@@ -29,3 +31,4 @@ private struct InitialFocusClearer: NSViewRepresentable {
         }
     }
 }
+#endif

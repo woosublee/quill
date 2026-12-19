@@ -1302,6 +1302,7 @@ private struct CalendarSelectionSheet: View {
         }
         .padding(20)
         .frame(width: 420)
+        .clearsInitialFocus()
         .onAppear {
             if provider == .apple {
                 appState.reloadAppleCalendars()

@@ -1,6 +1,7 @@
 import Combine
 import QuillAudioFormatCore
 import QuillNoteCore
+import QuillNoteUI
 import SwiftUI
 
 /// Calendar choice for one audio import: the file's recording time, the
@@ -216,6 +217,7 @@ struct AudioImportCalendarSection: View {
                 .datePickerStyle(.graphical)
                 .labelsHidden()
                 .padding(12)
+                .clearsInitialFocus()
         }
     }
 

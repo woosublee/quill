@@ -332,6 +332,7 @@ private func showNoteBrowserWindow() {
         } else {
             settingsWindow?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
+            if let settingsWindow { clearInitialFocus(in: settingsWindow) }
         }
     }
 
@@ -360,6 +361,7 @@ private func showNoteBrowserWindow() {
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        clearInitialFocus(in: window)
 
         settingsWindow = window
 
@@ -396,6 +398,8 @@ private func showNoteBrowserWindow() {
         window.center()
         window.makeKeyAndOrderFront(nil)
         window.isReleasedWhenClosed = false
+
+        clearInitialFocus(in: window)
 
         self.setupWindow = window
         isSetupWindowOpen = true
@@ -474,6 +478,7 @@ private func showNoteBrowserWindow() {
         )
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        clearInitialFocus(in: window)
     }
 
     /// Done and the close button both end here and apply the choices.
