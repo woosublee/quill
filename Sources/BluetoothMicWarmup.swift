@@ -1,0 +1,237 @@
+import AppKit
+import AVFoundation
+import Combine
+import os
+
+/// Keeps a supported headset's microphone ready between recordings (#1000).
+/// All HAL operations are serialized off the recording path. Route changes,
+/// permission revocations and Bluetooth handoffs can happen without an
+/// AVCaptureDevice disconnect, so recheck while enabled, even between sessions.
+final class BluetoothMicWarmup: @unchecked Sendable {
+    static let preferenceKey = "keep_bluetooth_mic_ready"
+    /// How long a recording's start may wait for a Bluetooth call in progress.
+    private static let intentWait: DispatchTimeInterval = .milliseconds(250)
+
+    let status = CurrentValueSubject<BluetoothMicSession.Status, Never>(.inactive)
+    private let queue = DispatchQueue(label: "com.woosublee.quill.bluetooth-warmup", qos: .userInitiated)
+    private let session: BluetoothMicSession
+    private let isAuthorized: () -> Bool
+    private var timer: DispatchSourceTimer?
+    private var selection: String?
+    private var recording = false
+    private var suspended = false
+    private var workspaceObservers: [NSObjectProtocol] = []
+    /// Whether the queue has, or may soon have, a Bluetooth route to look after.
+    private let engaged = OSAllocatedUnfairLock(initialState: false)
+
+    init(
+        hardware: BluetoothMicHardware = CoreAudioBluetoothMic(),
+        isAuthorized: @escaping () -> Bool = {
+            AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        }
+    ) {
+        session = BluetoothMicSession(hardware: hardware)
+        self.isAuthorized = isAuthorized
+        let center = NSWorkspace.shared.notificationCenter
+        workspaceObservers = [
+            center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) {
+                [weak self] _ in self?.suspend()
+            },
+            center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) {
+                [weak self] _ in self?.resume()
+            },
+        ]
+    }
+
+    deinit {
+        workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+    }
+
+    /// `selection` is the microphone to keep ready, or nil for none.
+    func update(selection: String?, recording: Bool) {
+        let wasEngaged = engaged.withLock { engaged in
+            defer { if selection != nil { engaged = true } }
+            return engaged
+        }
+        // Off and nothing to give back: never touch Bluetooth.
+        guard selection != nil || wasEngaged else { return }
+        let seen = DispatchSemaphore(value: 0)
+        queue.async {
+            self.selection = selection
+            self.recording = recording
+            // Again here: an earlier refresh may have cleared it meanwhile.
+            if selection != nil { self.engaged.withLock { $0 = true } }
+            seen.signal()
+            self.refresh()
+        }
+        // A recording must not start while a release is being written, so let
+        // the queue see it first. A Bluetooth driver that doesn't answer must
+        // not hold the recording up either.
+        if recording { _ = seen.wait(timeout: .now() + Self.intentWait) }
+    }
+
+    private func refresh() {
+        guard !suspended else { return }
+        let authorized = selection != nil && isAuthorized()
+        let delay = session.update(selection: authorized ? selection : nil, recording: recording)
+        let current = selection != nil && !authorized ? .needsPermission : session.status
+        status.send(session.isReleasing ? .releasing : current)
+        guard selection != nil || session.isReleasing else {
+            timer?.cancel()
+            timer = nil
+            engaged.withLock { $0 = false }
+            return
+        }
+        if timer == nil {
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.setEventHandler { [weak self] in self?.refresh() }
+            timer.resume()
+            self.timer = timer
+        }
+        timer?.schedule(deadline: .now() + delay, leeway: .milliseconds(30))
+    }
+
+    /// Sleep and quitting can't rely on a later timer tick. Gives the headset
+    /// back, then calls `completion` on the warmup queue.
+    func suspend(completion: (@Sendable () -> Void)? = nil) {
+        queue.async {
+            self.suspended = true
+            self.timer?.cancel()
+            self.timer = nil
+            self.session.shutdown()
+            self.status.send(self.session.isReleasing ? .releasing : .inactive)
+            completion?()
+        }
+    }
+
+    private func resume() {
+        queue.async {
+            self.suspended = false
+            self.refresh()
+        }
+    }
+}
+
+/// The only route we may restore is one we successfully switched ourselves.
+/// Time is injected so tests can cover asynchronous profile changes without audio.
+final class BluetoothMicSession {
+    enum Status: Equatable {
+        case inactive, needsPermission, unavailable, busy, preparing, ready, failed, releasing
+    }
+
+    private(set) var status: Status = .inactive
+    private let hardware: BluetoothMicHardware
+    private var owned: BluetoothMicRoute?
+    private var pending: BluetoothMicRoute?
+    private var deadline: ContinuousClock.Instant?
+    private var verifyReleaseAfter: ContinuousClock.Instant?
+    private var retryAfter: ContinuousClock.Instant?
+    private(set) var isReleasing = false
+
+    init(hardware: BluetoothMicHardware) {
+        self.hardware = hardware
+    }
+
+    @discardableResult
+    func update(selection: String?, recording: Bool, now: ContinuousClock.Instant = .now) -> TimeInterval {
+        if selection == nil {
+            retryAfter = nil
+            status = .inactive
+        }
+        // Recording is marked active before AVFoundation starts the device.
+        if isReleasing { return recording ? 2 : finishRelease(now: now) }
+        let route = selection.flatMap { hardware.route(for: $0) }
+        if let owned {
+            guard owned == route else {
+                status = .inactive
+                return beginRelease()
+            }
+            // Never renegotiate the profile underneath a live recording.
+            if recording { return 2 }
+            if let deadline {
+                if hardware.stereoReady(owned) {
+                    // The HAL can still be draining after stopRunning returns.
+                    guard hardware.inputIsIdle(owned) else {
+                        status = .busy
+                        return 0.2
+                    }
+                    self.deadline = nil
+                    if hardware.startIdleInput(owned) {
+                        status = .ready
+                        return 2
+                    }
+                } else if now < deadline {
+                    return 0.1
+                }
+            } else if hardware.stereoReady(owned) {
+                return 2
+            }
+            // A failed handoff or downgrade must not repeatedly interrupt playback.
+            status = .failed
+            retryAfter = now.advanced(by: .seconds(30))
+            return beginRelease()
+        }
+
+        guard let route else {
+            pending = nil
+            status = selection == nil ? .inactive : .unavailable
+            return 2
+        }
+        if let retryAfter, now < retryAfter { return 2 }
+        guard !recording, hardware.canBegin(route) else {
+            status = .busy
+            pending = nil
+            return 2
+        }
+        // Confirm the same idle route twice before switching. The output may
+        // still be negotiating its initial Bluetooth connection.
+        status = .preparing
+        guard pending == route else {
+            pending = route
+            return 0.2
+        }
+        pending = nil
+        guard hardware.requestStereo(route) else {
+            status = .failed
+            retryAfter = now.advanced(by: .seconds(30))
+            return 2
+        }
+        owned = route
+        deadline = now.advanced(by: .seconds(2))
+        return 0.1
+    }
+
+    private func beginRelease() -> TimeInterval {
+        hardware.stopIdleInput()
+        isReleasing = true
+        // The HAL can ignore a profile reset until the input has drained.
+        return 0.1
+    }
+
+    private func finishRelease(now: ContinuousClock.Instant = .now) -> TimeInterval {
+        if let verifyReleaseAfter, now < verifyReleaseAfter { return 0.2 }
+        guard let owned, hardware.releaseStereo(owned, cancelPending: deadline != nil) else { return 2 }
+        // A reset can be accepted while the original request is still in flight.
+        // Keep ownership until the negotiation window closes, then verify again.
+        verifyReleaseAfter = deadline
+        deadline = nil
+        if let verifyReleaseAfter, now < verifyReleaseAfter { return 0.2 }
+        verifyReleaseAfter = nil
+        self.owned = nil
+        isReleasing = false
+        return 0.5
+    }
+
+    func shutdown() {
+        pending = nil
+        status = .inactive
+        guard owned != nil else { return }
+        if !isReleasing { _ = beginRelease() }
+        // Bound the system notification delay. A busy route stays pending on
+        // wake. Never force a reset over another client just to finish quitting.
+        for _ in 0..<3 where isReleasing {
+            Thread.sleep(forTimeInterval: 0.1)
+            _ = finishRelease()
+        }
+    }
+}

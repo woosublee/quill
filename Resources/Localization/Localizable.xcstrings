@@ -25042,6 +25042,150 @@
           }
         }
       }
+    },
+    "Keep AirPods microphone ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep AirPods microphone ready"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirPods 마이크 준비해 두기"
+          }
+        }
+      }
+    },
+    "Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크와 스피커가 같은 AirPods일 때 녹음이 더 빨리 시작돼요. 녹음하지 않는 동안에는 아무것도 저장하지 않지만, macOS에 마이크 사용 중으로 보일 수 있고 배터리와 소리 재생에 영향을 줄 수 있어요."
+          }
+        }
+      }
+    },
+    "Microphone access is needed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone access is needed."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크 권한이 필요해요."
+          }
+        }
+      }
+    },
+    "No supported AirPods are both your microphone and speaker.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No supported AirPods are both your microphone and speaker."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크와 스피커로 함께 쓰는 지원되는 AirPods가 없어요."
+          }
+        }
+      }
+    },
+    "Waiting until the AirPods aren’t in use.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting until the AirPods aren’t in use."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirPods 사용이 끝나기를 기다리고 있어요."
+          }
+        }
+      }
+    },
+    "Getting the microphone ready…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting the microphone ready…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크를 준비하고 있어요…"
+          }
+        }
+      }
+    },
+    "The microphone is ready.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The microphone is ready."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크가 준비됐어요."
+          }
+        }
+      }
+    },
+    "The microphone couldn’t be kept ready. Recording still works as usual.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The microphone couldn’t be kept ready. Recording still works as usual."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크를 준비해 두지 못했어요. 녹음은 평소처럼 할 수 있어요."
+          }
+        }
+      }
+    },
+    "Waiting to return the AirPods to normal playback.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting to return the AirPods to normal playback."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirPods를 원래 재생 상태로 되돌리기를 기다리고 있어요."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

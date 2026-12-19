@@ -3568,6 +3568,18 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published var availableMicrophones: [AudioDevice] = []
     @Published private(set) var systemDefaultMicrophoneName: String?
 
+    /// Keeps AirPods' microphone ready between recordings (#1000), off by default.
+    @Published var keepBluetoothMicReady = UserDefaults.standard.bool(
+        forKey: BluetoothMicWarmup.preferenceKey
+    ) {
+        didSet {
+            UserDefaults.standard.set(keepBluetoothMicReady, forKey: BluetoothMicWarmup.preferenceKey)
+        }
+    }
+    @Published private(set) var bluetoothMicStatus: BluetoothMicSession.Status = .inactive
+    private let bluetoothMicWarmup = BluetoothMicWarmup()
+    private var bluetoothMicWarmupCancellable: AnyCancellable?
+
     let audioRecorder = AudioRecorder()
     let systemAudioRecorder = SystemAudioRecorder()
     lazy var systemDefaultAndSystemAudioRecorder = SystemDefaultAndSystemAudioRecorder(
@@ -12356,8 +12368,45 @@ final class AppState: ObservableObject, @unchecked Sendable {
         return nil
     }
 
+    /// Follows the setting, the microphone, and the recording. `isRecording`
+    /// changes before the recorder starts, and the recorder's own flag clears
+    /// only after its capture is torn down, so either one counts.
+    private func startBluetoothMicWarmup() {
+        guard bluetoothMicWarmupCancellable == nil else { return }
+        bluetoothMicWarmupCancellable = $keepBluetoothMicReady
+            .combineLatest($selectedMicrophoneID, $selectedMicrophoneDeviceID)
+            .map { isOn, sourceID, deviceID -> String? in
+                isOn && !AudioInputDevice.isSystemAudio(sourceID) ? deviceID : nil
+            }
+            .combineLatest($isRecording.combineLatest(audioRecorder.$isRecording) { $0 || $1 })
+            .removeDuplicates { $0 == $1 }
+            .sink { [bluetoothMicWarmup] selection, recording in
+                bluetoothMicWarmup.update(selection: selection, recording: recording)
+            }
+        bluetoothMicWarmup.status
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .assign(to: &$bluetoothMicStatus)
+    }
+
+    private func stopBluetoothMicWarmup() {
+        bluetoothMicWarmupCancellable = nil
+        bluetoothMicWarmup.update(selection: nil, recording: isRecording || audioRecorder.isRecording)
+    }
+
+    /// On quit: a headset that doesn't answer holds the quit up for a second at most.
+    @MainActor
+    private func releaseBluetoothMic() async {
+        bluetoothMicWarmupCancellable = nil
+        let (finished, signal) = AsyncStream<Void>.makeStream()
+        bluetoothMicWarmup.suspend { signal.finish() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) { signal.finish() }
+        for await _ in finished {}
+    }
+
     func startHotkeyMonitoring() {
         shouldMonitorHotkeys = true
+        startBluetoothMicWarmup()
         updateInsertionAccessibilityPreparation()
         hotkeyManager.onShortcutEvent = { [weak self] event in
             DispatchQueue.main.async {
@@ -12407,6 +12456,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     func stopHotkeyMonitoring() {
         shouldMonitorHotkeys = false
+        stopBluetoothMicWarmup()
         pendingEditModeActivation?.cancel()
         insertionAccessibilityCancellable = nil
         hotkeyMonitoringErrorMessage = nil
@@ -12801,6 +12851,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             await self.waitForLocalAIInstallsToQuiesce()
             await manager.stop()
             await self.restoreAccessibilityOfOtherApps()
+            await self.releaseBluetoothMic()
             await MainActor.run {
                 Self.applicationTerminationReply(true)
             }
