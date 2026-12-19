@@ -316,7 +316,11 @@ otherwise.
   copy keys in `NoteComparisonCopy`) and the changed
   words it marks in a transcript (`NoteTextChanges`: none past 40% changed),
   as turns when the note shows its speakers (`NoteTranscriptComparison`, #985:
-  the new side with the speakers fitted to it);
+  the new side with the speakers fitted to it) and in a
+  summary (`NoteSummaryComparison` with `NoteSummaryMarks`, #992: an item
+  alike on both sides by its words, the rest whole);
+  a picker of a few choices without the accent color
+  (`quillChoicePickerStyle`, #992);
   each app draws a side's content and saves the choice; the note audio waveform's bars
   (`NoteAudioWaveformBars`) and its card in the Mac's look on both apps
   (`NoteAudioPlayerCard`: the glass play button, 44 pt on iOS, the bars

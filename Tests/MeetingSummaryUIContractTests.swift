@@ -349,7 +349,15 @@ struct MeetingSummaryUIContractTests {
         precondition(noteBrowser.contains(".onChange(of: showsSummaryTab) { shows in\n            if !shows, selectedContentMode == .summary {"))
         // #457: a retranscribed transcript is compared the same way, with
         // its own sign inside the Transcript segment.
-        precondition(comparison.contains("NoteComparisonView(\n") && comparison.contains("NoteTranscriptComparison(\n"), "both comparisons draw the shared view")
+        precondition(comparison.contains("NoteSummaryComparison(\n") && comparison.contains("NoteTranscriptComparison(\n"), "both comparisons draw the shared view")
+        for item in ["content.overview.text, item: Self.overviewID", "point.text, item: point.id", "item.task, item: item.id", "Self.metadata(item), item: item.id, isDetail: true"] {
+            precondition(comparison.contains("NoteSummaryMarkedText(\(item))"), "a summary's \(item) is marked when it changed (#992)")
+        }
+        // No accent-filled segmented control is left (#992).
+        for file in ["Sources/SettingsView.swift", "Sources/NoteFileExportView.swift", "Sources/SpeakerLabelSheets.swift", "Sources/NoteBrowserView.swift"] {
+            let source = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+            precondition(!source.isEmpty && !source.contains(".pickerStyle(.segmented)"), "\(file): use quillChoicePickerStyle")
+        }
         precondition(comparison.contains("struct TranscriptComparisonView: View"))
         precondition(noteBrowser.contains("TranscriptComparisonView(\n                current: displayContent,"))
         precondition(noteBrowser.contains("isFittingSpeakers: speakerLabels.isFitting(item.id),"), "no choice before the speakers are known (#985)")

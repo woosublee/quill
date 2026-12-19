@@ -30,6 +30,7 @@ struct QuillDesignTokensTests {
         testOpacitiesMatchTokensFile(tokens)
         testMotionMatchesTokensFile(tokens)
         testNoAnimationLiteralsInViews()
+        testNoTextUnderTenPoints()
         testTypeStylesMatchTokensFile(tokens)
         testLayoutSizesMatchTokensFile(tokens)
         print("QuillDesignTokensTests passed")
@@ -633,6 +634,28 @@ struct QuillDesignTokensTests {
         let names = Set(QuillCurve.all.map(\.name) + ["motion-waveform-bar"])
         for name in entries.compactMap({ $0["name"] as? String }) {
             precondition(names.contains(name), "tokens.json motion \(name) is missing from QuillCurve")
+        }
+    }
+
+    /// #395: no text under 10 pt. Smaller sizes are symbols only.
+    private static func testNoTextUnderTenPoints() {
+        for style in [QuillTypeStyle.metaLabel, .badgeLabel, .metaMono, .metaChipMono, .caption] {
+            precondition(style.size >= 10, "\(style.size) pt is too small to read")
+        }
+        let small = try! NSRegularExpression(pattern: #"\.font\(\.system\(size: [0-9](\.[0-9]+)?[,)]"#)
+        for root in ["Sources", "Packages/QuillNoteUI/Sources"] {
+            guard let files = FileManager.default.enumerator(atPath: root) else { preconditionFailure("no \(root)") }
+            for case let file as String in files where file.hasSuffix(".swift") {
+                let lines = ((try? String(contentsOfFile: "\(root)/\(file)", encoding: .utf8)) ?? "").components(separatedBy: "\n")
+                for (index, line) in lines.enumerated()
+                where small.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil {
+                    let drawn = lines[max(0, index - 4)..<index].last {
+                        let text = $0.trimmingCharacters(in: .whitespaces)
+                        return text.hasPrefix("Image(") || text.hasPrefix("Text(") || text.hasPrefix("Label(")
+                    } ?? ""
+                    precondition(drawn.contains("Image("), "\(file):\(index + 1) draws text under 10 pt")
+                }
+            }
         }
     }
 

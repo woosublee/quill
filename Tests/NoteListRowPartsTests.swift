@@ -4,7 +4,7 @@ import QuillNoteUI
 
 /// The note row's shared parts (#736 step 9). Both apps measure the row's
 /// height from the same hidden template; on the Mac its fixed fonts must
-/// give `size-note-row`, the 80 pt the row always had (decision 4). The
+/// give `size-note-row`, 83 pt since its small text is 10 pt (#395). The
 /// work indicator is a ring only while the progress is known (decision 1).
 @main
 struct NoteListRowPartsTests {
@@ -40,7 +40,7 @@ struct NoteListRowPartsTests {
     }
 
     /// Catches: measuring the Mac row from the template moving it off the
-    /// 80 pt it had while its height was fixed.
+    /// height the list lays its rows out with.
     @MainActor
     private static func testMacTemplateMeasuresTheNoteRowToken() {
         let template = height(NoteListRowHeightTemplate(fonts: .mac).frame(width: 200))

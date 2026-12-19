@@ -354,7 +354,7 @@ struct AppearanceSettingsView: View {
                             Text("Light").tag("light")
                             Text("Dark").tag("dark")
                         }
-                        .pickerStyle(.segmented)
+                        .quillChoicePickerStyle()
                         .labelsHidden()
                         .onChange(of: appAppearance) { value in
                             applyAppearance(value)
@@ -3366,7 +3366,7 @@ struct ModelsSettingsView: View {
                     Text("\(dimension) px").tag(dimension)
                 }
             }
-            .pickerStyle(.segmented)
+            .quillChoicePickerStyle()
             .labelsHidden()
             .accessibilityLabel("Screenshot Resolution")
 
@@ -4849,7 +4849,7 @@ struct ShortcutsSettingsView: View {
                     Text(localizedCatalogString(style.title)).tag(style)
                 }
             }
-            .pickerStyle(.segmented)
+            .quillChoicePickerStyle()
             .disabled(!appState.isCommandModeEnabled)
 
             Group {

@@ -1,0 +1,200 @@
+import SwiftUI
+
+/// What differs between two summaries, for the Keep/Use comparison (#992).
+/// An item alike on both sides has its changed words marked; one that is new,
+/// gone, or very different is marked whole.
+public struct NoteSummaryMarks: Equatable, Sendable {
+    /// One item as it's drawn. An action item has its owner and due date too.
+    public struct Item: Equatable, Sendable {
+        public let id: UUID
+        public let text: String
+        public let detail: String?
+
+        public init(id: UUID, text: String, detail: String? = nil) {
+            self.id = id
+            self.text = text
+            self.detail = detail
+        }
+    }
+
+    struct Pieces: Equatable, Sendable {
+        var text: [NoteTextChanges.Piece]?
+        var detail: [NoteTextChanges.Piece]?
+    }
+
+    /// Only for items that differ.
+    let current: [UUID: Pieces]
+    let new: [UUID: Pieces]
+    /// How many items differ; one changed on both sides is one.
+    public let count: Int
+
+    /// - Parameters: each side's sections, in the same order.
+    public static func between(_ current: [[Item]], and new: [[Item]]) -> NoteSummaryMarks {
+        var currentPieces: [UUID: Pieces] = [:], newPieces: [UUID: Pieces] = [:], count = 0
+        for index in 0..<max(current.count, new.count) {
+            let before = index < current.count ? current[index] : []
+            let after = index < new.count ? new[index] : []
+            for (old, item) in pairs(before, after) {
+                switch (old, item) {
+                case let (old?, item?):
+                    let text = changes(old.text, item.text), detail = changes(old.detail ?? "", item.detail ?? "")
+                    guard text != nil || detail != nil else { continue }
+                    currentPieces[old.id] = Pieces(text: text?.0, detail: detail?.0)
+                    newPieces[item.id] = Pieces(text: text?.1, detail: detail?.1)
+                case let (old?, nil):
+                    currentPieces[old.id] = Pieces(text: whole(old.text), detail: old.detail.map(whole))
+                case let (nil, item?):
+                    newPieces[item.id] = Pieces(text: whole(item.text), detail: item.detail.map(whole))
+                case (nil, nil):
+                    continue
+                }
+                count += 1
+            }
+        }
+        return NoteSummaryMarks(current: currentPieces, new: newPieces, count: count)
+    }
+
+    private static func whole(_ text: String) -> [NoteTextChanges.Piece] { [.init(text: text, isChanged: true)] }
+
+    private static func isSame(_ a: String, _ b: String) -> Bool {
+        a.split(whereSeparator: \.isWhitespace) == b.split(whereSeparator: \.isWhitespace)
+    }
+
+    /// Nil when the texts are the same.
+    private static func changes(
+        _ old: String, _ new: String
+    ) -> ([NoteTextChanges.Piece], [NoteTextChanges.Piece])? {
+        guard !isSame(old, new) else { return nil }
+        guard let found = NoteTextChanges.between(old, and: new) else { return (whole(old), whole(new)) }
+        return (found.current, found.new)
+    }
+
+    /// Items that go together: the same text first, then the most alike, in
+    /// the order they appear. The rest are alone.
+    private static func pairs(_ before: [Item], _ after: [Item]) -> [(Item?, Item?)] {
+        var left = before, right = after
+        var result: [(Item?, Item?)] = []
+        for old in before {
+            guard let match = right.firstIndex(where: { isSame($0.text, old.text) }) else { continue }
+            result.append((old, right.remove(at: match)))
+            left.removeAll { $0.id == old.id }
+        }
+        // A section with one text, the overview, is the same item however
+        // much it changed.
+        if before.count == 1, after.count == 1, let old = left.first, let new = right.first { return [(old, new)] }
+        for old in left {
+            let alike = right.indices.compactMap { index in
+                NoteTextChanges.between(old.text, and: right[index].text).map { found in
+                    (index, found.new.filter { !$0.isChanged }.reduce(0) { $0 + $1.text.count })
+                }
+            }
+            guard let best = alike.max(by: { $0.1 < $1.1 }) else {
+                result.append((old, nil))
+                continue
+            }
+            result.append((old, right.remove(at: best.0)))
+        }
+        return result + right.map { (nil, $0) }
+    }
+}
+
+/// The marks of the side being drawn. Nil draws plain text.
+private struct NoteSummaryMarksKey: EnvironmentKey {
+    static let defaultValue: [UUID: NoteSummaryMarks.Pieces]? = nil
+}
+
+extension EnvironmentValues {
+    fileprivate var noteSummaryMarks: [UUID: NoteSummaryMarks.Pieces]? {
+        get { self[NoteSummaryMarksKey.self] }
+        set { self[NoteSummaryMarksKey.self] = newValue }
+    }
+}
+
+/// An item's text, or its detail line, with what changed marked. It takes the
+/// style around it, like `Text`.
+public struct NoteSummaryMarkedText: View {
+    private let text: String
+    private let item: UUID
+    private let isDetail: Bool
+    @Environment(\.noteSummaryMarks) private var marks
+
+    public init(_ text: String, item: UUID, isDetail: Bool = false) {
+        self.text = text
+        self.item = item
+        self.isDetail = isDetail
+    }
+
+    public var body: some View {
+        let pieces = marks?[item]
+        NoteMarkedText(text, pieces: isDetail ? pieces?.detail : pieces?.text)
+    }
+}
+
+/// Two summaries to choose from (#262), on both apps. Each app draws a side
+/// with `NoteSummaryMarkedText` where its items' text is.
+public struct NoteSummaryComparison<Side: View, ChosenHeader: View>: View {
+    private let labels: NoteComparisonLabels
+    private let layout: NoteComparisonLayout
+    private let current: [[NoteSummaryMarks.Item]]
+    private let new: [[NoteSummaryMarks.Item]]
+    private let landing: NoteComparisonLanding?
+    private let actions: NoteComparisonActions
+    private let chosenCurrentHeader: ChosenHeader
+    private let side: (NoteComparisonSide, _ isChosen: Bool) -> Side
+
+    @State private var found: Found?
+
+    private struct Input: Equatable {
+        let current: [[NoteSummaryMarks.Item]]
+        let new: [[NoteSummaryMarks.Item]]
+    }
+
+    private struct Found {
+        let input: Input
+        let marks: NoteSummaryMarks
+    }
+
+    public init(
+        labels: NoteComparisonLabels,
+        layout: NoteComparisonLayout,
+        current: [[NoteSummaryMarks.Item]],
+        new: [[NoteSummaryMarks.Item]],
+        landing: NoteComparisonLanding? = nil,
+        actions: NoteComparisonActions,
+        @ViewBuilder chosenCurrentHeader: () -> ChosenHeader,
+        @ViewBuilder side: @escaping (NoteComparisonSide, _ isChosen: Bool) -> Side
+    ) {
+        self.labels = labels
+        self.layout = layout
+        self.current = current
+        self.new = new
+        self.landing = landing
+        self.actions = actions
+        self.chosenCurrentHeader = chosenCurrentHeader()
+        self.side = side
+    }
+
+    public var body: some View {
+        let input = Input(current: current, new: new)
+        // Marks belong to the two summaries they were found in.
+        let marks = found?.input == input ? found?.marks : nil
+        NoteComparisonView(
+            labels: labels,
+            layout: layout,
+            changeCount: marks?.count,
+            landing: landing,
+            actions: actions
+        ) {
+            chosenCurrentHeader
+        } side: { which, isChosen, _ in
+            side(which, isChosen)
+                .environment(\.noteSummaryMarks, isChosen ? nil : which == .current ? marks?.current : marks?.new)
+        }
+        .task(id: input) {
+            let marks = await Task.detached(priority: .userInitiated) {
+                NoteSummaryMarks.between(input.current, and: input.new)
+            }.value
+            if !Task.isCancelled { found = Found(input: input, marks: marks) }
+        }
+    }
+}
