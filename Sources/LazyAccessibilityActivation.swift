@@ -166,11 +166,11 @@ enum LazyAccessibilityActivation {
             canWrite: canWrite,
             setTrue: { attribute in
                 let wasOn = isOn(attribute, in: appElement)
-                guard AXUIElementSetAttributeValue(appElement, attribute as CFString, kCFBooleanTrue) == .success else {
-                    return false
-                }
+                let result = AXUIElementSetAttributeValue(appElement, attribute as CFString, kCFBooleanTrue)
+                // Recorded whatever the result: Chrome and Edge answer "not
+                // implemented" and turn it on all the same.
                 record.withLock { $0.turnedOn(attribute, for: processIdentifier, wasOnBefore: wasOn) }
-                return true
+                return result == .success
             }
         )
     }
