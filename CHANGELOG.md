@@ -8,6 +8,22 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.8.1] - 2026-12-19
+
+### Changed
+
+- **A cleaner app icon.** The same Quill icon, with a smooth outline, an even background, and no stray mark in the corner.
+
+### Fixed
+
+- **One press stops a recording you started from the menu bar.** The first press of the toggle shortcut now stops it. Before, that press did nothing.
+- **Edit Mode is ready for selected text in Chromium browsers and Electron apps.** While Edit Mode is on, Quill asks browsers such as Chrome and Edge, and apps such as VS Code, to share the text you select. It turns that off again when you turn Edit Mode off or quit Quill, unless VoiceOver is on.
+- **Cleanup no longer pastes long passages it was only shown.** When the AI model repeats 12 or more words in a row from Quill's instructions or from what's on your screen, Quill uses your dictation as transcribed instead.
+- **Fewer made-up subtitle credits.** When nobody spoke, cloud transcription no longer returns a subtitle credit in more languages, Korean included.
+- **A provider's rate limit lasts a day at most.** An extremely long one could make Quill quit unexpectedly.
+- **The recording waveform stays flat in silence.**
+
+
 ## [1.8.0] - 2026-12-19
 
 ### Added
