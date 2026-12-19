@@ -166,14 +166,7 @@ struct SpeakerManageSheet: View {
         }
         .padding(QuillSpacing.space24)
         .frame(width: 460)
-        // Escape closes it too; `onExitCommand` would need focus.
-        .background {
-            Button("Done", action: onClose)
-                .keyboardShortcut(.cancelAction)
-                .hidden()
-                .accessibilityHidden(true)
-        }
-        .clearsInitialFocus()
+        .clearsInitialFocus(onEscape: onClose)
     }
 
     private func row(_ speaker: NoteSpeakerLabels.Speaker) -> some View {

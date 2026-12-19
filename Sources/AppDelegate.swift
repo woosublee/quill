@@ -266,11 +266,11 @@ private func showNoteBrowserWindow() {
         } else if let noteBrowserWindow {
             noteBrowserWindow.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
-            clearInitialFocus(in: noteBrowserWindow)
         }
     }
 
-    /// Opening the window should not put a focus ring on its first control.
+    /// Opening a new window should not put a focus ring on its first control.
+    /// Not for one brought back from the Dock, which keeps its caret.
     /// Keyboard focus still moves there with Tab. SwiftUI picks a first
     /// responder after the window appears, so this clears it on the next pass.
     private func clearInitialFocus(in window: NSWindow) {
@@ -332,7 +332,6 @@ private func showNoteBrowserWindow() {
         } else {
             settingsWindow?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
-            if let settingsWindow { clearInitialFocus(in: settingsWindow) }
         }
     }
 
