@@ -109,8 +109,7 @@ Return only two sentences, no labels, no markdown, no extra commentary.
     private let screenshotMaxDimension: CGFloat
     private let desktopScreenshotFallbackEnabled: Bool
     private var contextRequestTimeoutSeconds: TimeInterval {
-        let override = UserDefaults.standard.double(forKey: "context_request_timeout_seconds")
-        return override > 0 ? override : 20
+        ConfiguredTimeout.seconds(forKey: "context_request_timeout_seconds", defaultSeconds: 20)
     }
 
     init(

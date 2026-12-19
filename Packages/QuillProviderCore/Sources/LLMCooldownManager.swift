@@ -38,6 +38,10 @@ public actor LLMCooldownManager {
     public static let shared = LLMCooldownManager()
 
     private static let defaultReprobeCooldownSeconds: TimeInterval = 60
+    /// The longest cooldown kept. Provider quotas reset within a day, so a
+    /// longer header value is malformed: without this a model would stay
+    /// blocked for good, and the message showing the wait would crash.
+    public static let maximumCooldownSeconds: TimeInterval = 24 * 3_600
     private let dailyLimitThreshold: TimeInterval = 3_600
     private let defaults: UserDefaults
     private var cooldowns: [LLMCooldownIdentity: Date] = [:]
@@ -55,7 +59,9 @@ public actor LLMCooldownManager {
         let timestamp = defaults.double(forKey: identity.storageKey)
         guard timestamp > 0 else { return false }
         let expiry = Date(timeIntervalSince1970: timestamp)
-        if now < expiry { return true }
+        // An expiry further away than the longest cooldown was saved before
+        // durations were capped.
+        if now < expiry, expiry <= now.addingTimeInterval(Self.maximumCooldownSeconds) { return true }
         defaults.removeObject(forKey: identity.storageKey)
         return false
     }
@@ -67,7 +73,7 @@ public actor LLMCooldownManager {
         now: Date = Date()
     ) {
         guard retryAfterSeconds.isFinite, retryAfterSeconds >= 0 else { return }
-        let expiry = now.addingTimeInterval(retryAfterSeconds)
+        let expiry = now.addingTimeInterval(min(retryAfterSeconds, Self.maximumCooldownSeconds))
         if persist || retryAfterSeconds >= dailyLimitThreshold {
             defaults.set(expiry.timeIntervalSince1970, forKey: identity.storageKey)
         } else {
@@ -120,14 +126,14 @@ public actor LLMCooldownManager {
         guard let date = formatter.date(from: value.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return nil
         }
-        return max(0, date.timeIntervalSinceNow)
+        return min(max(0, date.timeIntervalSinceNow), maximumCooldownSeconds)
     }
 
     private nonisolated static func parseDuration(_ value: String) -> TimeInterval? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !trimmed.isEmpty else { return nil }
         if let seconds = Double(trimmed) {
-            return seconds.isFinite && seconds >= 0 ? seconds : nil
+            return seconds.isFinite && seconds >= 0 ? min(seconds, maximumCooldownSeconds) : nil
         }
 
         var total: TimeInterval = 0
@@ -163,6 +169,6 @@ public actor LLMCooldownManager {
         }
 
         guard numberBuffer.isEmpty, matchedUnit, total.isFinite else { return nil }
-        return total
+        return min(total, maximumCooldownSeconds)
     }
 }
