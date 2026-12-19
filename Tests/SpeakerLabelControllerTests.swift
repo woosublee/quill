@@ -184,6 +184,15 @@ struct SpeakerLabelControllerTests {
         precondition(!app.controller.isFitting(id) && app.controller.labels(for: id, transcript: chosen) == ahead)
         app.controller.update(id, transcript: transcript)
         precondition(app.labels(id) == original)
+        // A cancelled fitting that ends last doesn't replace the newest one.
+        let newestAhead = await app.controller.fitAhead(id, to: chosen)!
+        let cancelled = Task { await app.controller.fitAhead(id, to: transcript + " 예전") }
+        cancelled.cancel()
+        _ = await cancelled.value
+        app.controller.showAhead(id)
+        precondition(app.controller.labels(for: id, transcript: chosen) == newestAhead)
+        app.controller.update(id, transcript: transcript)
+        precondition(app.labels(id) == original)
         // A correction made meanwhile isn't covered by the older ones.
         _ = await app.controller.fitAhead(id, to: chosen)
         app.controller.edit(id, transcript: transcript) { $0.rename(1, to: "민지") }

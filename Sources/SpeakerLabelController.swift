@@ -248,7 +248,10 @@ final class SpeakerLabelController: ObservableObject {
         load(noteID)
         guard let base = base(for: noteID) else { return nil }
         let labels = await Task.detached(priority: .userInitiated) { base.fitted(to: transcript) }.value
-        ahead[noteID] = labels.map { Ahead(labels: $0, base: base) }
+        // An older fitting that ends late doesn't replace the newest one.
+        if !Task.isCancelled, self.base(for: noteID) == base {
+            ahead[noteID] = labels.map { Ahead(labels: $0, base: base) }
+        }
         return labels
     }
 
