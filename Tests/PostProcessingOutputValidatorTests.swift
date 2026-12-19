@@ -253,6 +253,12 @@ struct PostProcessingOutputValidatorTests {
               copies(context.replacingOccurrences(of: ",", with: " —"), spoken) else {
             throw PostProcessingOutputValidatorTestFailure("a copied passage is found")
         }
+        // Fillers taken out and a misheard word fixed, inside a long dictation.
+        let readAloud = String(repeating: "and then the other notes for today ", count: 40)
+            + "the invented dashboard lists um twelve open tasks for the synthetic guardian project due uh next friday morning"
+        guard !copies(context, readAloud), copies(context, String(readAloud.prefix(1_300))) else {
+            throw PostProcessingOutputValidatorTestFailure("a corrected reading is kept, and a long dictation hides no copy")
+        }
         guard !copies("Check the build.", spoken),
               !copies("The invented dashboard lists twelve open tasks.", spoken),
               // Read aloud from the screen, then cleaned to look the same.

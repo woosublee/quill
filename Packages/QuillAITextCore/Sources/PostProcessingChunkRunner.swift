@@ -272,6 +272,16 @@ public struct PostProcessingChunkRunner: Sendable {
                 : expectedSourceLanguage
         }
 
+        /// The instructions without the person's custom prompt.
+        func builtInSystemPrompt(for chunk: String) -> String {
+            PostProcessingPrompt.systemPrompt(
+                customSystemPrompt: "",
+                outputLanguage: outputLanguage,
+                cleanupMode: cleanupMode,
+                dictationLanguageCode: expectedLanguage(for: chunk) ?? expectedSourceLanguage
+            )
+        }
+
         func promptPair(
             for chunk: String,
             includesEmptyReplyReminder: Bool
@@ -423,12 +433,14 @@ public struct PostProcessingChunkRunner: Sendable {
         )
 
         let sanitizedTranscript = PostProcessingReplySanitizer.postProcessedTranscript(content)
-        // Copied request text must not reach a paste or a note, whatever the
-        // output language and the instruction guard are set to.
+        // Quill's own instructions and the screen context must not reach a
+        // paste or a note, whatever the output language and the instruction
+        // guard are set to. The person's custom prompt and corrections may
+        // ask for a fixed text, so they aren't checked.
         if PostProcessingOutputValidator.copiesPromptPassage(
             output: sanitizedTranscript,
             source: transcript,
-            promptParts: [prompt.system, prompt.user]
+            promptParts: [inputs.builtInSystemPrompt(for: transcript), inputs.contextSummary]
         ) {
             throw PostProcessingError.outputRejected(.promptLeak)
         }

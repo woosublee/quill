@@ -38,30 +38,63 @@ public struct PostProcessingOutputValidator {
         }
     }
 
-    /// How many words in a row make a copied passage.
+    /// How many words in a row make a copied passage, and how many of them in
+    /// the same order say it was dictated after all.
     private static let copiedPassageWordCount = 12
+    private static let dictatedPassageWordCount = 8
 
     /// Whether the reply holds a passage of the request (the instructions or
     /// the screen context) that wasn't dictated. Case, punctuation, and line
-    /// breaks are ignored on both sides, so a cleaned sentence that was also
-    /// on screen isn't taken for a copy. Shorter or reworded copies pass, and
-    /// so does text written without spaces between words.
+    /// breaks are ignored. A passage read aloud from the screen isn't a copy,
+    /// even when cleanup took out a filler or fixed a misheard word in it.
+    /// Shorter or reworded copies pass, and so does text written without
+    /// spaces between words.
     public static func copiesPromptPassage(
         output: String,
         source: String,
         promptParts: [String]
     ) -> Bool {
-        let unspoken = passages(in: output).subtracting(passages(in: source))
-        guard !unspoken.isEmpty else { return false }
-        return promptParts.contains { !unspoken.isDisjoint(with: passages(in: $0)) }
+        let known = promptParts.reduce(into: Set<[Substring]>()) { $0.formUnion(passages(in: $1)) }
+        guard !known.isEmpty else { return false }
+        let sourceWords = normalizedPromptLeakText(source).split(separator: " ")
+        return passages(in: output).contains { passage in
+            known.contains(passage) && !wasDictated(passage, in: sourceWords)
+        }
     }
 
-    private static func passages(in value: String) -> Set<String> {
+    private static func passages(in value: String) -> [[Substring]] {
         let words = normalizedPromptLeakText(value).split(separator: " ")
         guard words.count >= copiedPassageWordCount else { return [] }
-        return Set((0...(words.count - copiedPassageWordCount)).map {
-            words[$0..<($0 + copiedPassageWordCount)].joined(separator: " ")
-        })
+        return (0...(words.count - copiedPassageWordCount)).map {
+            Array(words[$0..<($0 + copiedPassageWordCount)])
+        }
+    }
+
+    /// Looks at stretches of twice the passage's length, so common words
+    /// scattered over a long dictation don't add up to a passage.
+    private static func wasDictated(_ passage: [Substring], in source: [Substring]) -> Bool {
+        let window = copiedPassageWordCount * 2
+        var start = 0
+        repeat {
+            let stretch = source[start..<min(start + window, source.count)]
+            if sharedWordsInOrder(passage, stretch) >= dictatedPassageWordCount { return true }
+            start += copiedPassageWordCount / 2
+        } while start + copiedPassageWordCount / 2 < source.count
+        return false
+    }
+
+    /// The length of the longest common subsequence.
+    private static func sharedWordsInOrder(_ first: [Substring], _ second: ArraySlice<Substring>) -> Int {
+        var row = [Int](repeating: 0, count: first.count + 1)
+        for word in second {
+            var diagonal = 0
+            for index in first.indices {
+                let above = row[index + 1]
+                row[index + 1] = first[index] == word ? diagonal + 1 : max(above, row[index])
+                diagonal = above
+            }
+        }
+        return row[first.count]
     }
 
     private static func normalizedPromptLeakText(_ value: String) -> String {
