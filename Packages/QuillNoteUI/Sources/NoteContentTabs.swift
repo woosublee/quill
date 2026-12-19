@@ -68,10 +68,13 @@ public struct NoteContentTabs<TranscriptSign: View, SummarySign: View>: View {
 
     /// The system's tabs draw only text, so room for a sign is spaces. It is
     /// always kept, on both sides, so a tab never changes width when a sign
-    /// comes or goes and its title stays centered.
+    /// comes or goes and its title stays centered. iOS centers a title
+    /// without the spaces that end it, so a zero-width non-joiner, which draws
+    /// nothing, closes each side (a word joiner is dropped with them, #981).
     private static func padded(_ title: String) -> String {
         let room = "\u{2002}\u{2002}"
-        return room + title + room
+        let edge = "\u{200C}"
+        return edge + room + title + room + edge
     }
 
     private func sign(_ sign: some View) -> some View {
