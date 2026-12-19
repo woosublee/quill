@@ -21,8 +21,9 @@ final class BluetoothMicWarmup: @unchecked Sendable {
     private var recording = false
     private var suspended = false
     private var workspaceObservers: [NSObjectProtocol] = []
-    /// Whether the queue has, or may soon have, a Bluetooth route to look after.
-    private let engaged = OSAllocatedUnfairLock(initialState: false)
+    /// Whether the queue has a Bluetooth route to look after, and the updates
+    /// it hasn't seen yet, any of which may give it one.
+    private let engagement = OSAllocatedUnfairLock(initialState: (isEngaged: false, pending: 0))
 
     init(
         hardware: BluetoothMicHardware = CoreAudioBluetoothMic(),
@@ -35,7 +36,11 @@ final class BluetoothMicWarmup: @unchecked Sendable {
         let center = NSWorkspace.shared.notificationCenter
         workspaceObservers = [
             center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) {
-                [weak self] _ in self?.suspend()
+                [weak self] _ in
+                // The Mac sleeps once this returns, so give the headset back first.
+                let released = DispatchSemaphore(value: 0)
+                self?.suspend { released.signal() }
+                if self != nil { _ = released.wait(timeout: .now() + 1) }
             },
             center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) {
                 [weak self] _ in self?.resume()
@@ -49,18 +54,21 @@ final class BluetoothMicWarmup: @unchecked Sendable {
 
     /// `selection` is the microphone to keep ready, or nil for none.
     func update(selection: String?, recording: Bool) {
-        let wasEngaged = engaged.withLock { engaged in
-            defer { if selection != nil { engaged = true } }
-            return engaged
-        }
         // Off and nothing to give back: never touch Bluetooth.
-        guard selection != nil || wasEngaged else { return }
+        let isNeeded = engagement.withLock { state in
+            guard selection != nil || state.isEngaged || state.pending > 0 else { return false }
+            state.pending += 1
+            return true
+        }
+        guard isNeeded else { return }
         let seen = DispatchSemaphore(value: 0)
         queue.async {
             self.selection = selection
             self.recording = recording
-            // Again here: an earlier refresh may have cleared it meanwhile.
-            if selection != nil { self.engaged.withLock { $0 = true } }
+            self.engagement.withLock { state in
+                state.pending -= 1
+                if selection != nil { state.isEngaged = true }
+            }
             seen.signal()
             self.refresh()
         }
@@ -79,7 +87,7 @@ final class BluetoothMicWarmup: @unchecked Sendable {
         guard selection != nil || session.isReleasing else {
             timer?.cancel()
             timer = nil
-            engaged.withLock { $0 = false }
+            engagement.withLock { $0.isEngaged = false }
             return
         }
         if timer == nil {
@@ -93,14 +101,14 @@ final class BluetoothMicWarmup: @unchecked Sendable {
 
     /// Sleep and quitting can't rely on a later timer tick. Gives the headset
     /// back, then calls `completion` on the warmup queue.
-    func suspend(completion: (@Sendable () -> Void)? = nil) {
+    func suspend(quitting: Bool = false, completion: @escaping @Sendable () -> Void) {
         queue.async {
             self.suspended = true
             self.timer?.cancel()
             self.timer = nil
-            self.session.shutdown()
+            self.session.shutdown(quitting: quitting)
             self.status.send(self.session.isReleasing ? .releasing : .inactive)
-            completion?()
+            completion()
         }
     }
 
@@ -222,16 +230,22 @@ final class BluetoothMicSession {
         return 0.5
     }
 
-    func shutdown() {
+    /// Waking can finish what sleep left; after quitting nothing can, so a
+    /// switch still being negotiated is waited for and checked again.
+    func shutdown(quitting: Bool = false) {
         pending = nil
         status = .inactive
         guard owned != nil else { return }
         if !isReleasing { _ = beginRelease() }
-        // Bound the system notification delay. A busy route stays pending on
-        // wake. Never force a reset over another client just to finish quitting.
-        for _ in 0..<3 where isReleasing {
+        // Bound the delay. A busy route stays pending on wake. Never force a
+        // reset over another client just to finish quitting.
+        var limit = ContinuousClock.now.advanced(by: .milliseconds(quitting ? 1000 : 300))
+        if quitting, let negotiationEnd = verifyReleaseAfter ?? deadline {
+            limit = max(limit, negotiationEnd.advanced(by: .milliseconds(300)))
+        }
+        repeat {
             Thread.sleep(forTimeInterval: 0.1)
             _ = finishRelease()
-        }
+        } while isReleasing && .now < limit
     }
 }

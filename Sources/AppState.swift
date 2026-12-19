@@ -3579,6 +3579,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published private(set) var bluetoothMicStatus: BluetoothMicSession.Status = .inactive
     private let bluetoothMicWarmup = BluetoothMicWarmup()
     private var bluetoothMicWarmupCancellable: AnyCancellable?
+    /// False while setup is open. The recording is still followed then, so
+    /// the headset is given back once it ends.
+    private let allowsBluetoothMicWarmup = CurrentValueSubject<Bool, Never>(false)
 
     let audioRecorder = AudioRecorder()
     let systemAudioRecorder = SystemAudioRecorder()
@@ -12372,11 +12375,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// changes before the recorder starts, and the recorder's own flag clears
     /// only after its capture is torn down, so either one counts.
     private func startBluetoothMicWarmup() {
+        allowsBluetoothMicWarmup.send(true)
         guard bluetoothMicWarmupCancellable == nil else { return }
         bluetoothMicWarmupCancellable = $keepBluetoothMicReady
-            .combineLatest($selectedMicrophoneID, $selectedMicrophoneDeviceID)
-            .map { isOn, sourceID, deviceID -> String? in
-                isOn && !AudioInputDevice.isSystemAudio(sourceID) ? deviceID : nil
+            .combineLatest($selectedMicrophoneID, $selectedMicrophoneDeviceID, allowsBluetoothMicWarmup)
+            .map { isOn, sourceID, deviceID, isAllowed -> String? in
+                isOn && isAllowed && !AudioInputDevice.isSystemAudio(sourceID) ? deviceID : nil
             }
             .combineLatest($isRecording.combineLatest(audioRecorder.$isRecording) { $0 || $1 })
             .removeDuplicates { $0 == $1 }
@@ -12389,18 +12393,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
             .assign(to: &$bluetoothMicStatus)
     }
 
-    private func stopBluetoothMicWarmup() {
-        bluetoothMicWarmupCancellable = nil
-        bluetoothMicWarmup.update(selection: nil, recording: isRecording || audioRecorder.isRecording)
-    }
-
-    /// On quit: a headset that doesn't answer holds the quit up for a second at most.
+    /// On quit. It takes a moment only while a headset is kept ready, and one
+    /// that doesn't answer holds the quit up for three seconds at most.
     @MainActor
     private func releaseBluetoothMic() async {
         bluetoothMicWarmupCancellable = nil
         let (finished, signal) = AsyncStream<Void>.makeStream()
-        bluetoothMicWarmup.suspend { signal.finish() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 1) { signal.finish() }
+        bluetoothMicWarmup.suspend(quitting: true) { signal.finish() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { signal.finish() }
         for await _ in finished {}
     }
 
@@ -12456,7 +12456,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     func stopHotkeyMonitoring() {
         shouldMonitorHotkeys = false
-        stopBluetoothMicWarmup()
+        allowsBluetoothMicWarmup.send(false)
         pendingEditModeActivation?.cancel()
         insertionAccessibilityCancellable = nil
         hotkeyMonitoringErrorMessage = nil

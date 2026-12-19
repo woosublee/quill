@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import os
@@ -58,6 +59,9 @@ struct BluetoothMicWarmupTests {
         testRecordingWaitsForAReleaseInProgress()
         testStuckDriverDoesNotHoldTheRecording()
         testSuspendReleases()
+        testSleepWaitsForTheRelease()
+        testReleaseFinishesAfterTheRecording()
+        testQuitDuringNegotiationChecksAgain()
         print("BluetoothMicWarmupTests passed")
     }
 
@@ -252,6 +256,38 @@ struct BluetoothMicWarmupTests {
         TestSupport.expect(!hw.log.contains("release"), "The recording didn't wait for the driver")
         hw.gate.signal()
         hw.gate.signal()
+    }
+
+    private static func testSleepWaitsForTheRelease() {
+        let hw = LiveHardware()
+        let warmup = BluetoothMicWarmup(hardware: hw, isAuthorized: { true })
+        warmup.update(selection: "default", recording: false)
+        waitFor(hw.started, "The microphone is kept ready")
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
+        TestSupport.expect(hw.log.contains("release"), "The headset is given back before the Mac sleeps")
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        waitFor(hw.started, "Waking gets it ready again")
+    }
+
+    /// Setup opened during a recording: nothing is selected, then it ends.
+    private static func testReleaseFinishesAfterTheRecording() {
+        let hw = LiveHardware()
+        let warmup = BluetoothMicWarmup(hardware: hw, isAuthorized: { true })
+        warmup.update(selection: "default", recording: false)
+        waitFor(hw.started, "The microphone is kept ready")
+        warmup.update(selection: nil, recording: true)
+        TestSupport.expect(!hw.log.contains("release"), "Not under a recording")
+        warmup.update(selection: nil, recording: false)
+        waitFor(hw.releasing, "The headset is given back once the recording ends")
+    }
+
+    private static func testQuitDuringNegotiationChecksAgain() {
+        let hw = Hardware()
+        let session = BluetoothMicSession(hardware: hw)
+        for _ in 0..<2 { session.update(selection: "default", recording: false) }
+        session.shutdown(quitting: true)
+        TestSupport.expectEqual(hw.events, ["request", "stop", "cancel", "release"])
+        TestSupport.expect(!session.isReleasing, "The switch that was still under way is checked before quitting")
     }
 
     private static func testSuspendReleases() {
