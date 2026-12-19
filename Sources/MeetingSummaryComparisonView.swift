@@ -64,6 +64,8 @@ struct TranscriptComparisonView: View {
     let candidate: String
     /// Nil when the note has no speakers, or hides them.
     let speakers: NoteSpeakerLabels?
+    /// They are still being moved to the current transcript.
+    let isFittingSpeakers: Bool
     /// The speakers moved to the new transcript; nil when it's too different.
     let fitSpeakers: () async -> NoteSpeakerLabels?
     let onKeepCurrent: () -> Void
@@ -76,6 +78,7 @@ struct TranscriptComparisonView: View {
             current: current,
             candidate: candidate,
             currentTurns: speakers.map(Self.turns),
+            isFittingCurrent: isFittingSpeakers,
             fitTurns: { await fitSpeakers().map(Self.turns) },
             // The first turn is below the strip of names (38) and the fade
             // above the list (14), and brings its own margin.

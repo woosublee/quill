@@ -11,6 +11,7 @@ public struct NoteTranscriptComparison: View {
     private let current: String
     private let candidate: String
     private let currentTurns: [NoteComparisonTurn]?
+    private let isFittingCurrent: Bool
     private let fitTurns: () async -> [NoteComparisonTurn]?
     private let landing: Landing?
     private let isSaving: Bool
@@ -48,6 +49,9 @@ public struct NoteTranscriptComparison: View {
     /// - Parameters:
     ///   - currentTurns: the speakers the note shows; nil when it has none or
     ///     hides them, and then neither side shows any.
+    ///   - isFittingCurrent: the note's speakers are still being moved to its
+    ///     current text, so `currentTurns` isn't known yet. No side can be
+    ///     chosen until it is.
     ///   - fitTurns: the same speakers moved to the new transcript; nil when
     ///     it's too different.
     public init(
@@ -56,6 +60,7 @@ public struct NoteTranscriptComparison: View {
         current: String,
         candidate: String,
         currentTurns: [NoteComparisonTurn]?,
+        isFittingCurrent: Bool = false,
         fitTurns: @escaping () async -> [NoteComparisonTurn]?,
         landing: Landing? = nil,
         isSaving: Bool = false,
@@ -66,6 +71,7 @@ public struct NoteTranscriptComparison: View {
         self.current = current
         self.candidate = candidate
         self.currentTurns = currentTurns
+        self.isFittingCurrent = isFittingCurrent
         self.fitTurns = fitTurns
         self.landing = landing
         self.isSaving = isSaving
@@ -74,7 +80,7 @@ public struct NoteTranscriptComparison: View {
 
     public var body: some View {
         let input = FittingInput(candidate: candidate, currentTurns: currentTurns)
-        let isReady = currentTurns == nil || fitted?.input == input
+        let isReady = !isFittingCurrent && (currentTurns == nil || fitted?.input == input)
         let newTurns = isReady && currentTurns != nil ? fitted?.turns : nil
         NoteComparisonView(
             labels: labels,

@@ -3494,6 +3494,7 @@ private struct NoteDetailView: View {
                 current: displayContent,
                 candidate: transcriptCandidate,
                 speakers: noteSpeakerLabels.flatMap { $0.isHidden ? nil : $0 },
+                isFittingSpeakers: speakerLabels.isFitting(item.id),
                 fitSpeakers: {
                     await speakerLabels.fitAhead(item.id, to: transcriptCandidate)
                 },
@@ -4796,18 +4797,17 @@ private struct NoteDetailView: View {
 
     /// False when saving failed and the comparison should stay open.
     private func useNewTranscript() -> Bool {
-        speakerLabels.showAhead(item.id)
         switch appState.acceptTranscriptionCandidate(noteID: item.id) {
         case .saved:
+            // Before the view reads the new text, so its speakers are there.
+            speakerLabels.showAhead(item.id)
             return true
         case .staleDropped:
             showToast(localizedCatalogString(
                 "The transcript changed, so the new transcript wasn't applied."
             ))
-            updateSpeakerLabels()
             return true
         case .failed:
-            updateSpeakerLabels()
             return false
         }
     }

@@ -252,9 +252,8 @@ final class SpeakerLabelController: ObservableObject {
         return labels
     }
 
-    /// Shows them as the note gets that transcript, instead of plain text
-    /// until it's fitted again. When it doesn't get it, `update` puts back the
-    /// ones for its own text. Nothing happens when the note's labels changed
+    /// Shows them once the note has that transcript, instead of plain text
+    /// until it's fitted again. Nothing happens when the note's labels changed
     /// meanwhile: `update` then fits the new ones.
     func showAhead(_ noteID: UUID) {
         guard let ahead = ahead.removeValue(forKey: noteID), base(for: noteID) == ahead.base else { return }

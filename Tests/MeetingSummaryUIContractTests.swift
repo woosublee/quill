@@ -346,6 +346,8 @@ struct MeetingSummaryUIContractTests {
         precondition(comparison.contains("NoteComparisonView(\n") && comparison.contains("NoteTranscriptComparison(\n"), "both comparisons draw the shared view")
         precondition(comparison.contains("struct TranscriptComparisonView: View"))
         precondition(noteBrowser.contains("TranscriptComparisonView(\n                current: displayContent,"))
+        precondition(noteBrowser.contains("isFittingSpeakers: speakerLabels.isFitting(item.id),"), "no choice before the speakers are known (#985)")
+        precondition(noteBrowser.contains("case .saved:\n            // Before the view reads the new text, so its speakers are there.\n            speakerLabels.showAhead(item.id)"), "a failed save keeps the current speakers")
         precondition(noteBrowser.contains("private var transcriptTabIndicator: some View"))
         precondition(noteBrowser.contains("|| (showsTranscriptComparison && !isShowingSummaryTab)"), "the toolbar hides while comparing transcripts")
         // A retry with the same text skips the comparison and says so with the
