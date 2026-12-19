@@ -85,7 +85,53 @@ enum LazyAccessibilityActivationCore {
     }
 }
 
+/// The attributes Quill turned on in other apps, to turn off again when Edit
+/// Mode is turned off or Quill quits. One that was on already, for another
+/// assistive app, isn't Quill's to turn off.
+struct LazyAccessibilityRecord: Sendable {
+    private(set) var attributes: [pid_t: [String]] = [:]
+
+    mutating func turnedOn(_ attribute: String, for processIdentifier: pid_t, wasOnBefore: Bool) {
+        guard !wasOnBefore, attributes[processIdentifier]?.contains(attribute) != true else { return }
+        attributes[processIdentifier, default: []].append(attribute)
+    }
+
+    mutating func takeAll() -> [pid_t: [String]] {
+        defer { attributes = [:] }
+        return attributes
+    }
+}
+
 enum LazyAccessibilityActivation {
+    private static let record = OSAllocatedUnfairLock(initialState: LazyAccessibilityRecord())
+
+    /// Turns off what Quill turned on. VoiceOver needs the same trees, so
+    /// nothing changes while it runs.
+    static func restore(on queue: DispatchQueue, waitingUpTo timeout: TimeInterval = 0) {
+        guard record.withLock({ !$0.attributes.isEmpty }) else { return }
+        let keepsTrees = NSWorkspace.shared.isVoiceOverEnabled
+        let done = DispatchSemaphore(value: 0)
+        queue.async {
+            defer { done.signal() }
+            let changed = record.withLock { $0.takeAll() }
+            guard !keepsTrees, AXIsProcessTrusted() else { return }
+            for (processIdentifier, attributes) in changed {
+                let appElement = AXUIElementCreateApplication(processIdentifier)
+                AXUIElementSetMessagingTimeout(appElement, 0.3)
+                for attribute in attributes {
+                    AXUIElementSetAttributeValue(appElement, attribute as CFString, kCFBooleanFalse)
+                }
+            }
+        }
+        if timeout > 0 { _ = done.wait(timeout: .now() + timeout) }
+    }
+
+    private static func isOn(_ attribute: String, in appElement: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement, attribute as CFString, &value) == .success else { return false }
+        return (value as? Bool) == true
+    }
+
     static func prepare(
         app: NSRunningApplication, processIdentifier: pid_t, request: LazyAccessibilityRequest, queue: DispatchQueue
     ) {
@@ -119,7 +165,12 @@ enum LazyAccessibilityActivation {
             },
             canWrite: canWrite,
             setTrue: { attribute in
-                AXUIElementSetAttributeValue(appElement, attribute as CFString, kCFBooleanTrue) == .success
+                let wasOn = isOn(attribute, in: appElement)
+                guard AXUIElementSetAttributeValue(appElement, attribute as CFString, kCFBooleanTrue) == .success else {
+                    return false
+                }
+                record.withLock { $0.turnedOn(attribute, for: processIdentifier, wasOnBefore: wasOn) }
+                return true
             }
         )
     }

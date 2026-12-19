@@ -14,6 +14,7 @@ struct LazyAccessibilityActivationCoreTests {
         testElectronBundleDetection()
         testStaleWorkNeverWrites()
         testRecheckBetweenWrites()
+        testOnlyWhatQuillTurnedOnIsRestored()
         print("LazyAccessibilityActivationCoreTests passed")
     }
 
@@ -157,6 +158,19 @@ struct LazyAccessibilityActivationCoreTests {
         request.cancel()
         queue.resume()
         queue.sync {}
+    }
+
+    private static func testOnlyWhatQuillTurnedOnIsRestored() {
+        var record = LazyAccessibilityRecord()
+        record.turnedOn("AXManualAccessibility", for: 10, wasOnBefore: false)
+        // On the next activation it is on because Quill turned it on.
+        record.turnedOn("AXManualAccessibility", for: 10, wasOnBefore: true)
+        record.turnedOn("AXManualAccessibility", for: 10, wasOnBefore: false)
+        // Another assistive app had already turned this one on.
+        record.turnedOn("AXEnhancedUserInterface", for: 10, wasOnBefore: true)
+        record.turnedOn("AXManualAccessibility", for: 20, wasOnBefore: false)
+        TestSupport.expectEqual(record.takeAll(), [10: ["AXManualAccessibility"], 20: ["AXManualAccessibility"]])
+        TestSupport.expectEqual(record.takeAll(), [:])
     }
 
     private static func testRecheckBetweenWrites() {

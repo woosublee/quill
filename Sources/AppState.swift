@@ -949,6 +949,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         didSet {
             UserDefaults.standard.set(isCommandModeEnabled, forKey: commandModeEnabledStorageKey)
             updateInsertionAccessibilityPreparation()
+            if !isCommandModeEnabled {
+                LazyAccessibilityActivation.restore(on: insertionAccessibilityQueue)
+            }
             restartHotkeyMonitoring()
         }
     }
@@ -12390,6 +12393,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
         restartHotkeyMonitoring()
     }
 
+    /// On quit: browsers and editors go back to how Edit Mode found them.
+    func restoreAccessibilityOfOtherApps(timeout: TimeInterval) {
+        pendingEditModeActivation?.cancel()
+        LazyAccessibilityActivation.restore(on: insertionAccessibilityQueue, waitingUpTo: timeout)
+    }
+
     func stopHotkeyMonitoring() {
         shouldMonitorHotkeys = false
         pendingEditModeActivation?.cancel()
@@ -12519,6 +12528,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         case .stop:
             cancelPendingShortcutStart()
             guard isRecording else {
+                // A start still being prepared (from the menu bar, for
+                // example) must not go on without a session to stop it.
+                cancelPendingRecordingStart()
                 shortcutSessionController.reset()
                 activeRecordingTriggerMode = nil
                 return
