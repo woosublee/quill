@@ -273,7 +273,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
         return QuillTypeStyle(size: title.size, lineHeight: title.lineHeight, weight: 400, dynamicStyle: title.dynamicStyle)
     }
     /// Gone before the chosen side's text moves up to where they were.
-    private static var folding: AnyTransition { .opacity.animation(.easeOut(duration: 0.1)) }
+    private static var folding: AnyTransition { .opacity.animation(QuillCurve.comparisonFold.animation) }
 
     public var body: some View {
         Group {
