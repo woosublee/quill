@@ -137,8 +137,7 @@ struct MeetingSummaryUIContractTests {
         // The two tabs are the shared `NoteContentMode` (QuillNoteUI).
         for expected in [
             "@State private var selectedContentMode: NoteContentMode = .transcript",
-            "Picker(\"Note Content\", selection: userContentModeSelection)",
-            ".pickerStyle(.segmented)",
+            "NoteContentTabs(\n            mode: userContentModeSelection",
             "selectedContentMode = .transcript",
             "MeetingSummaryView(",
             "generateMeetingSummary(id: item.id, asCandidate: toCompare)",
@@ -151,7 +150,7 @@ struct MeetingSummaryUIContractTests {
             // A source quote scrolls in with room above the top fade.
             "textView.scrollToVisible(rect.insetBy(dx: 0, dy: -Self.highlightScrollMargin))",
             "static let highlightScrollMargin: CGFloat = 32",
-            ".accessibilityLabel(\"Note Content\")",
+            "label: localizedCatalogString(\"Note Content\")",
             "private var summaryToolbarAction: SummaryToolbarAction",
             "case .runSummary: summaryToolbarAction.helpText",
             "private var currentSummaryAttempt: MeetingSummaryAttempt? {",
@@ -199,7 +198,7 @@ struct MeetingSummaryUIContractTests {
         )
         precondition(
             revealSummaryIfPendingBody.contains("DispatchQueue.main.async"),
-            "revealing the Summary tab defers selection so a freshly appearing segmented control settles first"
+            "revealing the Summary tab defers selection so freshly appearing tabs settle first"
         )
         let meetingSummaryJSONOnChangeBody = block(
             in: noteBrowser,
@@ -302,11 +301,17 @@ struct MeetingSummaryUIContractTests {
         precondition(noteBrowser.contains("appState.cancelMeetingSummary(noteID: item.id)"))
         let appStateForSummary = (try? String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)) ?? ""
         precondition(appStateForSummary.contains("meetingSummaryGenerationTasks.removeValue(forKey: noteID)?.cancel()"), "Cancel Summary stops the model request too")
-        // The content picker keeps the indicator room in both segments
-        // always, so neither changes width when a sign comes or goes.
-        precondition(noteBrowser.contains("(Text(verbatim: Self.tabIndicatorRoom) + Text(\"Transcript\") + Text(verbatim: Self.tabIndicatorRoom))"))
-        precondition(noteBrowser.contains("(Text(verbatim: Self.tabIndicatorRoom) + Text(\"Summary\") + Text(verbatim: Self.tabIndicatorRoom))"))
-        precondition(!noteBrowser.contains("showsTranscriptTabIndicator ? \"\\u{2002}"), "no room that comes and goes")
+        // The system's own tabs where there are (#978), and both ways of
+        // drawing them keep room for a sign always, so neither tab changes
+        // width when one comes or goes.
+        let tabs = (try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteContentTabs.swift", encoding: .utf8)) ?? ""
+        precondition(tabs.contains(".pickerStyle(.tabs)") && tabs.contains("#if compiler(>=6.4)"), "the system tabs, guarded for GitHub's older Xcode")
+        precondition(tabs.contains("#if compiler(>=6.2)"), "glassEffect is guarded too")
+        precondition(tabs.contains("return room + title + room"), "a system tab's width never depends on its sign")
+        precondition(tabs.contains(".padding(.horizontal, QuillSpacing.space24)\n                .frame(minHeight: QuillControlSize.noteTab)"), "nor does a drawn one's")
+        precondition(!tabs.contains("accentColor"), "the open tab is neutral")
+        precondition(tabs.contains("guard mode != tab else { return }\n            withAnimation(reduceMotion ? nil : QuillCurve.noteTab.animation) { pill = tab }\n            mode = tab"), "only a press slides the pill, and not under Reduce Motion")
+        precondition(tabs.contains(".accessibilityAddTraits(mode == tab ? .isSelected : [])"), "VoiceOver reads which tab is open")
         // The summary column keeps its width whatever notices show (it used
         // to shrink to its widest row during a retranscription).
         let summaryView = (try? String(contentsOfFile: "Sources/MeetingSummaryView.swift", encoding: .utf8)) ?? ""
