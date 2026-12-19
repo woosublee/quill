@@ -28,6 +28,10 @@ enum DesignSceneFixture {
         case postProcessingWarning
         case bothNotices
         case retranscribeCompare
+        /// The same comparison with a transcript long enough to scroll.
+        case retranscribeCompareLong
+        /// An edited summary next to a newly made one (#982).
+        case summaryCompare
         case toolbar
         case metaLine
         /// A note's Summary tab with every section, an edited marker, and a
@@ -64,6 +68,7 @@ enum DesignSceneFixture {
     private static let audioFileName = "design-scene-tone.wav"
     private static var focusedNoteID: UUID?
     private static var candidateTranscript: String?
+    private static var candidateSummary: MeetingSummaryEnvelope?
     /// The browser state of the scene being shown, kept until the note
     /// window reads it, in case its view appears after the notification.
     private static var pendingBrowserState: BrowserState?
@@ -108,7 +113,9 @@ enum DesignSceneFixture {
         saveSnapshotsIfAsked()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             MainActor.assumeIsolated {
-                appState.applyDesignScene(transcriptionCandidate: candidateTranscript, noteID: focusedNoteID)
+                appState.applyDesignScene(
+                    transcriptionCandidate: candidateTranscript, summaryCandidate: candidateSummary, noteID: focusedNoteID
+                )
                 if let id = focusedNoteID {
                     appState.openNoteInBrowser(id: id)
                 }
@@ -268,6 +275,27 @@ enum DesignSceneFixture {
         case .retranscribeCompare:
             focused = note(title: "주간 제품 회의", transcript: weeklyTranscript, minutesAgo: 25, hasAudio: true)
             candidateTranscript = weeklyRetranscript
+        case .retranscribeCompareLong:
+            let long = { (text: String) in Array(repeating: text, count: 12).joined(separator: "\n\n") }
+            focused = note(title: "주간 제품 회의", transcript: long(weeklyTranscript), minutesAgo: 25, hasAudio: true)
+            candidateTranscript = long(weeklyRetranscript)
+        case .summaryCompare:
+            let item = withSummary(note(
+                title: "주간 제품 회의", transcript: weeklyTranscript, minutesAgo: 25, hasAudio: true))
+            focused = item
+            candidateSummary = item.meetingSummary?.originalContent.map { content in
+                var content = content
+                content.overview.text = "이번 주에 노트 화면을 정리하고, 다음 회의에서 시안 두 가지를 함께 보기로 했어요."
+                return MeetingSummaryEnvelope(
+                    schemaVersion: MeetingSummaryEnvelope.currentSchemaVersion,
+                    promptVersion: 1,
+                    generatedAt: item.timestamp,
+                    sourceFingerprint: MeetingSummaryWorkflow.availabilitySource(for: item).fingerprint,
+                    modelID: "design-scene-model",
+                    backendKind: .local,
+                    content: content
+                )
+            }
         case .toolbar:
             focused = note(title: "주간 제품 회의", transcript: weeklyTranscript, minutesAgo: 25, hasAudio: true)
         case .rightToLeftTitle:

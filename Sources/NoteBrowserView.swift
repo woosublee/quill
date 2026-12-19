@@ -3106,7 +3106,7 @@ private struct NoteDetailView: View {
         #if QUILL_DESIGN_SHOTS
         // Design screenshots only: the summary scene opens on its Summary tab.
         .onAppear {
-            if DesignSceneFixture.active == .summary, showsSummaryTab { switchToSummaryTab() }
+            if DesignSceneFixture.active == .summary || DesignSceneFixture.active == .summaryCompare, showsSummaryTab { switchToSummaryTab() }
             if DesignSceneFixture.active == .speakersManage || DesignSceneFixture.active == .speakersDivide {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showSpeakerSheet = true }
             }

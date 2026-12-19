@@ -13,7 +13,7 @@ struct NoteBannerDetailsTests {
         testBannersShowNoInfoButtonForEmptyDetails()
         testLeadingLinesComeFirstAndOnce()
         testComparisonLayoutFollowsTheWindow()
-        testComparisonCardsKeepTheMacLook()
+        testComparisonCopy()
         print("NoteBannerDetailsTests passed")
     }
 
@@ -73,19 +73,14 @@ struct NoteBannerDetailsTests {
     /// Decisions c1 and c5: side by side unless the window is compact,
     /// where the new side shows first.
     private static func testComparisonLayoutFollowsTheWindow() {
-        precondition(NoteComparisonLayout(windowClass: .compact) == .segmented)
+        precondition(NoteComparisonLayout(windowClass: .compact) == .oneAtATime)
         precondition(NoteComparisonLayout(windowClass: .regular) == .sideBySide)
         precondition(NoteComparisonLayout(windowClass: .wide) == .sideBySide)
         precondition(NoteComparisonLayout.firstShownSide == .candidate)
     }
 
-    /// The values both apps drew by hand before.
-    private static func testComparisonCardsKeepTheMacLook() {
-        precondition(NoteComparisonCardStyle.padding == 16 && NoteComparisonCardStyle.cornerRadius == 10)
-        precondition(NoteComparisonCardStyle.fillOpacity(.current) == 0.035 && NoteComparisonCardStyle.fillOpacity(.candidate) == 0)
-        precondition(NoteComparisonCardStyle.strokeOpacity(.current) == 0.1 && NoteComparisonCardStyle.strokeWidth(.current) == 0.5)
-        precondition(NoteComparisonCardStyle.strokeOpacity(.candidate) == 0.55 && NoteComparisonCardStyle.strokeWidth(.candidate) == 1.5)
-        precondition(NoteComparisonCardStyle.tagFillOpacity(.current) == 0.07 && NoteComparisonCardStyle.tagFillOpacity(.candidate) == 0.14)
+    /// Neither side is recommended by its look (#982).
+    private static func testComparisonCopy() {
         precondition(NoteComparisonCopy.transcript.tag(.candidate) == "New Transcript")
         precondition(NoteComparisonCopy.summary.tag(.current) == "Current Summary")
     }

@@ -307,12 +307,15 @@ otherwise.
   close, drawn as a `NoteBanner` like the other notices (`NoteCalendarTitleSuggestionRow`, #832); a note's two tabs (`NoteContentMode`,
   drawn by `NoteContentTabs`: the system's `.tabs` picker on macOS 27 and
   iOS 27, its look before them, #978) and the
-  summary field being edited (`NoteSummaryField`); the Keep/Use comparison's
-  layout (side by side unless the window is compact, where a segmented picker
-  shows the new side first: `NoteComparisonLayout`, `NoteComparisonSides`), its
-  copy keys (`NoteComparisonCopy`), and its card look
-  (`NoteComparisonCardStyle`; the Mac keeps its own choice bar and landing
-  animation); the note audio waveform's bars
+  summary field being edited (`NoteSummaryField`); the whole Keep/Use
+  comparison after a retranscription or a summary regeneration
+  (`NoteComparisonView`, #982: two equal neutral cards, each with its own
+  button, side by side unless the window is compact, where the card's titles
+  switch sides, the new one first, and the screen floats the button with
+  `noteComparisonFloatingButton`; the landing, when the app passes one; its
+  copy keys in `NoteComparisonCopy`) and the changed
+  words it marks in a transcript (`NoteTextChanges`: none past 40% changed);
+  each app draws a side's content and saves the choice; the note audio waveform's bars
   (`NoteAudioWaveformBars`) and its card in the Mac's look on both apps
   (`NoteAudioPlayerCard`: the glass play button, 44 pt on iOS, the bars
   and time in `NoteAudioTimelineRow`, and a slot for the Mac's volume
