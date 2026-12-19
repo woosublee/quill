@@ -33,6 +33,11 @@ public struct NoteSummaryMarks: Equatable, Sendable {
         ((current[item] ?? new[item])?.text ?? []).filter(\.isChanged).map(\.text)
     }
 
+    /// The same for its detail line.
+    public func markedDetail(of item: UUID) -> [String] {
+        ((current[item] ?? new[item])?.detail ?? []).filter(\.isChanged).map(\.text)
+    }
+
     /// - Parameters: each side's sections, in the same order.
     public static func between(_ current: [[Item]], and new: [[Item]]) -> NoteSummaryMarks {
         var currentPieces: [UUID: Pieces] = [:], newPieces: [UUID: Pieces] = [:], count = 0
@@ -42,7 +47,7 @@ public struct NoteSummaryMarks: Equatable, Sendable {
             for (old, item) in pairs(before, after) {
                 switch (old, item) {
                 case let (old?, item?):
-                    let text = changes(old.text, item.text), detail = changes(old.detail ?? "", item.detail ?? "")
+                    let text = changes(old.text, item.text), detail = changes(old.detail ?? "", item.detail ?? "", largestShare: 1)
                     guard text != nil || detail != nil else { continue }
                     currentPieces[old.id] = Pieces(text: text?.0, detail: detail?.0)
                     newPieces[item.id] = Pieces(text: text?.1, detail: detail?.1)
@@ -65,12 +70,14 @@ public struct NoteSummaryMarks: Equatable, Sendable {
         a.split(whereSeparator: \.isWhitespace) == b.split(whereSeparator: \.isWhitespace)
     }
 
-    /// Nil when the texts are the same.
+    /// Nil when the texts are the same. A detail line is so short that a new
+    /// due date alone is most of it, so it's always compared word by word.
     private static func changes(
-        _ old: String, _ new: String
+        _ old: String, _ new: String, largestShare: Double = NoteTextChanges.largestShare
     ) -> ([NoteTextChanges.Piece], [NoteTextChanges.Piece])? {
         guard !isSame(old, new) else { return nil }
-        guard let found = NoteTextChanges.between(old, and: new) else { return (whole(old), whole(new)) }
+        guard let found = NoteTextChanges.between(old, and: new, largestShare: largestShare)
+        else { return (whole(old), whole(new)) }
         return (found.current, found.new)
     }
 

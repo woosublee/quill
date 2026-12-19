@@ -52,6 +52,14 @@ struct NoteSummaryMarksTests {
     private static func testOwnerAndDueDate() {
         precondition(count([[item("시안 준비", "디자인 · 금요일")]], [[item("시안 준비", "디자인 · 금요일")]]) == 0)
         precondition(count([[item("시안 준비", "디자인 · 금요일")]], [[item("시안 준비", "개발 · 월요일")]]) == 1)
+        // Only a due date was added: the owner isn't marked.
+        let before = item("시안 준비", "담당자 민수"), after = item("시안 준비", "담당자 민수 · 기한 금요일")
+        let marks = NoteSummaryMarks.between([[before]], and: [[after]])
+        precondition(marks.markedDetail(of: before.id).isEmpty && marks.markedDetail(of: after.id) == ["· 기한 금요일"],
+                     "\(marks.markedDetail(of: after.id))")
+        precondition(marks.markedText(of: after.id).isEmpty && marks.count == 1)
+        let gained = item("시안 준비", "담당자 민수")
+        precondition(NoteSummaryMarks.between([[item("시안 준비")]], and: [[gained]]).markedDetail(of: gained.id) == ["담당자 민수"])
     }
 
     private static func testItemsThatMoved() {
