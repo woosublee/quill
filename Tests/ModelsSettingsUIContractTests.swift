@@ -1393,7 +1393,8 @@ struct ModelsSettingsUIContractTests {
             precondition(after.contains(".toggleStyle(.settingsFeature)"), "\(label) turns a whole feature on, so it is a full-size switch")
         }
         for file in ["Sources/SettingsView.swift", "Sources/NoteFileExportView.swift", "Sources/MeetingSummaryView.swift"] {
-            precondition(try !source(file).contains(".toggleStyle(.checkbox)"), "\(file) draws no system checkbox (#994)")
+            let text = try source(file)
+            precondition(!text.contains(".toggleStyle(.checkbox)"), "\(file) draws no system checkbox (#994)")
         }
         // No option falls back to the system checkbox: a labelled toggle that
         // isn't a feature is a `.settingsOption`.
