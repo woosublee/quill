@@ -12,6 +12,7 @@ struct TranscriptTextCoreTests {
         testOrdinaryTextContainingBracesIsPreserved()
         testInvalidTranscriptResponses()
         testHighConfidenceHallucinationsAreSuppressed()
+        testSubtitleCreditsAreSuppressed()
         testPossibleRealSpeechIsPreserved()
         testNonFiniteNumbersAreReadOutsideStrings()
         testSharedParserOptionsAndSkips()
@@ -108,6 +109,33 @@ struct TranscriptTextCoreTests {
             Optional("")
         )
 
+    }
+
+    /// Upstream PR 368: a whole reply that is a known subtitle credit, in any
+    /// language, is dropped when every segment says there was no speech.
+    private static func testSubtitleCreditsAreSuppressed() {
+        func parsed(_ text: String, _ probabilities: [Double]) -> String? {
+            (try? TranscriptionResponseParser.parse(jsonData([
+                "text": text, "segments": probabilities.map { ["no_speech_prob": $0] }
+            ])))?.text
+        }
+        for credit in [
+            "Subtitles by the Amara.org community", "Untertitel im Auftrag des ZDF, 2017",
+            "SOUS-TITRES REALISES PAR LA COMMUNAUTE D'AMARA.ORG", "字幕由Amara.org社区提供",
+            " 한글자막 by 한효정. ", "한글 자막 by 박진희"
+        ] {
+            expectEqual(parsed(credit, [0.9, 0.4]), "")
+            // Some speech, or no estimate for one segment, keeps the text.
+            expectEqual(parsed(credit, [0.9, 0.01]), credit)
+            expectEqual(parsed(credit, []), credit)
+        }
+        for spoken in [
+            "Add subtitles by tomorrow.", "Amara", "Untertitel im Auftrag des Kunden",
+            "한글 자막 넣어 주세요.", "한글자막 by 한효정 이라고 적어 주세요.",
+            "Untertitel im Auftrag des ZDF 12345"
+        ] {
+            expectEqual(parsed(spoken, [0.95]), spoken)
+        }
     }
 
     private static func testPossibleRealSpeechIsPreserved() {
