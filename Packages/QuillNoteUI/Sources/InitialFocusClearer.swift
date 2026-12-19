@@ -34,8 +34,11 @@ private struct InitialFocusClearer: NSViewRepresentable {
             hasCleared = true
             // SwiftUI picks a first responder after the window appears, so
             // this clears it on the next pass.
+            // With keyboard navigation off it picks a text field, whose caret
+            // stays.
             DispatchQueue.main.async { [weak window] in
-                window?.makeFirstResponder(nil)
+                guard let window, !(window.firstResponder is NSText) else { return }
+                window.makeFirstResponder(nil)
             }
         }
     }
