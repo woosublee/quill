@@ -305,7 +305,7 @@ struct MeetingSummaryUIContractTests {
         // drawing them keep room for a sign always, so neither tab changes
         // width when one comes or goes.
         let tabs = (try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteContentTabs.swift", encoding: .utf8)) ?? ""
-        precondition(tabs.contains(".pickerStyle(.tabs)") && tabs.contains("#if compiler(>=6.4)"), "the system tabs, guarded for GitHub's older Xcode")
+        precondition(tabs.contains(".pickerStyle(.tabs)") && tabs.contains("#if compiler(>=6.4)"), "the system tabs, guarded for an older Xcode")
         precondition(tabs.contains("#if compiler(>=6.2)"), "glassEffect is guarded too")
         precondition(tabs.contains("let edge = \"\\u{200C}\"\n        return edge + room + title + room + edge"), "a system tab's width never depends on its sign, and iOS keeps its title centered (#981)")
         precondition(tabs.contains(".padding(.horizontal, QuillSpacing.space24)\n                .frame(minHeight: QuillControlSize.noteTab)"), "nor does a drawn one's")
