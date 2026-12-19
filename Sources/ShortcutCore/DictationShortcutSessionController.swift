@@ -113,6 +113,9 @@ final class DictationShortcutSessionController {
     func beginManual(mode: RecordingTriggerMode) {
         reset()
         activeMode = mode
+        // No toggle shortcut press started this session (the menu bar did, for
+        // example), so there is no release to wait for: the first press stops.
+        toggleStopArmed = mode == .toggle
     }
 
     func forceToggleMode() {
