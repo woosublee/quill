@@ -13,6 +13,7 @@ struct NoteSummaryMarksTests {
         testTheOverviewIsOneItem()
         testOwnerAndDueDate()
         testItemsThatMoved()
+        testTheMostAlikeGoTogether()
         testSectionsAreComparedApart()
         testEmptySections()
         print("NoteSummaryMarksTests passed")
@@ -57,6 +58,20 @@ struct NoteSummaryMarksTests {
         precondition(count([[item("one"), item("two"), item("three")]], [[item("three"), item("one"), item("two")]]) == 0,
                      "the order isn't a change")
         precondition(count([[item("same"), item("same")]], [[item("same")]]) == 1, "a repeated item is matched once")
+    }
+
+    /// The first old item is a little like the new one; the second is almost it.
+    private static func testTheMostAlikeGoTogether() {
+        let friday = item("Ship the beta to testers on Friday"), monday = item("Ship the beta to customers on Monday")
+        let edited = item("Ship the beta to customers on Monday morning"), other = item("Hire one more designer soon")
+        let marks = NoteSummaryMarks.between([[friday, monday]], and: [[edited, other]])
+        precondition(marks.markedText(of: edited.id) == ["morning"], "\(marks.markedText(of: edited.id))")
+        precondition(marks.markedText(of: monday.id).isEmpty, "only the new side has the added word")
+        precondition(marks.markedText(of: friday.id) == [friday.text] && marks.markedText(of: other.id) == [other.text])
+        precondition(marks.count == 3)
+        // The same task twice, in the other order.
+        let kim = item("Send feedback", "Kim · Friday"), lee = item("Send feedback", "Lee · Monday")
+        precondition(count([[kim, lee]], [[item(lee.text, lee.detail), item(kim.text, kim.detail)]]) == 0)
     }
 
     private static func testSectionsAreComparedApart() {

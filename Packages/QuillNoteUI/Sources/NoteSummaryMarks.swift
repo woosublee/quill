@@ -28,6 +28,11 @@ public struct NoteSummaryMarks: Equatable, Sendable {
     /// How many items differ; one changed on both sides is one.
     public let count: Int
 
+    /// The marked words of an item's text, on either side.
+    public func markedText(of item: UUID) -> [String] {
+        ((current[item] ?? new[item])?.text ?? []).filter(\.isChanged).map(\.text)
+    }
+
     /// - Parameters: each side's sections, in the same order.
     public static func between(_ current: [[Item]], and new: [[Item]]) -> NoteSummaryMarks {
         var currentPieces: [UUID: Pieces] = [:], newPieces: [UUID: Pieces] = [:], count = 0
@@ -69,32 +74,46 @@ public struct NoteSummaryMarks: Equatable, Sendable {
         return (found.current, found.new)
     }
 
-    /// Items that go together: the same text first, then the most alike, in
-    /// the order they appear. The rest are alone.
+    /// Items that go together: the same in full first, then the same text,
+    /// then the most alike in the section. The rest are alone.
     private static func pairs(_ before: [Item], _ after: [Item]) -> [(Item?, Item?)] {
-        var left = before, right = after
-        var result: [(Item?, Item?)] = []
-        for old in before {
-            guard let match = right.firstIndex(where: { isSame($0.text, old.text) }) else { continue }
-            result.append((old, right.remove(at: match)))
-            left.removeAll { $0.id == old.id }
-        }
         // A section with one text, the overview, is the same item however
         // much it changed.
-        if before.count == 1, after.count == 1, let old = left.first, let new = right.first { return [(old, new)] }
-        for old in left {
-            let alike = right.indices.compactMap { index in
-                NoteTextChanges.between(old.text, and: right[index].text).map { found in
-                    (index, found.new.filter { !$0.isChanged }.reduce(0) { $0 + $1.text.count })
-                }
+        if before.count == 1, after.count == 1 { return [(before[0], after[0])] }
+        var left = before, right = after
+        var result: [(Item?, Item?)] = []
+        func pairUp(where goTogether: (Item, Item) -> Bool) {
+            left.removeAll { old in
+                guard let match = right.firstIndex(where: { goTogether(old, $0) }) else { return false }
+                result.append((old, right.remove(at: match)))
+                return true
             }
-            guard let best = alike.max(by: { $0.1 < $1.1 }) else {
-                result.append((old, nil))
-                continue
-            }
-            result.append((old, right.remove(at: best.0)))
         }
-        return result + right.map { (nil, $0) }
+        pairUp { isSame($0.text, $1.text) && isSame($0.detail ?? "", $1.detail ?? "") }
+        pairUp { isSame($0.text, $1.text) }
+
+        var alike: [(old: Item, new: Item, likeness: Double)] = []
+        for old in left {
+            for new in right {
+                if let likeness = likeness(old.text, new.text) { alike.append((old, new, likeness)) }
+            }
+        }
+        for pair in alike.sorted(by: { $0.likeness > $1.likeness }) {
+            guard left.contains(where: { $0.id == pair.old.id }),
+                  right.contains(where: { $0.id == pair.new.id }) else { continue }
+            left.removeAll { $0.id == pair.old.id }
+            right.removeAll { $0.id == pair.new.id }
+            result.append((pair.old, pair.new))
+        }
+        return result + left.map { ($0, nil) } + right.map { (nil, $0) }
+    }
+
+    /// How much of two texts is the same, up to 1. Nil when too little is.
+    private static func likeness(_ old: String, _ new: String) -> Double? {
+        NoteTextChanges.between(old, and: new).map { found in
+            let same = (found.current + found.new).filter { !$0.isChanged }.reduce(0) { $0 + $1.text.count }
+            return Double(same) / Double(old.count + new.count)
+        }
     }
 }
 
