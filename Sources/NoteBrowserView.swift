@@ -3495,7 +3495,7 @@ private struct NoteDetailView: View {
                 candidate: transcriptCandidate,
                 speakers: noteSpeakerLabels.flatMap { $0.isHidden ? nil : $0 },
                 fittedToCandidate: {
-                    await speakerLabels.fittedLabels(for: item.id, transcript: transcriptCandidate)
+                    await speakerLabels.fitAhead(item.id, to: transcriptCandidate)
                 },
                 onKeepCurrent: {
                     appState.discardTranscriptionCandidate(noteID: item.id)
@@ -4797,7 +4797,7 @@ private struct NoteDetailView: View {
     /// False when saving failed and the comparison should stay open.
     /// `speakers` are the ones shown on the new transcript, so the note opens
     /// with them instead of as plain text until they're fitted again.
-    private func useNewTranscript(speakers: NoteSpeakerLabels?) -> Bool {
+    private func useNewTranscript(speakers: SpeakerLabelController.LabelsAhead?) -> Bool {
         if let speakers { speakerLabels.showAhead(speakers, for: item.id) }
         switch appState.acceptTranscriptionCandidate(noteID: item.id) {
         case .saved:

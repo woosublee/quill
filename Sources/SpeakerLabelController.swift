@@ -234,12 +234,28 @@ final class SpeakerLabelController: ObservableObject {
         }
     }
 
-    /// Shows labels already fitted to a transcript the note is about to get.
-    /// When it doesn't get it, `update` puts back the ones for its own text.
-    func showAhead(_ labels: NoteSpeakerLabels, for noteID: UUID) {
-        guard base(for: noteID) != nil else { return }
+    /// Labels fitted to a transcript the note doesn't have yet, and the ones
+    /// they were fitted from.
+    struct LabelsAhead {
+        let labels: NoteSpeakerLabels
+        fileprivate let base: NoteSpeakerLabels
+    }
+
+    /// The note's labels on a transcript waiting to be chosen (#985).
+    func fitAhead(_ noteID: UUID, to transcript: String) async -> LabelsAhead? {
+        load(noteID)
+        guard let base = base(for: noteID) else { return nil }
+        let labels = await Task.detached(priority: .userInitiated) { base.fitted(to: transcript) }.value
+        return labels.map { LabelsAhead(labels: $0, base: base) }
+    }
+
+    /// Shows them as the note gets that transcript. When it doesn't get it,
+    /// `update` puts back the ones for its own text. Nothing happens when the
+    /// note's labels changed meanwhile: `update` then fits the new ones.
+    func showAhead(_ ahead: LabelsAhead, for noteID: UUID) {
+        guard base(for: noteID) == ahead.base else { return }
         fitting[noteID] = nil
-        fitted[noteID] = labels
+        fitted[noteID] = ahead.labels
     }
 
     func name(of speaker: NoteSpeakerLabels.Speaker?) -> String { Self.name(of: speaker) }

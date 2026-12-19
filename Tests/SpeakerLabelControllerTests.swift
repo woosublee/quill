@@ -178,11 +178,17 @@ struct SpeakerLabelControllerTests {
         // A comparison's labels show at once on the transcript it saves, and
         // give way when that isn't saved (#985).
         let chosen = transcript + " 새로"
-        let ahead = await app.controller.fittedLabels(for: id, transcript: chosen)!
+        let ahead = await app.controller.fitAhead(id, to: chosen)!
         app.controller.showAhead(ahead, for: id)
         app.controller.update(id, transcript: chosen)
-        precondition(!app.controller.isFitting(id) && app.controller.labels(for: id, transcript: chosen) == ahead)
+        precondition(!app.controller.isFitting(id) && app.controller.labels(for: id, transcript: chosen) == ahead.labels)
         app.controller.update(id, transcript: transcript)
+        precondition(app.labels(id) == original)
+        // A correction made meanwhile isn't covered by the older ones.
+        app.controller.edit(id, transcript: transcript) { $0.rename(1, to: "민지") }
+        app.controller.showAhead(ahead, for: id)
+        precondition(app.labels(id)?.speaker(1)?.name == "민지", "labels that changed win")
+        app.controller.edit(id, transcript: transcript) { $0.rename(1, to: nil) }
         precondition(app.labels(id) == original)
 
         app.controller.update(id, transcript: "")

@@ -31,17 +31,36 @@ public struct NoteComparisonTurn: Identifiable, Equatable, Sendable {
 /// takes the font around it.
 public struct NoteComparisonTurns: View {
     private let turns: [NoteComparisonTurn]
-    private let texts: [[NoteTextChanges.Piece]]
+    private let transcript: String
+    private let pieces: [NoteTextChanges.Piece]?
 
     /// - Parameter pieces: the whole transcript's pieces; nil marks nothing.
     public init(_ turns: [NoteComparisonTurn], transcript: String, pieces: [NoteTextChanges.Piece]?) {
         self.turns = turns
-        texts = NoteTextChanges.split(
-            pieces ?? [.init(text: transcript, isChanged: false)], lengths: turns.map(\.length))
+        self.transcript = transcript
+        self.pieces = pieces
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: QuillSpacing.space4) {
+        // Cut again only when the text, the marks, or the speakers change.
+        Rows(turns: turns, transcript: transcript, pieces: pieces).equatable()
+    }
+}
+
+private struct Rows: View, Equatable {
+    let turns: [NoteComparisonTurn]
+    let transcript: String
+    let pieces: [NoteTextChanges.Piece]?
+
+    nonisolated static func == (a: Rows, b: Rows) -> Bool {
+        a.turns == b.turns && a.pieces == b.pieces && a.transcript == b.transcript
+    }
+
+    var body: some View {
+        let texts = NoteTextChanges.split(
+            pieces ?? [.init(text: transcript, isChanged: false)], lengths: turns.map(\.length))
+        // A long meeting has a thousand turns, so only the ones in view are drawn.
+        LazyVStack(alignment: .leading, spacing: QuillSpacing.space4) {
             ForEach(Array(zip(turns, texts)), id: \.0.id) { turn, pieces in
                 VStack(alignment: .leading, spacing: QuillSpacing.space2) {
                     heading(turn)
@@ -55,7 +74,7 @@ public struct NoteComparisonTurns: View {
 
     private func heading(_ turn: NoteComparisonTurn) -> some View {
         HStack(spacing: QuillSpacing.space8) {
-            NoteSpeakerName(color: turn.color, name: turn.name)
+            NoteSpeakerName(color: turn.color, name: turn.name).lineLimit(1)
             Text(verbatim: turn.time)
                 #if os(macOS)
                 .font(.system(size: 11, design: .monospaced))
@@ -63,11 +82,12 @@ public struct NoteComparisonTurns: View {
                 .font(.caption.monospacedDigit())
                 #endif
                 .foregroundStyle(.secondary)
-            if let overlap = turn.overlap { NoteSpeakerOverlapBadge(overlap) }
+                .fixedSize()
+            if let overlap = turn.overlap { NoteSpeakerOverlapBadge(overlap).fixedSize() }
         }
-        // The text's line spacing isn't the heading's, and a name is never cut.
+        // The text's line spacing isn't the heading's. A long name is cut
+        // before the time is.
         .lineSpacing(0)
-        .fixedSize()
         .frame(minHeight: QuillSpacing.space20)
     }
 }

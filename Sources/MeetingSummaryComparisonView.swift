@@ -65,10 +65,10 @@ struct TranscriptComparisonView: View {
     /// Nil when the note has no speakers, or hides them.
     let speakers: NoteSpeakerLabels?
     /// The speakers moved to the new transcript; nil when it's too different.
-    let fittedToCandidate: () async -> NoteSpeakerLabels?
+    let fittedToCandidate: () async -> SpeakerLabelController.LabelsAhead?
     let onKeepCurrent: () -> Void
     /// With the new side's speakers as they were shown here.
-    let onUseNew: (NoteSpeakerLabels?) -> Bool
+    let onUseNew: (SpeakerLabelController.LabelsAhead?) -> Bool
 
     @State private var fitted: Fitted?
 
@@ -79,7 +79,7 @@ struct TranscriptComparisonView: View {
 
     private struct Fitted {
         let input: FittingInput
-        let labels: NoteSpeakerLabels?
+        let ahead: SpeakerLabelController.LabelsAhead?
     }
 
     /// Where the note's first turn starts: below the strip of names, the fade
@@ -89,7 +89,8 @@ struct TranscriptComparisonView: View {
     var body: some View {
         let input = FittingInput(candidate: candidate, speakers: speakers)
         let isReady = speakers == nil || fitted?.input == input
-        let newSpeakers = isReady && speakers != nil ? fitted?.labels : nil
+        let ahead = isReady && speakers != nil ? fitted?.ahead : nil
+        let newSpeakers = ahead?.labels
         NoteComparisonView(
             labels: NoteComparisonLabels(.transcript) { localizedCatalogString($0) },
             layout: .sideBySide,
@@ -103,7 +104,7 @@ struct TranscriptComparisonView: View {
             notice: isReady && speakers != nil && newSpeakers == nil
                 ? localizedCatalogString(NoteComparisonCopy.speakersDropped) : nil,
             isReady: isReady,
-            actions: NoteComparisonActions(keepCurrent: onKeepCurrent, useNew: { onUseNew(newSpeakers) })
+            actions: NoteComparisonActions(keepCurrent: onKeepCurrent, useNew: { onUseNew(ahead) })
         ) {
             EmptyView()
         } side: { side, _, pieces in
@@ -119,8 +120,8 @@ struct TranscriptComparisonView: View {
         }
         .task(id: input) {
             guard speakers != nil else { return }
-            let labels = await fittedToCandidate()
-            if !Task.isCancelled { fitted = Fitted(input: input, labels: labels) }
+            let ahead = await fittedToCandidate()
+            if !Task.isCancelled { fitted = Fitted(input: input, ahead: ahead) }
         }
     }
 }
