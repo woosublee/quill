@@ -423,6 +423,15 @@ public struct PostProcessingChunkRunner: Sendable {
         )
 
         let sanitizedTranscript = PostProcessingReplySanitizer.postProcessedTranscript(content)
+        // Copied request text must not reach a paste or a note, whatever the
+        // output language and the instruction guard are set to.
+        if PostProcessingOutputValidator.copiesPromptPassage(
+            output: sanitizedTranscript,
+            source: transcript,
+            promptParts: [prompt.system, prompt.user]
+        ) {
+            throw PostProcessingError.outputRejected(.promptLeak)
+        }
         let parsedVocabulary = CustomVocabularyParser.parseEntries(inputs.customVocabulary)
         let acceptedTranscript: String
         switch PostProcessingOutputValidator().validate(

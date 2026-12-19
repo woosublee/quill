@@ -38,6 +38,32 @@ public struct PostProcessingOutputValidator {
         }
     }
 
+    /// How many words in a row make a copied passage.
+    private static let copiedPassageWordCount = 12
+
+    /// Whether the reply holds a passage of the request (the instructions or
+    /// the screen context) that wasn't dictated. Case, punctuation, and line
+    /// breaks are ignored on both sides, so a cleaned sentence that was also
+    /// on screen isn't taken for a copy. Shorter or reworded copies pass, and
+    /// so does text written without spaces between words.
+    public static func copiesPromptPassage(
+        output: String,
+        source: String,
+        promptParts: [String]
+    ) -> Bool {
+        let unspoken = passages(in: output).subtracting(passages(in: source))
+        guard !unspoken.isEmpty else { return false }
+        return promptParts.contains { !unspoken.isDisjoint(with: passages(in: $0)) }
+    }
+
+    private static func passages(in value: String) -> Set<String> {
+        let words = normalizedPromptLeakText(value).split(separator: " ")
+        guard words.count >= copiedPassageWordCount else { return [] }
+        return Set((0...(words.count - copiedPassageWordCount)).map {
+            words[$0..<($0 + copiedPassageWordCount)].joined(separator: " ")
+        })
+    }
+
     private static func normalizedPromptLeakText(_ value: String) -> String {
         let alphanumericText = value.lowercased().unicodeScalars.map { scalar in
             CharacterSet.alphanumerics.contains(scalar) ? String(scalar) : " "
