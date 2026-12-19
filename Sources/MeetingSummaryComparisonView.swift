@@ -1,5 +1,6 @@
 import SwiftUI
 import QuillDesignTokens
+import QuillNoteCore
 import QuillNoteUI
 import QuillSummaryFormatCore
 
@@ -24,7 +25,7 @@ struct MeetingSummaryComparisonView: View {
                 width: { total in
                     min(max(total - Self.summaryMargin * 2, 0), Self.summaryWidth)
                 },
-                topPadding: 14
+                topPadding: { _ in 14 }
             ),
             actions: NoteComparisonActions(keepCurrent: onKeepCurrent, useNew: onUseNew)
         ) {
@@ -56,29 +57,82 @@ struct MeetingSummaryComparisonView: View {
 }
 
 /// The current transcript next to a retranscribed one (#457). The chosen
-/// side lands like the Transcript tab's text: full width, 40 pt insets.
+/// side lands like the Transcript tab's text: full width, 40 pt insets. When
+/// the note shows its speakers, each side shows them as the note will (#985).
 struct TranscriptComparisonView: View {
     let current: String
     let candidate: String
+    /// Nil when the note has no speakers, or hides them.
+    let speakers: NoteSpeakerLabels?
+    /// The speakers moved to the new transcript; nil when it's too different.
+    let fittedToCandidate: () async -> NoteSpeakerLabels?
     let onKeepCurrent: () -> Void
-    let onUseNew: () -> Bool
+    /// With the new side's speakers as they were shown here.
+    let onUseNew: (NoteSpeakerLabels?) -> Bool
+
+    @State private var fitted: Fitted?
+
+    private struct FittingInput: Equatable {
+        let candidate: String
+        let speakers: NoteSpeakerLabels?
+    }
+
+    private struct Fitted {
+        let input: FittingInput
+        let labels: NoteSpeakerLabels?
+    }
+
+    /// Where the note's first turn starts: below the strip of names, the fade
+    /// above the list, and nothing more, since a turn brings its own margin.
+    private static let turnsTopPadding: CGFloat = 38 + 14
 
     var body: some View {
+        let input = FittingInput(candidate: candidate, speakers: speakers)
+        let isReady = speakers == nil || fitted?.input == input
+        let newSpeakers = isReady && speakers != nil ? fitted?.labels : nil
         NoteComparisonView(
             labels: NoteComparisonLabels(.transcript) { localizedCatalogString($0) },
             layout: .sideBySide,
             comparedTexts: (current, candidate),
             landing: NoteComparisonLanding(
                 width: { total in max(total - 80, 0) },
-                topPadding: 20
+                topPadding: { side in
+                    (side == .current ? speakers : newSpeakers) == nil ? 20 : Self.turnsTopPadding
+                }
             ),
-            actions: NoteComparisonActions(keepCurrent: onKeepCurrent, useNew: onUseNew)
+            notice: isReady && speakers != nil && newSpeakers == nil
+                ? localizedCatalogString(NoteComparisonCopy.speakersDropped) : nil,
+            isReady: isReady,
+            actions: NoteComparisonActions(keepCurrent: onKeepCurrent, useNew: { onUseNew(newSpeakers) })
         ) {
             EmptyView()
         } side: { side, _, pieces in
-            NoteComparisonText(side == .current ? current : candidate, pieces: pieces)
-                .font(.system(size: 15))
-                .lineSpacing(5)
+            Group {
+                if let labels = side == .current ? speakers : newSpeakers {
+                    NoteComparisonTurns(labels.comparisonTurns, transcript: labels.transcript, pieces: pieces)
+                } else {
+                    NoteComparisonText(side == .current ? current : candidate, pieces: pieces)
+                }
+            }
+            .font(.system(size: 15))
+            .lineSpacing(5)
+        }
+        .task(id: input) {
+            guard speakers != nil else { return }
+            let labels = await fittedToCandidate()
+            if !Task.isCancelled { fitted = Fitted(input: input, labels: labels) }
+        }
+    }
+}
+
+extension NoteSpeakerLabels {
+    fileprivate var comparisonTurns: [NoteComparisonTurn] {
+        turns.map { turn in
+            let speaker = speaker(turn.speaker)
+            return NoteComparisonTurn(
+                id: turn.id, name: SpeakerLabelController.name(of: speaker), color: speaker?.shownColor,
+                time: NoteAudioDuration.text(turn.start),
+                overlap: turn.overlaps ? localizedCatalogString("Overlap") : nil, length: turn.length)
         }
     }
 }

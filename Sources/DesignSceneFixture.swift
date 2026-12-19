@@ -44,6 +44,9 @@ enum DesignSceneFixture {
         /// being chosen, the Edit Speakers sheet, one speaker being split,
         /// a speaker being named, and labels hidden.
         case speakers, speakersSelecting, speakersManage, speakersDivide, speakersRename, speakersHidden
+        /// That note after a retranscription (#985): one its speakers move
+        /// to, and one too different to keep them.
+        case speakersCompare, speakersCompareDropped
 
         var showsSpeakers: Bool { rawValue.hasPrefix("speakers") }
     }
@@ -307,10 +310,19 @@ enum DesignSceneFixture {
         case .summary:
             focused = note(title: "주간 제품 회의", transcript: weeklyTranscript, minutesAgo: 25, hasAudio: true)
             focused = focused.map(withSummary)
-        case .speakers, .speakersSelecting, .speakersManage, .speakersDivide, .speakersRename, .speakersHidden:
+        case .speakers, .speakersSelecting, .speakersManage, .speakersDivide, .speakersRename, .speakersHidden,
+             .speakersCompare, .speakersCompareDropped:
             let item = withSummary(note(
                 title: "주간 제품 회의", transcript: speakerTranscript, minutesAgo: 25, hasAudio: true))
             seedSpeakers(item.id, layout: layout, isHidden: scene == .speakersHidden)
+            if scene == .speakersCompare {
+                candidateTranscript = speakerTranscript
+                    .replacingOccurrences(of: "QA 범위, 두 가지만", with: "QA 범위 두 개만")
+                    .replacingOccurrences(of: "손을 못 댔어요", with: "시작을 못 했어요")
+                    .replacingOccurrences(of: "온보딩 문구도", with: "온보딩 화면 문구도")
+            } else if scene == .speakersCompareDropped {
+                candidateTranscript = "A very short line."
+            }
             focused = item
         case .metaLine:
             focused = note(

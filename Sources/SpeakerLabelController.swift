@@ -234,6 +234,14 @@ final class SpeakerLabelController: ObservableObject {
         }
     }
 
+    /// Shows labels already fitted to a transcript the note is about to get.
+    /// When it doesn't get it, `update` puts back the ones for its own text.
+    func showAhead(_ labels: NoteSpeakerLabels, for noteID: UUID) {
+        guard base(for: noteID) != nil else { return }
+        fitting[noteID] = nil
+        fitted[noteID] = labels
+    }
+
     func name(of speaker: NoteSpeakerLabels.Speaker?) -> String { Self.name(of: speaker) }
 
     nonisolated static func name(of speaker: NoteSpeakerLabels.Speaker?) -> String {

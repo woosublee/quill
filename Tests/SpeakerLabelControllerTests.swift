@@ -175,6 +175,16 @@ struct SpeakerLabelControllerTests {
         app.controller.update(id, transcript: transcript)
         precondition(app.labels(id) == original, "going back to the text brings every label back")
 
+        // A comparison's labels show at once on the transcript it saves, and
+        // give way when that isn't saved (#985).
+        let chosen = transcript + " 새로"
+        let ahead = await app.controller.fittedLabels(for: id, transcript: chosen)!
+        app.controller.showAhead(ahead, for: id)
+        app.controller.update(id, transcript: chosen)
+        precondition(!app.controller.isFitting(id) && app.controller.labels(for: id, transcript: chosen) == ahead)
+        app.controller.update(id, transcript: transcript)
+        precondition(app.labels(id) == original)
+
         app.controller.update(id, transcript: "")
         precondition(app.labels(id) == original, "clearing the transcript doesn't delete them")
 

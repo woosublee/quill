@@ -314,7 +314,9 @@ otherwise.
   switch sides, the new one first, and the screen floats the button with
   `noteComparisonFloatingButton`; the landing, when the app passes one; its
   copy keys in `NoteComparisonCopy`) and the changed
-  words it marks in a transcript (`NoteTextChanges`: none past 40% changed);
+  words it marks in a transcript (`NoteTextChanges`: none past 40% changed),
+  as turns when the note shows its speakers (`NoteComparisonTurns`, #985: the
+  new side with the speakers fitted to it);
   each app draws a side's content and saves the choice; the note audio waveform's bars
   (`NoteAudioWaveformBars`) and its card in the Mac's look on both apps
   (`NoteAudioPlayerCard`: the glass play button, 44 pt on iOS, the bars

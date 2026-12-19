@@ -3493,10 +3493,14 @@ private struct NoteDetailView: View {
             TranscriptComparisonView(
                 current: displayContent,
                 candidate: transcriptCandidate,
+                speakers: noteSpeakerLabels.flatMap { $0.isHidden ? nil : $0 },
+                fittedToCandidate: {
+                    await speakerLabels.fittedLabels(for: item.id, transcript: transcriptCandidate)
+                },
                 onKeepCurrent: {
                     appState.discardTranscriptionCandidate(noteID: item.id)
                 },
-                onUseNew: { useNewTranscript() }
+                onUseNew: { useNewTranscript(speakers: $0) }
             )
             .id(item.id)
         } else if displayContent.isEmpty && !item.keepsTranscriptEditorWhenEmpty {
@@ -4791,7 +4795,10 @@ private struct NoteDetailView: View {
     }
 
     /// False when saving failed and the comparison should stay open.
-    private func useNewTranscript() -> Bool {
+    /// `speakers` are the ones shown on the new transcript, so the note opens
+    /// with them instead of as plain text until they're fitted again.
+    private func useNewTranscript(speakers: NoteSpeakerLabels?) -> Bool {
+        if let speakers { speakerLabels.showAhead(speakers, for: item.id) }
         switch appState.acceptTranscriptionCandidate(noteID: item.id) {
         case .saved:
             return true
@@ -4799,8 +4806,10 @@ private struct NoteDetailView: View {
             showToast(localizedCatalogString(
                 "The transcript changed, so the new transcript wasn't applied."
             ))
+            updateSpeakerLabels()
             return true
         case .failed:
+            updateSpeakerLabels()
             return false
         }
     }

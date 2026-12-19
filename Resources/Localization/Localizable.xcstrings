@@ -65,6 +65,22 @@
         }
       }
     },
+    "The new transcript won't keep the speakers.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new transcript won't keep the speakers."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 전사문에는 화자 구분이 이어지지 않아요."
+          }
+        }
+      }
+    },
     "This file type is not supported for import": {
       "localizations": {
         "en": {
