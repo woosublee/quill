@@ -283,7 +283,7 @@ private struct SpeakerDivideView: View {
                                 Text(verbatim: entry.text)
                             }
                             .labelsHidden()
-                            .pickerStyle(.segmented)
+                            .quillChoicePickerStyle()
                             .controlSize(.small)
                             .fixedSize()
                         }

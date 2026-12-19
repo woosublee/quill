@@ -36,6 +36,10 @@ public struct NoteDetailMetaLine: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @ScaledMetric(relativeTo: .caption2) private var chipSize: CGFloat = QuillTypeStyle.metaChipMono.size
+    #if os(iOS)
+    /// The chips when the line doesn't fit at their own size (#395).
+    @ScaledMetric(relativeTo: .caption2) private var compactChipSize: CGFloat = 9
+    #endif
 
     public init(
         timestamp: String,
@@ -80,6 +84,18 @@ public struct NoteDetailMetaLine: View {
                         date(keepsOnOneLine: true)
                         chips(keepsItemsOnOneLine: true)
                     }
+                    #if os(iOS)
+                    // One line matters more on a phone: the date's letters
+                    // close up first, then the chips get smaller (#395).
+                    HStack(spacing: Self.dateSpacing) {
+                        date(keepsOnOneLine: true, tracking: 0)
+                        chips(keepsItemsOnOneLine: true)
+                    }
+                    HStack(spacing: Self.dateSpacing) {
+                        date(keepsOnOneLine: true, tracking: 0)
+                        chips(keepsItemsOnOneLine: true, size: compactChipSize)
+                    }
+                    #endif
                     VStack(alignment: .leading, spacing: Self.lineSpacing) {
                         date(keepsOnOneLine: true)
                         chips(keepsItemsOnOneLine: true)
@@ -97,36 +113,51 @@ public struct NoteDetailMetaLine: View {
         .accessibilityLabel(Text(verbatim: accessibilityLabel))
     }
 
-    private func date(keepsOnOneLine: Bool) -> some View {
+    private func date(
+        keepsOnOneLine: Bool, tracking: CGFloat = QuillTypeStyle.metaMono.platformTracking
+    ) -> some View {
+        // The text's own kerning wins over the style's.
         Text(verbatim: timestamp)
+            .kerning(tracking)
             .quillTextStyle(.metaMono)
             .textCase(.uppercase)
             .fixedSize(horizontal: keepsOnOneLine, vertical: true)
     }
 
-    private func chips(keepsItemsOnOneLine: Bool) -> some View {
-        HStack(spacing: Self.chipSpacing) {
+    private func chips(keepsItemsOnOneLine: Bool, size: CGFloat? = nil) -> some View {
+        let size = size ?? chipSize
+        return HStack(spacing: Self.chipSpacing) {
             ForEach(Array(tags.enumerated()), id: \.offset) { index, tag in
                 if index > 0 {
                     // The chips' size in the regular weight: the dot stays
                     // lighter than the medium chips beside it.
                     Text(verbatim: "·")
-                        .font(.system(size: chipSize, design: .monospaced))
+                        .font(.system(size: size, design: .monospaced))
                 }
-                chip(tag, keepsOnOneLine: keepsItemsOnOneLine)
+                chip(tag, keepsOnOneLine: keepsItemsOnOneLine, size: size)
             }
             if showsRecoveredIndicator {
                 Image(systemName: "arrow.clockwise.circle")
-                    .quillTextStyle(.metaChipMono)
+                    .modifier(ChipFont(size: size))
                     .foregroundStyle(QuillColor.statusProcessing)
                     .modifier(NoteDetailMetaHelp(text: recoveredHelp))
             }
         }
     }
 
-    private func chip(_ tag: NoteDetailMetaTag, keepsOnOneLine: Bool) -> some View {
+    /// `meta-chip-mono` at a given size.
+    private struct ChipFont: ViewModifier {
+        let size: CGFloat
+
+        func body(content: Content) -> some View {
+            content.font(.system(size: size, weight: .medium, design: .monospaced))
+                .kerning(QuillTypeStyle.metaChipMono.platformTracking)
+        }
+    }
+
+    private func chip(_ tag: NoteDetailMetaTag, keepsOnOneLine: Bool, size: CGFloat) -> some View {
         Text(verbatim: tag.label)
-            .quillTextStyle(.metaChipMono)
+            .modifier(ChipFont(size: size))
             .opacity(tag.isActive ? 1 : Self.inactiveChipOpacity(increased: colorSchemeContrast == .increased))
             .lineLimit(keepsOnOneLine ? 1 : nil)
             .fixedSize(horizontal: keepsOnOneLine, vertical: false)

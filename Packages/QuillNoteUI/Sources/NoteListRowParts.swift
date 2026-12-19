@@ -3,7 +3,7 @@ import QuillDesignTokens
 
 /// The note list row's spacing and line counts, shared by both apps (#736
 /// step 9, #697 order 2). Each app still draws its own row: the Mac a fixed
-/// 80 pt card, the iPhone a full-width row whose height follows Dynamic Type.
+/// 83 pt card, the iPhone a full-width row whose height follows Dynamic Type.
 public enum NoteListRowLayout {
     /// Between the selection checkbox and the row's text.
     public static let checkboxSpacing = QuillSpacing.space10
@@ -59,13 +59,13 @@ public struct NoteListRowFonts: Sendable {
 
     #if os(macOS)
     /// The Mac's fixed sizes: `meta-label`, `row-title`, `row-preview`, and
-    /// the running time in 9 pt semibold monospaced.
+    /// the running time in 10 pt semibold monospaced.
     public static let mac = NoteListRowFonts(
         meta: QuillTypeStyle.metaLabel.font,
         metaTracking: QuillTypeStyle.metaLabel.platformTracking,
         title: QuillTypeStyle.rowTitle.font,
         preview: QuillTypeStyle.rowPreview.font,
-        elapsed: .system(size: 9, weight: .semibold, design: .monospaced)
+        elapsed: .system(size: 10, weight: .semibold, design: .monospaced)
     )
     #endif
 }
@@ -103,7 +103,7 @@ public struct NoteListRowMetaStrut: View {
 /// line, one title line, and two preview lines, measured from hidden sample
 /// text in the row's own fonts. A row draws its text over it, so a short
 /// preview or a long title never changes the height, and the iPhone's rows
-/// grow together with the text size. On the Mac it measures 80 pt
+/// grow together with the text size. On the Mac it measures 83 pt
 /// (`size-note-row`).
 public struct NoteListRowHeightTemplate: View {
     let fonts: NoteListRowFonts

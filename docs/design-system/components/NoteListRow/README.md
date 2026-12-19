@@ -2,7 +2,7 @@
 
 노트 브라우저 사이드바의 한 줄입니다(`NoteListRow`).
 
-- 높이 `size-note-row`(80) 고정, 여백 12×9, `radius-8`. 내용 세 줄(간격 `space-3`): 날짜 줄 / 제목 / 미리보기 두 줄.
+- 높이 `size-note-row`(83) 고정, 여백 12×9, `radius-8`. 내용 세 줄(간격 `space-3`): 날짜 줄 / 제목 / 미리보기 두 줄.
 - 날짜 `meta-label`(대문자), 배지(`badge-label`, `fill-badge` 캡슐: 오디오만·요약), 오른쪽 끝 상태 표시.
 - 제목 `row-title` 한 줄, 미리보기 `row-preview` + `label-secondary` 두 줄. 미리보기가 없어도 높이는 같습니다.
 - 상태 바탕: 기본 없음 → hover `fill-hover` + `stroke-hover` 0.5 → 선택 `fill-selected` + `stroke-selected` 0.6 + `shadow-row-selected` → 키보드 포커스 `accent-highlight` + 흰 글자 → 방금 도착 `accent-tint-arrived`(잠깐).

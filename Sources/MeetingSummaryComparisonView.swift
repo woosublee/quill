@@ -18,9 +18,11 @@ struct MeetingSummaryComparisonView: View {
     private static let summaryMargin = QuillSpacing.space40
 
     var body: some View {
-        NoteComparisonView(
+        NoteSummaryComparison(
             labels: NoteComparisonLabels(.summary, isCurrentEdited: current.isEdited) { localizedCatalogString($0) },
             layout: .sideBySide,
+            current: MeetingSummaryReadOnlyContent.items(current.content),
+            new: MeetingSummaryReadOnlyContent.items(candidate.content),
             landing: NoteComparisonLanding(
                 width: { total in
                     min(max(total - Self.summaryMargin * 2, 0), Self.summaryWidth)
@@ -30,7 +32,7 @@ struct MeetingSummaryComparisonView: View {
             actions: NoteComparisonActions(keepCurrent: onKeepCurrent, useNew: onUseNew)
         ) {
             if current.isEdited { editedMarker }
-        } side: { side, isChosen, _ in
+        } side: { side, isChosen in
             MeetingSummaryReadOnlyContent(
                 content: side == .current ? current.content : candidate.content,
                 sourceQuoteIsValid: sourceQuoteIsValid,
@@ -106,10 +108,25 @@ private struct MeetingSummaryReadOnlyContent: View {
     let sourceQuoteIsValid: (String) -> Bool
     let matchesEditor: Bool
 
+    /// The overview has no id of its own.
+    private static let overviewID = UUID()
+
+    /// What each section draws, in order, for finding what changed.
+    static func items(_ content: MeetingSummaryContent) -> [[NoteSummaryMarks.Item]] {
+        func points(_ points: [MeetingSummaryPoint]) -> [NoteSummaryMarks.Item] {
+            points.map { .init(id: $0.id, text: $0.text) }
+        }
+        return [
+            [.init(id: overviewID, text: content.overview.text)], points(content.keyPoints), points(content.decisions),
+            content.actionItems.map { .init(id: $0.id, text: $0.task, detail: metadata($0)) },
+            points(content.openQuestions)
+        ]
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             section("Overview") {
-                Text(content.overview.text)
+                NoteSummaryMarkedText(content.overview.text, item: Self.overviewID)
             }
             pointSection("Key Points", content.keyPoints)
             pointSection("Decisions", content.decisions)
@@ -140,7 +157,7 @@ private struct MeetingSummaryReadOnlyContent: View {
                             .frame(width: 4, height: 4)
                             .padding(.top, 6)
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(point.text)
+                            NoteSummaryMarkedText(point.text, item: point.id)
                             sourceLine(point.sourceQuote)
                         }
                     }
@@ -158,10 +175,10 @@ private struct MeetingSummaryReadOnlyContent: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
-                Text(item.task)
+                NoteSummaryMarkedText(item.task, item: item.id)
                     .strikethrough(item.isCompleted)
                     .foregroundStyle(item.isCompleted ? .secondary : .primary)
-                Text(metadata(item))
+                NoteSummaryMarkedText(Self.metadata(item), item: item.id, isDetail: true)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 sourceLine(item.sourceQuote)
@@ -220,7 +237,7 @@ private struct MeetingSummaryReadOnlyContent: View {
         }
     }
 
-    private func metadata(_ item: MeetingSummaryActionItem) -> String {
+    private static func metadata(_ item: MeetingSummaryActionItem) -> String {
         let owner = item.owner.flatMap { $0.isEmpty ? nil : $0 }
             ?? localizedCatalogString("Owner needs review")
         let dueDate = item.dueDate.flatMap { $0.isEmpty ? nil : $0 }

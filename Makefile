@@ -959,6 +959,8 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/NoteBannerDetailsTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteTextChangesTests.swift -o $(TEST_BUILD_DIR)/NoteTextChangesTests
 	@$(TEST_BUILD_DIR)/NoteTextChangesTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSummaryMarksTests.swift -o $(TEST_BUILD_DIR)/NoteSummaryMarksTests
+	@$(TEST_BUILD_DIR)/NoteSummaryMarksTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteListRowPartsTests.swift -o $(TEST_BUILD_DIR)/NoteListRowPartsTests
 	@$(TEST_BUILD_DIR)/NoteListRowPartsTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/QuillNoteLayoutTests.swift -o $(TEST_BUILD_DIR)/QuillNoteLayoutTests

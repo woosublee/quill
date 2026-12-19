@@ -55,10 +55,10 @@ macOS 규칙을 iPhone·iPad로 옮긴 결과입니다. **토큰 이름과 역�
 | `caption`(설정 도움말) | 10 | 섹션 꼬리(footer) 기본 글자 |
 | `row-title` | 13 Semibold | 15 Semibold(`.subheadline` 기준 크기 조절), 한 줄 |
 | `row-preview` | 11.5 | 15(`.subheadline` 기준), 두 줄 |
-| `meta-label`(행 날짜) | 9 Semibold | 11 Semibold(`.caption2` 기준), 대문자, 자간 0.4 |
-| 상세 메타 줄(`meta-mono`, `meta-chip-mono`) | SF Mono 10(날짜, 대문자, 자간 0.5) / 9 Medium(칩) | SF Mono 10(날짜) / 9 Medium(칩), `.caption2` 기준 크기 조절, 자간 0.2 |
+| `meta-label`(행 날짜) | 10 Semibold | 11 Semibold(`.caption2` 기준), 대문자, 자간 0.4 |
+| 상세 메타 줄(`meta-mono`, `meta-chip-mono`) | SF Mono 10(날짜, 대문자, 자간 0.5) / 10 Medium(칩) | SF Mono 10(날짜) / 10 Medium(칩), `.caption2` 기준 크기 조절, 자간 0.5. 한 줄에 들어가지 않으면 날짜 자간을 0으로, 그래도 넘치면 칩을 9로 그려 한 줄을 지킴(#395) |
 | `banner-title`(배너 제목) | 12 Semibold | `.caption` Semibold(12) |
-| `badge-label` | 8 Semibold | `.caption2` Semibold(11) |
+| `badge-label` | 10 Semibold | `.caption2` Semibold(11) |
 | `chip-label`(전사 방식 캡슐) | 11 Semibold | `.subheadline` Semibold(15) |
 | `empty-title` | 15 Semibold | `.subheadline` Semibold(15) |
 | `empty-detail` | 12 | `.subheadline`(15), 빈 상태·오류 카드 설명(#736 4단계). Mac은 `callout`과 같다 |
@@ -78,7 +78,7 @@ iOS 간격 단계는 `QuillVisualSystem.Spacing`의 여섯 개입니다: `xxs` 4
 | --- | --- | --- | --- |
 | 화면 좌우 여백 | `space-24`(설정) / `space-40`(본문) | 16(목록 머리, 행 글자, 상세 본문) | 노트 열 폭으로: `size-note-margin-regular` 24 / 본문 최대 폭 `size-note-body-max-width` 680 가운데(아래 **폭 구분**) |
 | 상세 본문 위 여백 | 32 | 24 | 32 |
-| `size-note-row` | 80(견본 줄로 잼) | 같은 견본(`NoteListRowHeightTemplate`)으로 메타 1줄 + 제목 1줄 + 미리보기 2줄 높이를 잡고 글자 크기를 따라 커짐. 위아래 9 | 80 |
+| `size-note-row` | 83(견본 줄로 잼) | 같은 견본(`NoteListRowHeightTemplate`)으로 메타 1줄 + 제목 1줄 + 미리보기 2줄 높이를 잡고 글자 크기를 따라 커짐. 위아래 9 | 83 |
 | 노트 행 폭 | 사이드바 안 `radius-8` 행 | 화면 폭 가득, 0.5pt 구분선도 끝까지 | 사이드바 안 `radius-8` 행 |
 | `size-sidebar-notes` / `size-sidebar-notes-iphone` | 280 | — | 320(`size-sidebar-notes-iphone`, quill-universal-private#306 2026-11-02 결정). 바탕 `surface-sidebar-iphone`, 노트 열과 1pt 구분선 |
 | `size-sidebar-settings` / `size-sidebar-settings-iphone` | 180 | — (설정은 스택에 미는 목록) | 180(`size-sidebar-settings-iphone`, quill-universal-private#303 2026-11-02 결정, 기기 확인 뒤 B안). regular 이상 창에서 시트로 뜨는 설정 안의 사이드바. 페이지는 iPhone과 같은 묶음 목록(inset grouped), 고른 행은 `accent-tint-nav`·`radius-6`. 녹음 중이면 사이드바 아래 녹음 버튼과 그 위 REC 시간 |

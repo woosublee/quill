@@ -589,7 +589,7 @@ public enum QuillControlSize {
     /// measure it from `NoteListRowHeightTemplate` (meta line, one title
     /// line, two preview lines) in QuillNoteUI; the Mac's fixed sizes give
     /// this value, and the iPhone's row grows with its text.
-    public static let noteRow: CGFloat = 80
+    public static let noteRow: CGFloat = 83
 
     /// `size-checkbox`: the round multi-selection checkbox. On the iPhone it
     /// grows with Dynamic Type from this size.
@@ -1016,9 +1016,9 @@ public struct QuillTypeStyle: Sendable, Equatable {
     /// `banner-title`: a notice or status banner's title.
     public static let bannerTitle = QuillTypeStyle(size: 12, lineHeight: 15, weight: 600, dynamicStyle: .caption)
     /// `meta-label`: a note list row's date (shown uppercase).
-    public static let metaLabel = QuillTypeStyle(size: 9, lineHeight: 11, weight: 600, dynamicStyle: .caption2, tracking: 0.4)
+    public static let metaLabel = QuillTypeStyle(size: 10, lineHeight: 13, weight: 600, dynamicStyle: .caption2, tracking: 0.4)
     /// `badge-label`: a note list row's badge ("Summary", "Audio only").
-    public static let badgeLabel = QuillTypeStyle(size: 8, lineHeight: 10, weight: 600, dynamicStyle: .caption2)
+    public static let badgeLabel = QuillTypeStyle(size: 10, lineHeight: 13, weight: 600, dynamicStyle: .caption2)
     /// `meta-mono`: the date on the note detail's meta line (shown uppercase).
     public static let metaMono = QuillTypeStyle(
         size: 10, lineHeight: 13, weight: 400, dynamicStyle: .caption2,
@@ -1027,7 +1027,7 @@ public struct QuillTypeStyle: Sendable, Equatable {
     /// `meta-chip-mono`: a chip on the note detail's meta line (transcription
     /// method, language).
     public static let metaChipMono = QuillTypeStyle(
-        size: 9, lineHeight: 11, weight: 500, dynamicStyle: .caption2,
+        size: 10, lineHeight: 13, weight: 500, dynamicStyle: .caption2,
         design: .monospaced, scalesFromMacSize: true
     )
     /// `status-title`: the work status over a note's text ("Retranscribing...").

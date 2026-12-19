@@ -1092,7 +1092,7 @@ struct NoteBrowserView: View {
                 }
                 if appState.selectedAudioSource == .microphoneAndSystemAudio {
                     Text(verbatim: "+")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
                 if appState.selectedAudioSource != .microphone {
@@ -2146,7 +2146,7 @@ private struct NoteListRow: View {
                 NoteSelectionCheckbox(mark: selectionMark)
             }
             // The text is QuillNoteUI's, drawn over the height template
-            // (#736 step 9; 80 pt here, `size-note-row`).
+            // (#736 step 9; 83 pt here, `size-note-row`).
             NoteListRowContent(
                 metadata: displayData.rowDate,
                 title: displayData.displayTitle,
@@ -2273,7 +2273,7 @@ private struct NoteListRow: View {
                 if let startedAt = displayData.recordingStartedAt {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         Text(verbatim: RecordingElapsedFormat.string(from: startedAt, to: context.date))
-                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
                             .foregroundStyle(QuillColor.statusRecording.opacity(metaOpacity(0.8)))
                     }
                 }

@@ -28,6 +28,10 @@ public struct NoteTextChanges: Equatable, Sendable {
 
     /// Nil when no word differs, or when too many do to mark.
     public static func between(_ current: String, and new: String) -> NoteTextChanges? {
+        between(current, and: new, largestShare: largestShare)
+    }
+
+    static func between(_ current: String, and new: String, largestShare: Double) -> NoteTextChanges? {
         let currentRanges = wordRanges(current), newRanges = wordRanges(new)
         guard !currentRanges.isEmpty, !newRanges.isEmpty else { return nil }
         var ids: [Substring: Int] = [:]

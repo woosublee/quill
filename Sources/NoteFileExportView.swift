@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import QuillNoteUI
 import QuillNoteCore
 import QuillDesignTokens
 
@@ -181,7 +182,7 @@ struct NoteFileExportView: View {
                         .tag(NoteFileExportTextFormat.markdown)
                 }
                 .labelsHidden()
-                .pickerStyle(.segmented)
+                .quillChoicePickerStyle()
                 .disabled(
                     !selectedItems.contains(.transcript) && !selectedItems.contains(.summary)
                 )

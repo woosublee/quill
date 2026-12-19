@@ -170,28 +170,21 @@ public enum NoteComparisonCardStyle {
     public static let fillOpacity = 0.045
 }
 
-/// One side's whole text, with the changed words marked as the note marks a
-/// summary's source.
-public struct NoteComparisonText: View {
+/// Text with its changed words marked as the note marks a summary's source.
+/// It takes the style around it, like `Text`.
+struct NoteMarkedText: View {
     let text: String
     let pieces: [NoteTextChanges.Piece]?
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiatesWithoutColor
 
-    public init(_ text: String, pieces: [NoteTextChanges.Piece]?) {
+    init(_ text: String, pieces: [NoteTextChanges.Piece]?) {
         self.text = text
         self.pieces = pieces
     }
 
-    public var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-    }
-
-    private var content: Text {
+    var body: Text {
         guard let pieces else { return Text(verbatim: text) }
         var marked = AttributedString()
         for piece in pieces {
@@ -206,6 +199,24 @@ public struct NoteComparisonText: View {
     }
 }
 
+/// One side's whole text, with the changed words marked.
+public struct NoteComparisonText: View {
+    let text: String
+    let pieces: [NoteTextChanges.Piece]?
+
+    public init(_ text: String, pieces: [NoteTextChanges.Piece]?) {
+        self.text = text
+        self.pieces = pieces
+    }
+
+    public var body: some View {
+        NoteMarkedText(text, pieces: pieces)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+    }
+}
+
 /// Shows the current content with a newly made one before anything is saved.
 ///
 /// With a `landing` (the Mac) it scrolls by itself, each side's title and
@@ -217,6 +228,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
     private let labels: NoteComparisonLabels
     private let layout: NoteComparisonLayout
     private let comparedTexts: (current: String, new: String)?
+    private let changeCount: Int?
     private let landing: NoteComparisonLanding?
     private let notice: String?
     private let isReady: Bool
@@ -250,6 +262,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
     /// - Parameters:
     ///   - comparedTexts: the two texts whose changed words are marked; nil
     ///     marks nothing.
+    ///   - changeCount: how many places changed, when the app marks them.
     ///   - notice: something to know before choosing, under the prompt.
     ///   - isReady: false while the app works out what a side draws. Its place
     ///     stays empty, and no side can be chosen.
@@ -261,6 +274,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
         labels: NoteComparisonLabels,
         layout: NoteComparisonLayout,
         comparedTexts: (current: String, new: String)? = nil,
+        changeCount: Int? = nil,
         landing: NoteComparisonLanding? = nil,
         notice: String? = nil,
         isReady: Bool = true,
@@ -272,6 +286,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
         self.labels = labels
         self.layout = layout
         self.comparedTexts = comparedTexts
+        self.changeCount = changeCount
         self.landing = landing
         self.notice = notice
         self.isReady = isReady
@@ -329,8 +344,8 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
                 .quillTextStyle(.bannerTitle)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: QuillSpacing.space8)
-            if let changes {
-                Text(verbatim: labels.changes(changes.count))
+            if let count = changes?.count ?? changeCount, count > 0 {
+                Text(verbatim: labels.changes(count))
                     .quillTextStyle(Self.detailStyle)
                     .foregroundStyle(.secondary)
             }
