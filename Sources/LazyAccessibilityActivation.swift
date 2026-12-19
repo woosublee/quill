@@ -87,43 +87,54 @@ enum LazyAccessibilityActivationCore {
 
 /// The attributes Quill turned on in other apps, to turn off again when Edit
 /// Mode is turned off or Quill quits. One that was on already, for another
-/// assistive app, isn't Quill's to turn off.
-struct LazyAccessibilityRecord: Sendable {
-    private(set) var attributes: [pid_t: [String]] = [:]
+/// assistive app, isn't Quill's to turn off. (Electron doesn't tell whether
+/// its attribute is on, so there it counts as off.)
+struct LazyAccessibilityRecord<App: Equatable> {
+    private(set) var entries: [(app: App, attributes: [String])] = []
 
-    mutating func turnedOn(_ attribute: String, for processIdentifier: pid_t, wasOnBefore: Bool) {
-        guard !wasOnBefore, attributes[processIdentifier]?.contains(attribute) != true else { return }
-        attributes[processIdentifier, default: []].append(attribute)
+    mutating func turnedOn(_ attribute: String, in app: App, wasOnBefore: Bool) {
+        guard !wasOnBefore else { return }
+        guard let index = entries.firstIndex(where: { $0.app == app }) else {
+            entries.append((app, [attribute]))
+            return
+        }
+        if !entries[index].attributes.contains(attribute) { entries[index].attributes.append(attribute) }
     }
 
-    mutating func takeAll() -> [pid_t: [String]] {
-        defer { attributes = [:] }
-        return attributes
+    /// Tries each one; what `turnOff` can't turn off stays, for the next time.
+    mutating func restore(isRunning: (App) -> Bool, turnOff: (String, App) -> Bool) {
+        entries = entries.compactMap { entry in
+            guard isRunning(entry.app) else { return nil }
+            let left = entry.attributes.filter { !turnOff($0, entry.app) }
+            return left.isEmpty ? nil : (entry.app, left)
+        }
     }
 }
 
 enum LazyAccessibilityActivation {
-    private static let record = OSAllocatedUnfairLock(initialState: LazyAccessibilityRecord())
+    /// Only touched on the queue the requests run on.
+    nonisolated(unsafe) private static var record = LazyAccessibilityRecord<NSRunningApplication>()
+    private static let messagingTimeout: Float = 0.5
 
-    /// Turns off what Quill turned on. VoiceOver needs the same trees, so
-    /// nothing changes while it runs.
-    static func restore(on queue: DispatchQueue, waitingUpTo timeout: TimeInterval = 0) {
-        guard record.withLock({ !$0.attributes.isEmpty }) else { return }
-        let keepsTrees = NSWorkspace.shared.isVoiceOverEnabled
-        let done = DispatchSemaphore(value: 0)
+    /// Turns off what Quill turned on, after any request already running on
+    /// the queue. VoiceOver needs the same trees, so nothing changes while it
+    /// runs, and it's tried again the next time.
+    static func restore(on queue: DispatchQueue, completion: (@Sendable () -> Void)? = nil) {
         queue.async {
-            defer { done.signal() }
-            let changed = record.withLock { $0.takeAll() }
-            guard !keepsTrees, AXIsProcessTrusted() else { return }
-            for (processIdentifier, attributes) in changed {
-                let appElement = AXUIElementCreateApplication(processIdentifier)
-                AXUIElementSetMessagingTimeout(appElement, 0.3)
-                for attribute in attributes {
-                    AXUIElementSetAttributeValue(appElement, attribute as CFString, kCFBooleanFalse)
-                }
+            defer { completion?() }
+            guard !record.entries.isEmpty, !NSWorkspace.shared.isVoiceOverEnabled, AXIsProcessTrusted() else { return }
+            record.restore(isRunning: isSameRunningApp) { attribute, app in
+                let appElement = AXUIElementCreateApplication(app.processIdentifier)
+                AXUIElementSetMessagingTimeout(appElement, messagingTimeout)
+                let result = AXUIElementSetAttributeValue(appElement, attribute as CFString, kCFBooleanFalse)
+                return result != .cannotComplete && result != .apiDisabled
             }
         }
-        if timeout > 0 { _ = done.wait(timeout: .now() + timeout) }
+    }
+
+    /// Compares running applications, not just process IDs, which are reused.
+    private static func isSameRunningApp(_ app: NSRunningApplication) -> Bool {
+        !app.isTerminated && NSRunningApplication(processIdentifier: app.processIdentifier) == app
     }
 
     private static func isOn(_ attribute: String, in appElement: AXUIElement) -> Bool {
@@ -147,15 +158,14 @@ enum LazyAccessibilityActivation {
     /// Check trust, focus and cancellation again on every attempt, including the delayed one.
     private static func activate(app: NSRunningApplication, processIdentifier: pid_t, request: LazyAccessibilityRequest) {
         func canWrite() -> Bool {
-            // Compare running applications, not just PIDs or bundle IDs, across relaunches.
             request.allowsWrite(
                 isTrusted: AXIsProcessTrusted(),
-                isCurrentTarget: app.isActive && !app.isTerminated
-                    && NSRunningApplication(processIdentifier: processIdentifier) == app
+                isCurrentTarget: app.isActive && isSameRunningApp(app)
             )
         }
         guard canWrite() else { return }
         let appElement = AXUIElementCreateApplication(processIdentifier)
+        AXUIElementSetMessagingTimeout(appElement, messagingTimeout)
         LazyAccessibilityActivationCore.activate(
             bundleIdentifier: app.bundleIdentifier,
             isElectronApp: {
@@ -166,10 +176,12 @@ enum LazyAccessibilityActivation {
             canWrite: canWrite,
             setTrue: { attribute in
                 let wasOn = isOn(attribute, in: appElement)
+                // Reading can take a moment, in which the app may have changed.
+                guard canWrite() else { return false }
                 let result = AXUIElementSetAttributeValue(appElement, attribute as CFString, kCFBooleanTrue)
                 // Recorded whatever the result: Chrome and Edge answer "not
                 // implemented" and turn it on all the same.
-                record.withLock { $0.turnedOn(attribute, for: processIdentifier, wasOnBefore: wasOn) }
+                record.turnedOn(attribute, in: app, wasOnBefore: wasOn)
                 return result == .success
             }
         )

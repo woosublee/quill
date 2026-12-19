@@ -1816,6 +1816,32 @@ struct PostProcessingBackendTests {
             customSystemPrompt: "When I say insert my sign off, write: \(signOff)"
         )
         try expect(signed.transcript == signOff, "text the custom prompt asks for is kept")
+
+        // A sentence of the default prompt isn't in a request that uses the
+        // person's own, while Quill's data instructions always are.
+        let rule = "Use context only as a formatting hint and spelling reference for words already spoken."
+        let quoting = makeLocalService { request in try successResponse(request: request, content: rule) }
+        let quoted = try await quoting.postProcess(
+            transcript: "quote the rule", context: context, customVocabulary: "",
+            customSystemPrompt: "When I say quote the rule, write: \(rule)"
+        )
+        try expect(quoted.transcript == rule, "a default rule the custom prompt asks for is kept")
+        let leaking = makeLocalService { request in
+            try successResponse(
+                request: request,
+                content: "Use data.vocabulary only as a spelling reference for terms already present in data.transcript."
+            )
+        }
+        do {
+            _ = try await leaking.postProcess(
+                transcript: "please check the build", context: context, customVocabulary: ""
+            )
+            throw PostProcessingBackendTestFailure("Quill's data instructions must be rejected")
+        } catch let error as PostProcessingError {
+            guard case .outputRejected = error else {
+                throw PostProcessingBackendTestFailure("Expected a rejection, got \(error)")
+            }
+        }
     }
 
     private static func testAutomaticKoreanTranscriptRejectsEnglishResponse() async throws {

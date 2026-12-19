@@ -139,6 +139,22 @@ REMINDER:
         return systemPrompt
     }
 
+    /// Quill's own instructions in a request, without the person's prompt,
+    /// which takes the place of the default one.
+    static func appInstructions(
+        customSystemPrompt: String,
+        cleanupMode: TranscriptCleanupMode
+    ) -> [String] {
+        let usesDefault = customSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return (usesDefault ? [defaultSystemPrompt] : []) + [
+            preservationContract,
+            cleanupMode == .short ? shortCleanupInstructions : longCleanupInstructions,
+            emptyReplyReminder,
+            PostProcessingPromptPolicy.dataEnvelopeInstruction,
+            PostProcessingPromptPolicy.correctionsInstruction,
+        ]
+    }
+
     /// English name of the language the cleaned text must stay in: the one
     /// output validation also expects. Every example in the prompt is English,
     /// and models follow the examples over the "no translation" rule, so other

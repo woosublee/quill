@@ -56,10 +56,16 @@ public struct PostProcessingOutputValidator {
     ) -> Bool {
         let known = promptParts.reduce(into: Set<[Substring]>()) { $0.formUnion(passages(in: $1)) }
         guard !known.isEmpty else { return false }
-        let sourceWords = normalizedPromptLeakText(source).split(separator: " ")
+        // Cleanup may restore accents the transcript left out.
+        let sourceWords = withoutAccents(normalizedPromptLeakText(source)).split(separator: " ")
         return passages(in: output).contains { passage in
-            known.contains(passage) && !wasDictated(passage, in: sourceWords)
+            known.contains(passage)
+                && !wasDictated(passage.map { withoutAccents(String($0))[...] }, in: sourceWords)
         }
+    }
+
+    private static func withoutAccents(_ value: String) -> String {
+        value.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
     }
 
     private static func passages(in value: String) -> [[Substring]] {

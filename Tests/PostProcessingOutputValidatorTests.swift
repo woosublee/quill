@@ -259,6 +259,14 @@ struct PostProcessingOutputValidatorTests {
         guard !copies(context, readAloud), copies(context, String(readAloud.prefix(1_300))) else {
             throw PostProcessingOutputValidatorTestFailure("a corrected reading is kept, and a long dictation hides no copy")
         }
+        let accented = "Mañana revisaré también la documentación técnica después de nuestra próxima reunión semanal."
+        guard !PostProcessingOutputValidator.copiesPromptPassage(
+            output: accented,
+            source: "manana revisare tambien la documentacion tecnica despues de nuestra proxima reunion semanal",
+            promptParts: [accented]
+        ) else {
+            throw PostProcessingOutputValidatorTestFailure("restored accents are no copy")
+        }
         guard !copies("Check the build.", spoken),
               !copies("The invented dashboard lists twelve open tasks.", spoken),
               // Read aloud from the screen, then cleaned to look the same.

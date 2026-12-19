@@ -12393,10 +12393,15 @@ final class AppState: ObservableObject, @unchecked Sendable {
         restartHotkeyMonitoring()
     }
 
-    /// On quit: browsers and editors go back to how Edit Mode found them.
-    func restoreAccessibilityOfOtherApps(timeout: TimeInterval) {
+    /// On quit: browsers and editors go back to how Edit Mode found them. Each
+    /// call to another app is cut off after half a second.
+    @MainActor
+    private func restoreAccessibilityOfOtherApps() async {
         pendingEditModeActivation?.cancel()
-        LazyAccessibilityActivation.restore(on: insertionAccessibilityQueue, waitingUpTo: timeout)
+        insertionAccessibilityCancellable = nil
+        await withCheckedContinuation { continuation in
+            LazyAccessibilityActivation.restore(on: insertionAccessibilityQueue) { continuation.resume() }
+        }
     }
 
     func stopHotkeyMonitoring() {
@@ -12435,11 +12440,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// asked, so they are asked when they come to the front, only while Edit
     /// Mode is on. The shortcut's selection read then never waits for it.
     private func prepareForegroundApplicationForEditMode(matching snapshot: AppSelectionSnapshot? = nil) {
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        // A late selection of an app that is no longer in front changes nothing.
+        if let snapshot, snapshot.bundleIdentifier != frontmost?.bundleIdentifier { return }
         pendingEditModeActivation?.cancel()
         guard shouldMonitorHotkeys, isCommandModeEnabled, AXIsProcessTrusted(),
-              let app = NSWorkspace.shared.frontmostApplication,
-              app.processIdentifier > 0,
-              snapshot == nil || app.bundleIdentifier == snapshot?.bundleIdentifier else { return }
+              let app = frontmost, app.processIdentifier > 0 else { return }
         let request = LazyAccessibilityRequest()
         pendingEditModeActivation = request
         LazyAccessibilityActivation.prepare(
@@ -12793,6 +12799,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             await self.waitForNativeWhisperInstallToQuiesce()
             await self.waitForLocalAIInstallsToQuiesce()
             await manager.stop()
+            await self.restoreAccessibilityOfOtherApps()
             await MainActor.run {
                 Self.applicationTerminationReply(true)
             }

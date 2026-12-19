@@ -272,14 +272,13 @@ public struct PostProcessingChunkRunner: Sendable {
                 : expectedSourceLanguage
         }
 
-        /// The instructions without the person's custom prompt.
-        func builtInSystemPrompt(for chunk: String) -> String {
-            PostProcessingPrompt.systemPrompt(
-                customSystemPrompt: "",
-                outputLanguage: outputLanguage,
-                cleanupMode: cleanupMode,
-                dictationLanguageCode: expectedLanguage(for: chunk) ?? expectedSourceLanguage
-            )
+        /// What a reply must not copy: Quill's own instructions in this
+        /// request, and the screen context.
+        var copyCheckedParts: [String] {
+            PostProcessingPrompt.appInstructions(
+                customSystemPrompt: customSystemPrompt,
+                cleanupMode: cleanupMode
+            ) + [contextSummary]
         }
 
         func promptPair(
@@ -440,7 +439,7 @@ public struct PostProcessingChunkRunner: Sendable {
         if PostProcessingOutputValidator.copiesPromptPassage(
             output: sanitizedTranscript,
             source: transcript,
-            promptParts: [inputs.builtInSystemPrompt(for: transcript), inputs.contextSummary]
+            promptParts: inputs.copyCheckedParts
         ) {
             throw PostProcessingError.outputRejected(.promptLeak)
         }

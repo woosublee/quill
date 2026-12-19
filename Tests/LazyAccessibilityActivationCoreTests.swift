@@ -161,16 +161,26 @@ struct LazyAccessibilityActivationCoreTests {
     }
 
     private static func testOnlyWhatQuillTurnedOnIsRestored() {
-        var record = LazyAccessibilityRecord()
-        record.turnedOn("AXManualAccessibility", for: 10, wasOnBefore: false)
+        var record = LazyAccessibilityRecord<String>()
+        record.turnedOn("AXManualAccessibility", in: "editor", wasOnBefore: false)
         // On the next activation it is on because Quill turned it on.
-        record.turnedOn("AXManualAccessibility", for: 10, wasOnBefore: true)
-        record.turnedOn("AXManualAccessibility", for: 10, wasOnBefore: false)
+        record.turnedOn("AXManualAccessibility", in: "editor", wasOnBefore: true)
+        record.turnedOn("AXManualAccessibility", in: "editor", wasOnBefore: false)
         // Another assistive app had already turned this one on.
-        record.turnedOn("AXEnhancedUserInterface", for: 10, wasOnBefore: true)
-        record.turnedOn("AXManualAccessibility", for: 20, wasOnBefore: false)
-        TestSupport.expectEqual(record.takeAll(), [10: ["AXManualAccessibility"], 20: ["AXManualAccessibility"]])
-        TestSupport.expectEqual(record.takeAll(), [:])
+        record.turnedOn("AXEnhancedUserInterface", in: "editor", wasOnBefore: true)
+        record.turnedOn("AXEnhancedUserInterface", in: "browser", wasOnBefore: false)
+        record.turnedOn("AXManualAccessibility", in: "quit", wasOnBefore: false)
+
+        // An app that quit is dropped unwritten; one that didn't answer stays.
+        var tried: [String] = []
+        record.restore(isRunning: { $0 != "quit" }) { attribute, app in
+            tried.append("\(app) \(attribute)")
+            return app != "browser"
+        }
+        TestSupport.expectEqual(tried, ["editor AXManualAccessibility", "browser AXEnhancedUserInterface"])
+        TestSupport.expectEqual(record.entries.map(\.app), ["browser"])
+        record.restore(isRunning: { _ in true }) { _, _ in true }
+        TestSupport.expect(record.entries.isEmpty, "Nothing is left once everything was turned off")
     }
 
     private static func testRecheckBetweenWrites() {

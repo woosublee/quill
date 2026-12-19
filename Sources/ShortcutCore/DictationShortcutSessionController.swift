@@ -19,6 +19,9 @@ final class DictationShortcutSessionController {
     private var awaitingDoubleTap = false
     private var latchedByDoubleTap = false
     private var holdStopArmed = false
+    /// A toggle press that stopped a session can also hold the hold shortcut
+    /// down (⌘Fn and Fn), which must not start a new one until it's let go.
+    private var ignoresHoldOfStoppingPress = false
 
     func handle(
         event: ShortcutEvent,
@@ -34,15 +37,20 @@ final class DictationShortcutSessionController {
             // 전사 중에도 새 녹음 허용
             switch event {
             case .toggleActivated:
+                ignoresHoldOfStoppingPress = false
                 activeMode = .toggle
                 toggleStopArmed = false
                 return .start(.toggle)
             case .holdActivated:
+                guard !ignoresHoldOfStoppingPress else { return nil }
                 activeMode = .hold
                 toggleStopArmed = false
                 holdStartedAt = now
                 return .start(.hold)
-            case .holdDeactivated, .toggleDeactivated, .recordingCancelRequested:
+            case .holdDeactivated, .toggleDeactivated:
+                ignoresHoldOfStoppingPress = false
+                return nil
+            case .recordingCancelRequested:
                 return nil
             case .copyAgainTriggered:
                 return nil
@@ -88,6 +96,7 @@ final class DictationShortcutSessionController {
             case .toggleActivated:
                 guard toggleStopArmed else { return nil }
                 reset()
+                ignoresHoldOfStoppingPress = true
                 return .stop
             case .holdDeactivated:
                 holdStopArmed = latchedByDoubleTap
