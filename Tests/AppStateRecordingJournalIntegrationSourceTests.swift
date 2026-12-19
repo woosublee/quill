@@ -679,6 +679,13 @@ struct AppStateRecordingJournalIntegrationSourceTests {
             escapeAdmissionCancel.lowerBound < escapeTriggerReset.lowerBound,
             "Escape cancellation invalidates the admitted async start before clearing UI state"
         )
+        // A shortcut stop pressed before a menu-bar start is ready cancels that
+        // start, so no recording is left without a session to stop it (#997).
+        let shortcut = try functionBody(named: "performShortcutAction", in: source)
+        let notRecording = try requiredRange(of: "guard isRecording else {", in: shortcut)
+        let pendingStop = try requiredRange(of: "cancelPendingRecordingStart()", in: shortcut)
+        let sessionReset = try requiredRange(of: "shortcutSessionController.reset()", in: shortcut)
+        assert(notRecording.lowerBound < pendingStop.lowerBound && pendingStop.lowerBound < sessionReset.lowerBound)
     }
 
     private static func testPermissionResumeRetainsStartAdmission() throws {

@@ -14,7 +14,7 @@ extension PostProcessingError: @retroactive LocalizedError {
             }
             return "Post-processing failed with status \(statusCode)"
         case .rateLimited(let model, let retryAfter):
-            return "Model \(model) rate-limited — retry in \(Int(retryAfter))s"
+            return "Model \(model) rate-limited — retry in \(ConfiguredTimeout.wholeSeconds(retryAfter))s"
         case .invalidResponse(let details):
             return "Invalid post-processing response: \(details)"
         case .invalidInput(let details):
@@ -182,13 +182,12 @@ Behavior:
     private func postProcessingTimeoutSeconds(
         for endpoint: AIProcessingEndpoint
     ) -> TimeInterval {
-        let override = UserDefaults.standard.double(forKey: "post_processing_timeout_seconds")
-        if override.isFinite, override > 0 {
-            return override
-        }
-        return endpoint.kind == .local
-            ? Self.localPostProcessingTimeoutSeconds
-            : Self.cloudPostProcessingTimeoutSeconds
+        ConfiguredTimeout.seconds(
+            forKey: "post_processing_timeout_seconds",
+            defaultSeconds: endpoint.kind == .local
+                ? Self.localPostProcessingTimeoutSeconds
+                : Self.cloudPostProcessingTimeoutSeconds
+        )
     }
 
     private func performTransport(

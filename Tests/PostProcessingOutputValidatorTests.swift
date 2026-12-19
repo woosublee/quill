@@ -21,6 +21,7 @@ struct PostProcessingOutputValidatorTests {
         try testMixedDataEnvelopePromptEchoIsRejected()
         try testSourceQuotedDataEnvelopeInstructionIsAccepted()
         try testOrdinaryDataTranscriptReferenceIsAccepted()
+        try testCopiedPromptPassages()
         try testDisproportionatelyCollapsedMeaningfulTranscriptIsRejected()
         try testEmptyReplyReaskRequiresFortyMeaningfulCharacters()
         try testCorrectionHeardFormsAreNotProtected()
@@ -236,6 +237,42 @@ struct PostProcessingOutputValidatorTests {
         )
 
         try expectFailure(result, equals: .promptLeak)
+    }
+
+    /// Upstream PR 344: a passage of the request that nobody dictated.
+    private static func testCopiedPromptPassages() throws {
+        let context = "The invented dashboard lists twelve open tasks for the synthetic garden project, due next Friday morning."
+        func copies(_ output: String, _ source: String) -> Bool {
+            PostProcessingOutputValidator.copiesPromptPassage(
+                output: output, source: source, promptParts: ["Clean the text.", context])
+        }
+        let spoken = "check the build"
+        guard copies("Check the build. " + context, spoken),
+              copies(context.uppercased().replacingOccurrences(of: " ", with: "\n"), spoken),
+              // Other punctuation than in the context.
+              copies(context.replacingOccurrences(of: ",", with: " —"), spoken) else {
+            throw PostProcessingOutputValidatorTestFailure("a copied passage is found")
+        }
+        // Fillers taken out and a misheard word fixed, inside a long dictation.
+        let readAloud = String(repeating: "and then the other notes for today ", count: 40)
+            + "the invented dashboard lists um twelve open tasks for the synthetic guardian project due uh next friday morning"
+        guard !copies(context, readAloud), copies(context, String(readAloud.prefix(1_300))) else {
+            throw PostProcessingOutputValidatorTestFailure("a corrected reading is kept, and a long dictation hides no copy")
+        }
+        let accented = "Mañana revisaré también la documentación técnica después de nuestra próxima reunión semanal."
+        guard !PostProcessingOutputValidator.copiesPromptPassage(
+            output: accented,
+            source: "manana revisare tambien la documentacion tecnica despues de nuestra proxima reunion semanal",
+            promptParts: [accented]
+        ) else {
+            throw PostProcessingOutputValidatorTestFailure("restored accents are no copy")
+        }
+        guard !copies("Check the build.", spoken),
+              !copies("The invented dashboard lists twelve open tasks.", spoken),
+              // Read aloud from the screen, then cleaned to look the same.
+              !copies(context, context.lowercased().replacingOccurrences(of: ",", with: "").replacingOccurrences(of: ".", with: "")) else {
+            throw PostProcessingOutputValidatorTestFailure("what was dictated, or a short overlap, is kept")
+        }
     }
 
     private static let dataEnvelopeInstruction =

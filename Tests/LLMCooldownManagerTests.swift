@@ -9,6 +9,8 @@ struct LLMCooldownManagerTests {
         testNonExhaustedDailyHeaderUsesRetryAfter()
         testRetryAndTokenDurationUnits()
         testMalformedDurationsUseSafeFallback()
+        testHugeDurationsAreCapped()
+        await testHugeCooldownsEnd()
         testStorageKeyIsStableAndProviderScoped()
         await testProviderIsolationAndExpiration()
         await testDailyCooldownPersists()
@@ -107,6 +109,44 @@ struct LLMCooldownManagerTests {
             assert(cooldown.seconds == 60)
             assert(!cooldown.isDaily)
         }
+    }
+
+    /// Upstream PR 375: a day is the longest a model is left alone.
+    private static func testHugeDurationsAreCapped() {
+        let url = URL(string: "https://api.example.com")!
+        let day = LLMCooldownManager.maximumCooldownSeconds
+        for (headers, isDaily) in [
+            (["Retry-After": "1e300"], false),
+            (["Retry-After": "9999999h"], false),
+            (["Retry-After": "Fri, 31 Dec 9999 23:59:59 GMT"], false),
+            (["x-ratelimit-reset-tokens": "1e300"], false),
+            (["x-ratelimit-remaining-requests": "0", "x-ratelimit-reset-requests": "1e300"], true),
+        ] {
+            let response = HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: headers)!
+            let cooldown = LLMCooldownManager.rateLimitCooldown(from: response)
+            assert(cooldown.seconds == day, "\(headers) gave \(cooldown.seconds)")
+            assert(cooldown.isDaily == isDaily)
+        }
+    }
+
+    /// A huge cooldown ends after a day, and one saved before the cap ends now.
+    private static func testHugeCooldownsEnd() async {
+        let suiteName = "LLMCooldownManagerTests.huge.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let manager = LLMCooldownManager(defaults: defaults)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let model = LLMCooldownIdentity(baseURL: "https://api.example.com", model: "huge")
+        await manager.setCooldown(model, retryAfterSeconds: 1e300, persist: true, now: now)
+        let during = await manager.isInCooldown(model, now: now.addingTimeInterval(86_399))
+        let after = await manager.isInCooldown(model, now: now.addingTimeInterval(86_401))
+        assert(during && !after)
+
+        let old = LLMCooldownIdentity(baseURL: "https://api.example.com", model: "old")
+        defaults.set(1e300, forKey: old.storageKey)
+        let stillBlocked = await manager.isInCooldown(old, now: now)
+        assert(!stillBlocked)
+        assert(defaults.object(forKey: old.storageKey) == nil)
     }
 
     private static func testStorageKeyIsStableAndProviderScoped() {

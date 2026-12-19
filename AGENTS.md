@@ -98,7 +98,8 @@ otherwise.
 - `Packages/QuillAITextCore/`: AI text rules shared with the iPhone app:
   spoken- and output-language checks, protected atoms, text chunking, the
   post-processing prompt policy, vocabulary parsing, the instruction-execution
-  detector, the post-processing output validator, the prompt data envelope,
+  detector, the post-processing output validator (which also rejects a
+  passage copied from the request), the prompt data envelope,
   the local-model token budget, transcript cleanup (its prompt, splitter,
   and the chunk runner, which can take the model's own token counter and
   then splits again any chunk whose counted prompt doesn't fit), which
@@ -142,7 +143,8 @@ otherwise.
   cloud and local model lists and capabilities, rate-limit cooldowns, the
   temperature capability cache, the request transport, provider URL checks,
   the API key check, the cloud transcription failure categories and retry
-  policy, what a failed key check says
+  policy, the subtitle credits dropped from a reply to silence
+  (`SubtitleCreditMatcher`), what a failed key check says
   (`CloudAPIKeyCheckCopy`), the cloud transcription request and reply parser, whether a saved
   cloud or local AI transcription job resumes, starts over, or waits for a
   retry under the current settings (`CloudTranscriptionResumeDecision`; the

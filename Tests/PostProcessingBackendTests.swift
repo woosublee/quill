@@ -46,6 +46,7 @@ struct PostProcessingBackendTests {
         try testInvalidCloudBaseURLIsNotRelabeledAsLocal()
         try await testLeakedRawTranscriptionTemplateIsTreatedAsFailure()
         try await testPromptLeakPolicyAtServiceBoundary()
+        try await testCopiedContextAtServiceBoundary()
         try await testAutomaticKoreanTranscriptRejectsEnglishResponse()
         try await testResolvedKoreanLanguageRejectsEnglishShortTranscript()
         try await testChunkedKoreanTranscriptRejectsEnglishReplacement()
@@ -1780,6 +1781,70 @@ struct PostProcessingBackendTests {
                 result.transcript == allowed,
                 "source-owned prompt-like text remains valid"
             )
+        }
+    }
+
+    /// Upstream PR 344: copied screen context is rejected, while a fixed text
+    /// the person's own prompt asks for is kept.
+    private static func testCopiedContextAtServiceBoundary() async throws {
+        let shown = "The invented dashboard lists twelve open tasks for the synthetic garden project, due next Friday morning."
+        let context = AppContext(
+            appName: "Test", bundleIdentifier: "test.bundle", windowTitle: "Window", selectedText: nil,
+            currentActivity: shown, contextSystemPrompt: nil, contextPrompt: nil,
+            screenshotDataURL: nil, screenshotMimeType: nil, screenshotError: nil
+        )
+        let copying = makeLocalService { request in
+            try successResponse(request: request, content: "Please check the build. " + shown)
+        }
+        do {
+            _ = try await copying.postProcess(
+                transcript: "please check the build", context: context, customVocabulary: ""
+            )
+            throw PostProcessingBackendTestFailure("Copied context must be rejected")
+        } catch let error as PostProcessingError {
+            guard case .outputRejected(.promptLeak) = error else {
+                throw PostProcessingBackendTestFailure("Expected a prompt leak, got \(error)")
+            }
+        }
+
+        let signOff = "Thanks for your time, please contact our invented support desk on weekdays between nine and five."
+        let signing = makeLocalService { request in
+            try successResponse(request: request, content: signOff)
+        }
+        let signed = try await signing.postProcess(
+            transcript: "insert my sign off", context: context, customVocabulary: "",
+            customSystemPrompt: "When I say insert my sign off, write: \(signOff)"
+        )
+        try expect(signed.transcript == signOff, "text the custom prompt asks for is kept")
+
+        // A sentence of the default prompt isn't in a request that uses the
+        // person's own, while Quill's data instructions always are.
+        let rule = "Use context only as a formatting hint and spelling reference for words already spoken."
+        let quoting = makeLocalService { request in try successResponse(request: request, content: rule) }
+        let quoted = try await quoting.postProcess(
+            transcript: "quote the rule", context: context, customVocabulary: "",
+            customSystemPrompt: "When I say quote the rule, write: \(rule)"
+        )
+        try expect(quoted.transcript == rule, "a default rule the custom prompt asks for is kept")
+        // Also while the person's prompt is the default one, lightly edited.
+        let edited = PostProcessingPrompt.defaultSystemPrompt + "\n- Write numbers as digits."
+        for (copied, prompt, language) in [
+            ("Use data.vocabulary only as a spelling reference for terms already present in data.transcript.", "", ""),
+            (rule, edited, ""),
+            ("Please check the build. " + PostProcessingPrompt.applyOutputLanguage("", language: "English"), "", "English"),
+        ] {
+            let leaking = makeLocalService { request in try successResponse(request: request, content: copied) }
+            do {
+                _ = try await leaking.postProcess(
+                    transcript: "please check the build", context: context, customVocabulary: "",
+                    customSystemPrompt: prompt, outputLanguage: language
+                )
+                throw PostProcessingBackendTestFailure("Quill's own instruction must be rejected: \(copied)")
+            } catch let error as PostProcessingError {
+                guard case .outputRejected(.promptLeak) = error else {
+                    throw PostProcessingBackendTestFailure("Expected a prompt leak, got \(error) for \(copied)")
+                }
+            }
         }
     }
 

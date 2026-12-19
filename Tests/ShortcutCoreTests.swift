@@ -399,8 +399,22 @@ struct ShortcutCoreTests {
         expectEqual(controller.handle(event: .holdDeactivated, isTranscribing: false), nil)
         expectEqual(controller.activeMode, .toggle)
         expectEqual(controller.handle(event: .copyAgainTriggered, isTranscribing: false), nil)
+        // Started from the menu bar: the first press of the toggle shortcut
+        // stops it (upstream PR 360).
+        let menuStarted = DictationShortcutSessionController()
+        menuStarted.beginManual(mode: .toggle)
+        expectEqual(menuStarted.handle(event: .toggleActivated, isTranscribing: false), .stop)
+        expectEqual(menuStarted.activeMode, nil)
+        // ⌘Fn holds Fn down too: the same press starts nothing, also after
+        // the app resets the session, and the next one does.
+        menuStarted.reset()
+        expectEqual(menuStarted.handle(event: .holdActivated, isTranscribing: false), nil)
+        expectEqual(menuStarted.handle(event: .holdDeactivated, isTranscribing: false), nil)
+        expectEqual(menuStarted.handle(event: .toggleDeactivated, isTranscribing: false), nil)
+        expectEqual(menuStarted.handle(event: .holdActivated, isTranscribing: false), .start(.hold))
         controller.beginManual(mode: .hold)
         expectEqual(controller.activeMode, .hold)
+        expectEqual(controller.toggleStopArmed, false)
         controller.forceToggleMode()
         expectEqual(controller.activeMode, .toggle)
         controller.reset()

@@ -139,6 +139,43 @@ REMINDER:
         return systemPrompt
     }
 
+    /// Quill's own instructions in a request, without what the person wrote.
+    /// Settings opens the prompt editor with the default prompt, so a custom
+    /// prompt that keeps most of it still counts as Quill's.
+    static func appInstructions(
+        customSystemPrompt: String,
+        outputLanguage: String,
+        cleanupMode: TranscriptCleanupMode,
+        dictationLanguageCode: String?
+    ) -> [String] {
+        var instructions = [
+            preservationContract,
+            cleanupMode == .short ? shortCleanupInstructions : longCleanupInstructions,
+            emptyReplyReminder,
+            PostProcessingPromptPolicy.dataEnvelopeInstruction,
+            PostProcessingPromptPolicy.correctionsInstruction,
+        ]
+        if keepsDefaultPrompt(customSystemPrompt) { instructions.append(defaultSystemPrompt) }
+        if !AIOutputLanguageValidator.isAutomaticOutputLanguage(outputLanguage) {
+            instructions.append(applyOutputLanguage(
+                "", language: outputLanguage.trimmingCharacters(in: .whitespacesAndNewlines)))
+        } else if let language = dictationLanguageName(forCode: dictationLanguageCode) {
+            instructions.append(applyDictationLanguage("", language: language))
+        }
+        return instructions
+    }
+
+    private static func keepsDefaultPrompt(_ customSystemPrompt: String) -> Bool {
+        guard !customSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+        func lines(_ text: String) -> [String] {
+            text.split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+        }
+        let own = Set(lines(customSystemPrompt)), standard = lines(defaultSystemPrompt)
+        return standard.filter(own.contains).count * 2 >= standard.count
+    }
+
     /// English name of the language the cleaned text must stay in: the one
     /// output validation also expects. Every example in the prompt is English,
     /// and models follow the examples over the "no translation" rule, so other

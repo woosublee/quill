@@ -110,8 +110,7 @@ class TranscriptionService {
         CloudTranscriptionUpload.responseFormat(forModel: transcriptionModel)
     }
     private var transcriptionTimeoutSeconds: TimeInterval {
-        let override = UserDefaults.standard.double(forKey: "transcription_timeout_seconds")
-        return override > 0 ? override : 20
+        ConfiguredTimeout.seconds(forKey: "transcription_timeout_seconds", defaultSeconds: 20)
     }
     private let localTranscriptionTimeoutSeconds: TimeInterval = 3600
 

@@ -272,6 +272,17 @@ public struct PostProcessingChunkRunner: Sendable {
                 : expectedSourceLanguage
         }
 
+        /// What a reply must not copy: Quill's own instructions in this
+        /// request, and the screen context.
+        func copyCheckedParts(for chunk: String) -> [String] {
+            PostProcessingPrompt.appInstructions(
+                customSystemPrompt: customSystemPrompt,
+                outputLanguage: outputLanguage,
+                cleanupMode: cleanupMode,
+                dictationLanguageCode: expectedLanguage(for: chunk) ?? expectedSourceLanguage
+            ) + [contextSummary]
+        }
+
         func promptPair(
             for chunk: String,
             includesEmptyReplyReminder: Bool
@@ -423,6 +434,17 @@ public struct PostProcessingChunkRunner: Sendable {
         )
 
         let sanitizedTranscript = PostProcessingReplySanitizer.postProcessedTranscript(content)
+        // Quill's own instructions and the screen context must not reach a
+        // paste or a note, whatever the output language and the instruction
+        // guard are set to. The person's custom prompt and corrections may
+        // ask for a fixed text, so they aren't checked.
+        if PostProcessingOutputValidator.copiesPromptPassage(
+            output: sanitizedTranscript,
+            source: transcript,
+            promptParts: inputs.copyCheckedParts(for: transcript)
+        ) {
+            throw PostProcessingError.outputRejected(.promptLeak)
+        }
         let parsedVocabulary = CustomVocabularyParser.parseEntries(inputs.customVocabulary)
         let acceptedTranscript: String
         switch PostProcessingOutputValidator().validate(

@@ -40,8 +40,9 @@ public enum CloudTranscriptionHallucinationFilterSkip: Equatable, Sendable {
 
 /// Reads an OpenAI-compatible transcription reply: plain text, `json`, or
 /// `verbose_json`. Whisper can answer silence with stock phrases such as
-/// "thank you"; those are dropped only when the first segment reports a high
-/// no-speech probability, which protects genuine short dictations.
+/// "thank you" or a subtitle credit; those are dropped only when every segment
+/// reports a high no-speech probability, which protects genuine short
+/// dictations.
 public enum CloudTranscriptionResponseParser {
     public struct Options: Equatable, Sendable {
         /// Read each segment's start, end, and text. Only the iPhone uses them.
@@ -246,16 +247,19 @@ public enum CloudTranscriptionResponseParser {
         let normalized = text
             .lowercased()
             .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines))
-        guard hallucinationPhrases.contains(normalized) else {
+        guard hallucinationPhrases.contains(normalized)
+            || SubtitleCreditMatcher.isSubtitleCredit(text) else {
             return (false, nil)
         }
-        guard let segments = json["segments"] as? [[String: Any]] else {
+        guard let segments = json["segments"] as? [[String: Any]], !segments.isEmpty else {
             return (false, .noSegments)
         }
-        guard let noSpeechProb = jsonNumber(segments.first?["no_speech_prob"]),
-              noSpeechProb.isFinite else {
+        // Every segment has to say there was no speech, since a segment
+        // boundary can split a sentence: a reply with some speech is kept.
+        let probabilities = segments.compactMap { jsonNumber($0["no_speech_prob"]) }.filter(\.isFinite)
+        guard probabilities.count == segments.count else {
             return (false, .noNoSpeechProbability)
         }
-        return (noSpeechProb >= hallucinationNoSpeechThreshold, nil)
+        return (probabilities.allSatisfy { $0 >= hallucinationNoSpeechThreshold }, nil)
     }
 }
