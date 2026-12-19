@@ -117,6 +117,7 @@ public struct NoteSummaryCheckToggleStyle: ToggleStyle {
             configuration.$isOn.wrappedValue.toggle()
         } label: {
             NoteSummaryCheck(isCompleted: configuration.isOn)
+                .contentShape(.focusEffect, Circle())
         }
         .buttonStyle(.plain)
         .accessibilityRepresentation {

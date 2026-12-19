@@ -48,6 +48,7 @@ private struct SelectionCheckToggle: View {
                 configuration.label
             }
             .contentShape(Rectangle())
+            .contentShape(.focusEffect, Capsule())
             .opacity(isEnabled ? 1 : 0.5)
         }
         .buttonStyle(.plain)

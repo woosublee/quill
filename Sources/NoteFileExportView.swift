@@ -101,6 +101,7 @@ struct NoteFileExportView: View {
         }
         .padding(24)
         .frame(width: 500, height: 520)
+        .clearsInitialFocus()
         .onAppear { loadInitialDirectory() }
         .confirmationDialog(
             "Replace Existing Files?",
