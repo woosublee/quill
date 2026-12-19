@@ -1,6 +1,38 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%lld changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld changes"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "달라진 곳 %lld군데"
+          }
+        }
+      }
+    },
+    "1 change": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 change"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "달라진 곳 1군데"
+          }
+        }
+      }
+    },
     "Start your first recording with the Record button.\nYour transcript will appear here.": {
       "localizations": {
         "en": {

@@ -326,19 +326,24 @@ struct MeetingSummaryUIContractTests {
         precondition(noteBrowser.contains("if selectedContentMode != .summary {\n            switchToSummaryTab()\n        }"))
         precondition(noteBrowser.contains("private var summaryTabIndicator: some View"))
         let comparison = (try? String(contentsOfFile: "Sources/MeetingSummaryComparisonView.swift", encoding: .utf8)) ?? ""
-        precondition(comparison.contains("@Environment(\\.accessibilityReduceMotion)"))
-        precondition(comparison.contains(": QuillCurve.comparisonPush.animation"))
-        precondition(comparison.contains(".disabled(choice != nil)"), "a choice is made once")
-        precondition(comparison.contains("if choice == nil {\n                choiceBar"), "the choice bar folds away with the push")
+        // The comparison itself is shared with the iPhone (#982).
+        let shared = (try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteComparison.swift", encoding: .utf8)) ?? ""
+        precondition(shared.contains("let curve = reduceMotion ? QuillCurve.comparisonSettle : QuillCurve.comparisonPush"))
+        precondition(shared.contains("guard choice == nil else { return }\n        withAnimation(animation) { choice = side }"), "a choice is made once")
+        precondition(shared.contains("if model.choice == nil {\n                prompt"), "the prompt folds away with the push")
+        precondition(shared.contains("pinnedViews: .sectionHeaders"), "each side's button stays in view while a long text scrolls")
+        precondition(!shared.contains("accentColor"), "neither side is recommended by its color")
+        precondition(shared.contains("found.current == comparedTexts.current, found.new == comparedTexts.new else { return nil }"), "a text that syncs in is never drawn as the old one")
+        precondition(shared.components(separatedBy: "if side == .current, let note = labels.currentNote").count == 3, "both layouts say the current summary was edited")
         precondition(comparison.contains("matchesEditor: isChosen"), "the chosen side is laid out like the editor")
         // Review fixes: a failed save reopens the choice, Return keeps the
         // current summary, and a vanished Summary tab hands back the transcript.
-        precondition(comparison.contains("if !onUseNew() {\n                    withAnimation(animation) { choice = nil }"))
-        precondition(comparison.contains("Button(labels.keepCurrent) { choose(.keepCurrent) }\n                .keyboardShortcut(.defaultAction)"))
+        precondition(shared.contains("if await !actions.useNew() {\n                    withAnimation(animation) { choice = nil }"))
+        precondition(shared.contains("if side == .current {\n            button.keyboardShortcut(.defaultAction)"))
         precondition(noteBrowser.contains(".onChange(of: showsSummaryTab) { shows in\n            if !shows, selectedContentMode == .summary {"))
         // #457: a retranscribed transcript is compared the same way, with
         // its own sign inside the Transcript segment.
-        precondition(comparison.contains("struct SideBySideChoiceView<Side: View, ChosenHeader: View>: View"))
+        precondition(comparison.components(separatedBy: "NoteComparisonView(\n").count == 3, "both comparisons draw the shared view")
         precondition(comparison.contains("struct TranscriptComparisonView: View"))
         precondition(noteBrowser.contains("TranscriptComparisonView(\n                current: displayContent,"))
         precondition(noteBrowser.contains("private var transcriptTabIndicator: some View"))

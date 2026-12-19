@@ -7177,7 +7177,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
         _ state: MeetingSummaryWorkflowState
     ) {
         meetingSummaryGeneratingNoteIDs = state.generatingNoteIDs
-        if meetingSummaryCandidates != state.candidates {
+        #if QUILL_DESIGN_SHOTS
+        // The scene's new summary isn't the workflow's, so keep it.
+        let keepsSceneCandidate = DesignSceneFixture.active == .summaryCompare
+        #else
+        let keepsSceneCandidate = false
+        #endif
+        if !keepsSceneCandidate, meetingSummaryCandidates != state.candidates {
             meetingSummaryCandidates = state.candidates
         }
         for (noteID, generatedAt) in state.unchangedSummaries
@@ -11813,11 +11819,20 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// waiting to be compared, without running a retry. It is a picture:
     /// Keep and Use do nothing, since no retry is waiting behind it.
     @MainActor
-    func applyDesignScene(transcriptionCandidate: String?, noteID: UUID?) {
+    func applyDesignScene(transcriptionCandidate: String?, summaryCandidate: MeetingSummaryEnvelope?, noteID: UUID?) {
         guard DesignSceneFixture.active != nil else { return }
         applyLoadedHistory(pipelineHistoryStore.loadAllHistory())
         if let transcriptionCandidate, let noteID {
             transcriptionCandidates[noteID] = transcriptionCandidate
+        }
+        if let summaryCandidate, let noteID {
+            meetingSummaryCandidates[noteID] = MeetingSummaryCandidate(
+                envelope: summaryCandidate,
+                attempt: MeetingSummaryAttempt(
+                    occurredAt: summaryCandidate.generatedAt, outcome: .succeeded, backendKind: summaryCandidate.backendKind,
+                    modelID: summaryCandidate.modelID, providerHost: nil, language: nil, issue: nil
+                )
+            )
         }
     }
     #endif

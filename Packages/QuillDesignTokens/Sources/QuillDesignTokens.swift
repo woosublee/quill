@@ -1222,6 +1222,9 @@ public struct QuillCurve: Sendable, Equatable {
     /// `motion-comparison-push`: a Keep/Use choice pushing the other side
     /// away.
     public static let comparisonPush = QuillCurve(.timingCurve(0.2, 0.8, 0.2, 1), duration: 0.55)
+    /// `motion-comparison-fold`: the Keep/Use comparison's titles going away
+    /// before the chosen side moves up to where they were.
+    public static let comparisonFold = QuillCurve(.easeOut, duration: 0.1)
     /// `motion-comparison-settle`: the Keep/Use choice under Reduce Motion,
     /// a short fade in place of the push.
     public static let comparisonSettle = QuillCurve(.easeOut, duration: 0.2)
@@ -1249,6 +1252,7 @@ public struct QuillCurve: Sendable, Equatable {
         ("motion-setup-choice", setupChoice),
         ("motion-note-tab", noteTab),
         ("motion-comparison-push", comparisonPush),
+        ("motion-comparison-fold", comparisonFold),
         ("motion-comparison-settle", comparisonSettle),
         ("motion-spinner-row", spinnerRow),
         ("motion-spinner-overlay", spinnerOverlay),
