@@ -333,6 +333,12 @@ struct MeetingSummaryUIContractTests {
         precondition(shared.contains("if model.choice == nil {\n                prompt"), "the prompt folds away with the push")
         precondition(shared.contains("pinnedViews: .sectionHeaders"), "each side's button stays in view while a long text scrolls")
         precondition(!shared.contains("accentColor"), "neither side is recommended by its color")
+        let transcripts = (try? String(contentsOfFile: "Packages/QuillNoteUI/Sources/NoteTranscriptComparison.swift", encoding: .utf8)) ?? ""
+        precondition(transcripts.contains("let isReady = isFitted || chosen != nil\n        let shown = chosen ?? live"), "the chosen text stays until the comparison closes (#987)")
+        precondition(transcripts.contains(".task(id: FittingTask(input: input, isChosen: chosen != nil)) {\n            guard currentTurns != nil, chosen == nil, fitted?.input != input else { return }"), "a failed save fits speakers that changed meanwhile")
+        precondition(!shared.contains(".buttonStyle(.plain)"), "nothing in the comparison dims at once while saving")
+        precondition(transcripts.contains("if !isSaved { chosen = nil }"), "a failed save compares the texts as they are now")
+        precondition(shared.contains("try? await Task.sleep(nanoseconds: 400_000_000)\n                guard !Task.isCancelled else { return }\n                withAnimation(QuillCurve.comparisonSettle.animation) { isSlow = true }"), "a short save doesn't flash")
         precondition(shared.contains("found.current == comparedTexts.current, found.new == comparedTexts.new else { return nil }"), "a text that syncs in is never drawn as the old one")
         precondition(shared.components(separatedBy: "if side == .current, let note = labels.currentNote").count == 3, "both layouts say the current summary was edited")
         precondition(comparison.contains("matchesEditor: isChosen"), "the chosen side is laid out like the editor")

@@ -374,7 +374,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
             }
         }
         .disabled(isBusy)
-        .opacity(isBusy && isReady ? 0.6 : 1)
+        .modifier(DimmedWhenSlow(isBusy: isBusy && isReady, opacity: 0.6))
     }
 
     /// The card's two titles switch sides. They are plain text, so they don't
@@ -386,9 +386,16 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
                 model.shownSide = side
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: QuillSpacing.space4) {
-                    Text(verbatim: labels.title(side))
-                        .font(.system(.subheadline, weight: isShown ? .bold : .medium))
-                        .foregroundStyle(isShown ? .primary : .secondary)
+                    // As wide as the wider of its two weights, so switching
+                    // moves nothing.
+                    ZStack(alignment: .leading) {
+                        Text(verbatim: labels.title(side)).fontWeight(.bold).hidden()
+                        Text(verbatim: labels.title(side)).fontWeight(.medium).hidden()
+                        Text(verbatim: labels.title(side))
+                            .fontWeight(isShown ? .bold : .medium)
+                            .foregroundStyle(isShown ? .primary : .secondary)
+                    }
+                    .font(.subheadline)
                     // Using the new side replaces the person's own edits.
                     if side == .current, let note = labels.currentNote {
                         Text(verbatim: note)
@@ -399,7 +406,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
                 .frame(minHeight: QuillControlSize.touchMin)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(NoteComparisonButtonStyle())
             .accessibilityAddTraits(isShown ? .isSelected : [])
         }
         return Group {
@@ -625,7 +632,7 @@ public struct NoteComparisonButton: View {
                 .lineLimit(wrapsTitle ? nil : 1)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.primary)
-                .opacity(isEnabled ? 1 : 0.5)
+                .modifier(DimmedWhenSlow(isBusy: !isEnabled, opacity: 0.5))
                 .padding(.horizontal, isLarge ? QuillSpacing.space24 : QuillSpacing.space12)
                 .padding(.vertical, wrapsTitle ? QuillSpacing.space4 : 0)
                 .frame(maxWidth: isLarge ? .infinity : nil, minHeight: height)
@@ -637,7 +644,7 @@ public struct NoteComparisonButton: View {
                 }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NoteComparisonButtonStyle())
         .fixedSize(horizontal: !isLarge && !wrapsTitle, vertical: true)
     }
 
@@ -678,6 +685,35 @@ public struct NoteComparisonButton: View {
         Capsule()
             .fill(colorScheme == .dark ? Color(white: 0.28) : .white)
             .shadow(color: .black.opacity(0.14), radius: 1.5, y: 0.5)
+    }
+}
+
+/// Dims only what stays busy for a while: a short save would read as a flash
+/// (#987). Nothing else is animated, so text that changes meanwhile doesn't
+/// fade over the old one.
+private struct DimmedWhenSlow: ViewModifier {
+    let isBusy: Bool
+    let opacity: Double
+    @State private var isSlow = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isBusy && isSlow ? opacity : 1)
+            .task(id: isBusy) {
+                isSlow = false
+                guard isBusy else { return }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(QuillCurve.comparisonSettle.animation) { isSlow = true }
+            }
+    }
+}
+
+/// Dims a press. The plain style also dims a disabled button at once; here
+/// `DimmedWhenSlow` does, so a short save doesn't flash.
+private struct NoteComparisonButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
