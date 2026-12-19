@@ -18,6 +18,17 @@ public struct NoteTranscriptComparison: View {
     private let actions: NoteComparisonActions
 
     @State private var fitted: Fitted?
+    /// What the sides showed when one was chosen. The note gets its new text
+    /// before the comparison closes, and until then nothing on screen changes
+    /// (#987). Nil again when the choice couldn't be saved.
+    @State private var chosen: Shown?
+
+    private struct Shown {
+        let current: String
+        let candidate: String
+        let currentTurns: [NoteComparisonTurn]?
+        let newTurns: [NoteComparisonTurn]?
+    }
 
     /// Where the chosen side lands, when the comparison has its own scroll
     /// view (the Mac).
@@ -80,27 +91,42 @@ public struct NoteTranscriptComparison: View {
 
     public var body: some View {
         let input = FittingInput(candidate: candidate, currentTurns: currentTurns)
-        let isReady = !isFittingCurrent && (currentTurns == nil || fitted?.input == input)
-        let newTurns = isReady && currentTurns != nil ? fitted?.turns : nil
+        let isFitted = !isFittingCurrent && (currentTurns == nil || fitted?.input == input)
+        let live = Shown(
+            current: current, candidate: candidate, currentTurns: currentTurns,
+            newTurns: isFitted && currentTurns != nil ? fitted?.turns : nil)
+        let isReady = isFitted || chosen != nil
+        let shown = chosen ?? live
         NoteComparisonView(
             labels: labels,
             layout: layout,
-            comparedTexts: (current, candidate),
+            comparedTexts: (shown.current, shown.candidate),
             landing: landing.map { landing in
                 NoteComparisonLanding(width: landing.width, topPadding: { side in
-                    (side == .current ? currentTurns : newTurns) == nil ? landing.textTop : landing.turnsTop
+                    (side == .current ? shown.currentTurns : shown.newTurns) == nil ? landing.textTop : landing.turnsTop
                 })
             },
-            notice: isReady && currentTurns != nil && newTurns == nil ? labels.speakersDropped : nil,
+            notice: isReady && shown.currentTurns != nil && shown.newTurns == nil ? labels.speakersDropped : nil,
             isReady: isReady,
             isSaving: isSaving,
-            actions: actions
+            actions: NoteComparisonActions(
+                keepCurrent: {
+                    chosen = live
+                    actions.keepCurrent()
+                },
+                useNew: {
+                    chosen = live
+                    let isSaved = await actions.useNew()
+                    if !isSaved { chosen = nil }
+                    return isSaved
+                }
+            )
         ) {
             EmptyView()
         } side: { side, _, pieces in
-            let text = side == .current ? current : candidate
+            let text = side == .current ? shown.current : shown.candidate
             Group {
-                if let turns = side == .current ? currentTurns : newTurns {
+                if let turns = side == .current ? shown.currentTurns : shown.newTurns {
                     NoteComparisonTurns(turns, transcript: text, pieces: pieces)
                 } else {
                     NoteComparisonText(text, pieces: pieces)
@@ -109,7 +135,7 @@ public struct NoteTranscriptComparison: View {
             .quillTextStyle(.transcript)
         }
         .task(id: input) {
-            guard currentTurns != nil else { return }
+            guard currentTurns != nil, chosen == nil else { return }
             let turns = await fitTurns()
             if !Task.isCancelled { fitted = Fitted(input: input, turns: turns) }
         }
