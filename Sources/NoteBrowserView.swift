@@ -239,6 +239,7 @@ struct TranscriptionChoiceSheet: View {
         }
         .padding(24)
         .frame(width: 420)
+        .clearsInitialFocus()
     }
 
     private func section(
@@ -5014,6 +5015,7 @@ struct NoteAudioPlayerView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
+            .clearsInitialFocus()
         }
     }
 

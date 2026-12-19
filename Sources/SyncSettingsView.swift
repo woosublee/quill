@@ -244,10 +244,10 @@ private struct NoteSyncSettingsCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            // An option inside the iCloud card, so a checkbox by the rule in
-            // SettingsCard (#631). It stays a switch on purpose: it sits under
-            // the sync switch as its own two-line row, the same row the
-            // iPhone app shows.
+            // An option inside the iCloud card, so a small switch by the rule
+            // in SettingsCard (#994). It is full size on purpose: it sits
+            // under the sync switch as its own two-line row, the same row
+            // the iPhone app shows.
             Toggle(isOn: optimizeStorageBinding) {
                 Text(localizedCatalogString(NoteAudioOffloadCopy.toggleKey))
             }

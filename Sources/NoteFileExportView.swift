@@ -101,6 +101,7 @@ struct NoteFileExportView: View {
         }
         .padding(24)
         .frame(width: 500, height: 520)
+        .clearsInitialFocus()
         .onAppear { loadInitialDirectory() }
         .confirmationDialog(
             "Replace Existing Files?",
@@ -123,25 +124,25 @@ struct NoteFileExportView: View {
         VStack(alignment: .leading, spacing: 0) {
             fieldLabel("Items to Save")
             Toggle("Transcript Text", isOn: $includeTranscript)
-                .toggleStyle(.checkbox)
+                .toggleStyle(.selectionCheck)
                 .disabled(source.transcript == nil)
             if source.namedTranscript != nil {
                 Toggle("Include Speaker Names", isOn: $includeSpeakerNames)
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.selectionCheck)
                     .disabled(!includeTranscript)
-                    .padding(.leading, 22)
+                    .padding(.leading, SelectionCheckToggleStyle.labelInset)
                     .padding(.top, 6)
             }
             if source.transcript == nil {
                 Text("No transcript text is available.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.leading, 22)
+                    .padding(.leading, SelectionCheckToggleStyle.labelInset)
             }
             if source.summary != nil {
                 HStack(alignment: .center, spacing: 8) {
                     Toggle("Summary", isOn: $includeSummary)
-                        .toggleStyle(.checkbox)
+                        .toggleStyle(.selectionCheck)
                         .fixedSize()
                     if source.isSummaryStale {
                         Text(
@@ -157,19 +158,19 @@ struct NoteFileExportView: View {
                 .padding(.top, 6)
             }
             Toggle("Recording File", isOn: $includeAudio)
-                .toggleStyle(.checkbox)
+                .toggleStyle(.selectionCheck)
                 .disabled(source.audioURL == nil)
                 .padding(.top, 6)
             if source.audioURL == nil {
                 Text(source.audioUnavailableMessage ?? localizedCatalogString("The saved recording file could not be found."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.leading, 22)
+                    .padding(.leading, SelectionCheckToggleStyle.labelInset)
             } else if source.audioNeedsDownload, includeAudio {
                 Text("The recording is downloaded from iCloud before it's saved.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.leading, 22)
+                    .padding(.leading, SelectionCheckToggleStyle.labelInset)
             }
 
             if source.transcript != nil || source.summary != nil {

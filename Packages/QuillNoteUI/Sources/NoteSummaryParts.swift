@@ -2,8 +2,8 @@ import QuillDesignTokens
 import SwiftUI
 
 // The Summary tab's parts that both apps draw the same way (#736 step 9):
-// the sections and their titles, the bullet, "View in Transcript", and the
-// edited marker. Each app keeps its own rows and editing: the Mac removes a
+// the sections and their titles, the bullet, an action item's check, "View in
+// Transcript", and the edited marker. Each app keeps its own rows and editing: the Mac removes a
 // row on hover, the iPhone with a touch-sized button. Each app passes its
 // own localized text.
 
@@ -78,6 +78,59 @@ public struct NoteSummaryBullet: View {
             .accessibilityHidden(true)
     }
 }
+
+/// An action item's round check (#994): an open circle, then a filled gray one
+/// with a check, since a done item recedes. Like `NoteSummaryBullet` it takes
+/// the height of one line in the row's font, so it sits on the first line;
+/// set the row's font around it. Each app makes it a button.
+public struct NoteSummaryCheck: View {
+    private let isCompleted: Bool
+    @ScaledMetric(relativeTo: .body) private var size = QuillControlSize.summaryCheck
+
+    public init(isCompleted: Bool) {
+        self.isCompleted = isCompleted
+    }
+
+    public var body: some View {
+        Text(verbatim: "•")
+            .hidden()
+            .frame(width: size)
+            .overlay {
+                Image(systemName: isCompleted ? "checkmark.circle.fill" : "circle")
+                    .resizable()
+                    .frame(width: size, height: size)
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+            .accessibilityHidden(true)
+    }
+}
+
+#if os(macOS)
+/// The Mac's checkbox drawn as a `NoteSummaryCheck`; VoiceOver still reads a
+/// checkbox.
+public struct NoteSummaryCheckToggleStyle: ToggleStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.$isOn.wrappedValue.toggle()
+        } label: {
+            NoteSummaryCheck(isCompleted: configuration.isOn)
+                .contentShape(.focusEffect, Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.checkbox)
+        }
+    }
+}
+
+extension ToggleStyle where Self == NoteSummaryCheckToggleStyle {
+    public static var noteSummaryCheck: NoteSummaryCheckToggleStyle { .init() }
+}
+#endif
 
 /// "View in Transcript" under a row whose quote is in the transcript. It
 /// takes only its text's height, so rows don't spread apart; on iOS the

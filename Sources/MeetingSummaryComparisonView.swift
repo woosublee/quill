@@ -169,11 +169,7 @@ private struct MeetingSummaryReadOnlyContent: View {
 
     private func actionRow(_ item: MeetingSummaryActionItem) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Toggle(item.task, isOn: .constant(item.isCompleted))
-                .toggleStyle(.checkbox)
-                .labelsHidden()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            NoteSummaryCheck(isCompleted: item.isCompleted)
             VStack(alignment: .leading, spacing: 5) {
                 NoteSummaryMarkedText(item.task, item: item.id)
                     .strikethrough(item.isCompleted)
@@ -197,9 +193,7 @@ private struct MeetingSummaryReadOnlyContent: View {
         if matchesEditor {
             HStack(spacing: 10) {
                 if isAction {
-                    RoundedRectangle(cornerRadius: 3)
-                        .strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1)
-                        .frame(width: 13, height: 13)
+                    NoteSummaryCheck(isCompleted: false)
                 } else {
                     Circle()
                         .fill(Color.secondary.opacity(0.45))

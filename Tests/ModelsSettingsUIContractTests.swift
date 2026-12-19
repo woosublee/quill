@@ -661,7 +661,7 @@ struct ModelsSettingsUIContractTests {
             from: "Toggle(\"Allow AI tools like Claude Code to connect to Quill\"",
             to: "Text(ConnectionsChoices.mcpDisclosure)"
         )
-        precondition(toggle.contains(".toggleStyle(.switch)"), "AI Tools must use a switch, not a checkbox")
+        precondition(toggle.contains(".toggleStyle(.settingsFeature)"), "AI Tools must use the feature switch")
     }
 
     private static func testMeetingSummaryUsesIndependentCardAndSharedModelUX(
@@ -1363,8 +1363,8 @@ struct ModelsSettingsUIContractTests {
     }
 
     /// #631: in Settings, switches turn whole features on or off; any other
-    /// on/off option is a checkbox. A new switch must be added here on
-    /// purpose.
+    /// on/off option is a small one (#994). A new feature switch must be
+    /// added here on purpose.
     private static func testSettingsSwitchesFollowTheRule() throws {
         let expected: [(file: String, count: Int)] = [
             // Transcription, Post-processing, Context and Meeting Summary
@@ -1378,18 +1378,30 @@ struct ModelsSettingsUIContractTests {
         ]
         for entry in expected {
             let text = try source(entry.file)
-            let switches = text.components(separatedBy: ".toggleStyle(.switch)").count - 1
+            let switches = [".toggleStyle(.switch)", ".toggleStyle(.settingsFeature)"]
+                .reduce(0) { $0 + text.components(separatedBy: $1).count - 1 }
             precondition(switches == entry.count, "\(entry.file) has \(switches) switches, expected \(entry.count): follow the SettingsCard rule")
         }
         let settings = try source("Sources/SettingsView.swift")
-        precondition(settings.contains("/// - Checkbox (the default `Toggle` style): one option inside a card."), "the rule is written on SettingsCard")
+        precondition(settings.contains("/// - Small switch (`.settingsOption`): one option inside a card."), "the rule is written on SettingsCard")
         let sync = try source("Sources/SyncSettingsView.swift")
-        precondition(sync.contains("It stays a switch on purpose"), "the Optimize Storage exception says why")
+        precondition(sync.contains("It is full size on purpose"), "the Optimize Storage exception says why")
         // Each whole-feature toggle is one of the switches.
         for label in ["\"Remind me before meetings to record\"", "\"Mute audio when dictation starts\"", "Toggle(\"Enable Edit Mode\""] {
             guard let start = settings.range(of: label) else { preconditionFailure("\(label) not found") }
             let after = settings[start.upperBound...].prefix(260)
-            precondition(after.contains(".toggleStyle(.switch)"), "\(label) turns a whole feature on, so it is a switch")
+            precondition(after.contains(".toggleStyle(.settingsFeature)"), "\(label) turns a whole feature on, so it is a full-size switch")
+        }
+        for file in ["Sources/SettingsView.swift", "Sources/NoteFileExportView.swift", "Sources/MeetingSummaryView.swift"] {
+            let text = try source(file)
+            precondition(!text.contains(".toggleStyle(.checkbox)"), "\(file) draws no system checkbox (#994)")
+        }
+        // No option falls back to the system checkbox: a labelled toggle that
+        // isn't a feature is a `.settingsOption`.
+        for chunk in settings.components(separatedBy: " Toggle(\"").dropFirst() where !chunk.hasPrefix("\"") {
+            let head = chunk.prefix(320)
+            precondition(head.contains(".toggleStyle(.settingsOption)") || head.contains(".toggleStyle(.settingsFeature)"),
+                         "this Settings toggle has no style: \(chunk.prefix(60))")
         }
     }
 

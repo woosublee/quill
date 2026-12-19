@@ -20,7 +20,9 @@ struct NoteFileExportUIContractTests {
             "NoteFileExporter.conflicts(for:",
             "NoteFileExporter.export(",
             "note_file_export_last_directory",
-            "Replace Existing Files?"
+            "Replace Existing Files?",
+            // No focus ring on the first check when the sheet opens (#994).
+            ".clearsInitialFocus()"
         ] {
             try expect(exportView.contains(marker), "file export view contains \(marker)")
         }

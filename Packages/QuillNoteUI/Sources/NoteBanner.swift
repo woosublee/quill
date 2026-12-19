@@ -730,7 +730,7 @@ struct NoteBannerDetailsPopover: ViewModifier {
                     popoverContent
                 }
                 #else
-                popoverContent
+                popoverContent.clearsInitialFocus()
                 #endif
             }
             .onDisappear {
