@@ -137,10 +137,14 @@ enum LazyAccessibilityActivation {
         !app.isTerminated && NSRunningApplication(processIdentifier: app.processIdentifier) == app
     }
 
-    private static func isOn(_ attribute: String, in appElement: AXUIElement) -> Bool {
+    /// Nil when the app didn't answer in time.
+    private static func isOn(_ attribute: String, in appElement: AXUIElement) -> Bool? {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appElement, attribute as CFString, &value) == .success else { return false }
-        return (value as? Bool) == true
+        switch AXUIElementCopyAttributeValue(appElement, attribute as CFString, &value) {
+        case .success: return (value as? Bool) == true
+        case .cannotComplete: return nil
+        default: return false
+        }
     }
 
     static func prepare(
@@ -175,7 +179,9 @@ enum LazyAccessibilityActivation {
             },
             canWrite: canWrite,
             setTrue: { attribute in
-                let wasOn = isOn(attribute, in: appElement)
+                // A busy app is left alone until it comes to the front again:
+                // whose setting it was couldn't be told when restoring it.
+                guard let wasOn = isOn(attribute, in: appElement) else { return false }
                 // Reading can take a moment, in which the app may have changed.
                 guard canWrite() else { return false }
                 let result = AXUIElementSetAttributeValue(appElement, attribute as CFString, kCFBooleanTrue)

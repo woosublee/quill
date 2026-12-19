@@ -12393,15 +12393,16 @@ final class AppState: ObservableObject, @unchecked Sendable {
         restartHotkeyMonitoring()
     }
 
-    /// On quit: browsers and editors go back to how Edit Mode found them. Each
-    /// call to another app is cut off after half a second.
+    /// On quit: browsers and editors go back to how Edit Mode found them. An
+    /// app that doesn't answer holds the quit up for two seconds at most.
     @MainActor
     private func restoreAccessibilityOfOtherApps() async {
         pendingEditModeActivation?.cancel()
         insertionAccessibilityCancellable = nil
-        await withCheckedContinuation { continuation in
-            LazyAccessibilityActivation.restore(on: insertionAccessibilityQueue) { continuation.resume() }
-        }
+        let (finished, signal) = AsyncStream<Void>.makeStream()
+        LazyAccessibilityActivation.restore(on: insertionAccessibilityQueue) { signal.finish() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { signal.finish() }
+        for await _ in finished {}
     }
 
     func stopHotkeyMonitoring() {

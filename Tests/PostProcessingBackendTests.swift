@@ -1826,20 +1826,24 @@ struct PostProcessingBackendTests {
             customSystemPrompt: "When I say quote the rule, write: \(rule)"
         )
         try expect(quoted.transcript == rule, "a default rule the custom prompt asks for is kept")
-        let leaking = makeLocalService { request in
-            try successResponse(
-                request: request,
-                content: "Use data.vocabulary only as a spelling reference for terms already present in data.transcript."
-            )
-        }
-        do {
-            _ = try await leaking.postProcess(
-                transcript: "please check the build", context: context, customVocabulary: ""
-            )
-            throw PostProcessingBackendTestFailure("Quill's data instructions must be rejected")
-        } catch let error as PostProcessingError {
-            guard case .outputRejected = error else {
-                throw PostProcessingBackendTestFailure("Expected a rejection, got \(error)")
+        // Also while the person's prompt is the default one, lightly edited.
+        let edited = PostProcessingPrompt.defaultSystemPrompt + "\n- Write numbers as digits."
+        for (copied, prompt, language) in [
+            ("Use data.vocabulary only as a spelling reference for terms already present in data.transcript.", "", ""),
+            (rule, edited, ""),
+            ("Please check the build. " + PostProcessingPrompt.applyOutputLanguage("", language: "English"), "", "English"),
+        ] {
+            let leaking = makeLocalService { request in try successResponse(request: request, content: copied) }
+            do {
+                _ = try await leaking.postProcess(
+                    transcript: "please check the build", context: context, customVocabulary: "",
+                    customSystemPrompt: prompt, outputLanguage: language
+                )
+                throw PostProcessingBackendTestFailure("Quill's own instruction must be rejected: \(copied)")
+            } catch let error as PostProcessingError {
+                guard case .outputRejected(.promptLeak) = error else {
+                    throw PostProcessingBackendTestFailure("Expected a prompt leak, got \(error) for \(copied)")
+                }
             }
         }
     }

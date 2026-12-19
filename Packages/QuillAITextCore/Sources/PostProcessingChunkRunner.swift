@@ -274,10 +274,12 @@ public struct PostProcessingChunkRunner: Sendable {
 
         /// What a reply must not copy: Quill's own instructions in this
         /// request, and the screen context.
-        var copyCheckedParts: [String] {
+        func copyCheckedParts(for chunk: String) -> [String] {
             PostProcessingPrompt.appInstructions(
                 customSystemPrompt: customSystemPrompt,
-                cleanupMode: cleanupMode
+                outputLanguage: outputLanguage,
+                cleanupMode: cleanupMode,
+                dictationLanguageCode: expectedLanguage(for: chunk) ?? expectedSourceLanguage
             ) + [contextSummary]
         }
 
@@ -439,7 +441,7 @@ public struct PostProcessingChunkRunner: Sendable {
         if PostProcessingOutputValidator.copiesPromptPassage(
             output: sanitizedTranscript,
             source: transcript,
-            promptParts: inputs.copyCheckedParts
+            promptParts: inputs.copyCheckedParts(for: transcript)
         ) {
             throw PostProcessingError.outputRejected(.promptLeak)
         }
