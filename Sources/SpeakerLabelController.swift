@@ -60,6 +60,7 @@ final class SpeakerLabelController: ObservableObject {
     /// fitted to its transcript.
     @Published private var stored: [UUID: NoteSpeakerRecord] = [:]
     @Published private var fitted: [UUID: NoteSpeakerLabels] = [:]
+    private var ahead: [UUID: Ahead] = [:]
 
     nonisolated static let notesFolderName = "Notes"
 
@@ -236,24 +237,27 @@ final class SpeakerLabelController: ObservableObject {
 
     /// Labels fitted to a transcript the note doesn't have yet, and the ones
     /// they were fitted from.
-    struct LabelsAhead {
+    private struct Ahead {
         let labels: NoteSpeakerLabels
-        fileprivate let base: NoteSpeakerLabels
+        let base: NoteSpeakerLabels
     }
 
-    /// The note's labels on a transcript waiting to be chosen (#985).
-    func fitAhead(_ noteID: UUID, to transcript: String) async -> LabelsAhead? {
+    /// The note's labels on a transcript waiting to be chosen (#985), kept
+    /// for `showAhead`.
+    func fitAhead(_ noteID: UUID, to transcript: String) async -> NoteSpeakerLabels? {
         load(noteID)
         guard let base = base(for: noteID) else { return nil }
         let labels = await Task.detached(priority: .userInitiated) { base.fitted(to: transcript) }.value
-        return labels.map { LabelsAhead(labels: $0, base: base) }
+        ahead[noteID] = labels.map { Ahead(labels: $0, base: base) }
+        return labels
     }
 
-    /// Shows them as the note gets that transcript. When it doesn't get it,
-    /// `update` puts back the ones for its own text. Nothing happens when the
-    /// note's labels changed meanwhile: `update` then fits the new ones.
-    func showAhead(_ ahead: LabelsAhead, for noteID: UUID) {
-        guard base(for: noteID) == ahead.base else { return }
+    /// Shows them as the note gets that transcript, instead of plain text
+    /// until it's fitted again. When it doesn't get it, `update` puts back the
+    /// ones for its own text. Nothing happens when the note's labels changed
+    /// meanwhile: `update` then fits the new ones.
+    func showAhead(_ noteID: UUID) {
+        guard let ahead = ahead.removeValue(forKey: noteID), base(for: noteID) == ahead.base else { return }
         fitting[noteID] = nil
         fitted[noteID] = ahead.labels
     }

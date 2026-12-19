@@ -82,6 +82,7 @@ public struct NoteComparisonLabels {
     let newTitle: String
     /// A note beside the current side's title, such as "Edited".
     let currentNote: String?
+    let speakersDropped: String
     let changes: (Int) -> String
 
     /// - Parameter localize: looks a key up in the app's own catalog.
@@ -92,6 +93,7 @@ public struct NoteComparisonLabels {
         currentTitle = localize(copy.currentTag)
         newTitle = localize(copy.newTag)
         currentNote = isCurrentEdited ? localize(NoteComparisonCopy.editedNote) : nil
+        speakersDropped = localize(NoteComparisonCopy.speakersDropped)
         changes = { count in
             count == 1
                 ? localize(NoteComparisonCopy.oneChange)

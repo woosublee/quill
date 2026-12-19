@@ -179,14 +179,15 @@ struct SpeakerLabelControllerTests {
         // give way when that isn't saved (#985).
         let chosen = transcript + " 새로"
         let ahead = await app.controller.fitAhead(id, to: chosen)!
-        app.controller.showAhead(ahead, for: id)
+        app.controller.showAhead(id)
         app.controller.update(id, transcript: chosen)
-        precondition(!app.controller.isFitting(id) && app.controller.labels(for: id, transcript: chosen) == ahead.labels)
+        precondition(!app.controller.isFitting(id) && app.controller.labels(for: id, transcript: chosen) == ahead)
         app.controller.update(id, transcript: transcript)
         precondition(app.labels(id) == original)
         // A correction made meanwhile isn't covered by the older ones.
+        _ = await app.controller.fitAhead(id, to: chosen)
         app.controller.edit(id, transcript: transcript) { $0.rename(1, to: "민지") }
-        app.controller.showAhead(ahead, for: id)
+        app.controller.showAhead(id)
         precondition(app.labels(id)?.speaker(1)?.name == "민지", "labels that changed win")
         app.controller.edit(id, transcript: transcript) { $0.rename(1, to: nil) }
         precondition(app.labels(id) == original)

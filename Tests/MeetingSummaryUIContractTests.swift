@@ -343,7 +343,7 @@ struct MeetingSummaryUIContractTests {
         precondition(noteBrowser.contains(".onChange(of: showsSummaryTab) { shows in\n            if !shows, selectedContentMode == .summary {"))
         // #457: a retranscribed transcript is compared the same way, with
         // its own sign inside the Transcript segment.
-        precondition(comparison.components(separatedBy: "NoteComparisonView(\n").count == 3, "both comparisons draw the shared view")
+        precondition(comparison.contains("NoteComparisonView(\n") && comparison.contains("NoteTranscriptComparison(\n"), "both comparisons draw the shared view")
         precondition(comparison.contains("struct TranscriptComparisonView: View"))
         precondition(noteBrowser.contains("TranscriptComparisonView(\n                current: displayContent,"))
         precondition(noteBrowser.contains("private var transcriptTabIndicator: some View"))
