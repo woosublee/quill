@@ -948,6 +948,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published var isCommandModeEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isCommandModeEnabled, forKey: commandModeEnabledStorageKey)
+            updateInsertionAccessibilityPreparation()
             restartHotkeyMonitoring()
         }
     }
@@ -3462,7 +3463,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
     var mcpAdditionalContext: String = ""
     var mcpLastRecordingFailed: Bool = false
     var onTranscriptionCompleted: ((String, String) -> Void)?
-    @Published var hasAccessibility = false
+    @Published var hasAccessibility = false {
+        didSet {
+            if !hasAccessibility { pendingEditModeActivation?.cancel() }
+        }
+    }
     @Published var hotkeyMonitoringErrorMessage: String?
     @Published var isDebugOverlayActive = false
     @Published var selectedSettingsTab: SettingsTab? = .general
@@ -4029,6 +4034,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// in their note, never at the cursor or on the clipboard (#557).
     private var inAppRecordingJobIDs: Set<UUID> = []
     private var insertionAccessibilityCancellable: AnyCancellable?
+    /// The request to the app in front to expose its selection to Edit Mode.
+    private var pendingEditModeActivation: LazyAccessibilityRequest?
     private let insertionAccessibilityQueue = DispatchQueue(label: "Quill.insertion-accessibility", qos: .utility)
     private var currentSessionIntent: SessionIntent = .dictation
     private var pendingSelectionSnapshot: AppSelectionSnapshot?
@@ -12385,6 +12392,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     func stopHotkeyMonitoring() {
         shouldMonitorHotkeys = false
+        pendingEditModeActivation?.cancel()
         insertionAccessibilityCancellable = nil
         hotkeyMonitoringErrorMessage = nil
         hotkeyManager.onShortcutEvent = nil
@@ -12400,13 +12408,37 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     private func updateInsertionAccessibilityPreparation() {
+        pendingEditModeActivation?.cancel()
         insertionAccessibilityCancellable = nil
-        guard shouldMonitorHotkeys, capturesInsertionTarget else { return }
+        guard shouldMonitorHotkeys, capturesInsertionTarget || isCommandModeEnabled else { return }
         insertionAccessibilityCancellable = NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.didActivateApplicationNotification)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.prepareForegroundApplicationForInsertion() }
+            .sink { [weak self] _ in
+                self?.prepareForegroundApplicationForInsertion()
+                self?.prepareForegroundApplicationForEditMode()
+            }
         prepareForegroundApplicationForInsertion()
+        prepareForegroundApplicationForEditMode()
+    }
+
+    /// Chromium and Electron apps build their accessibility tree only once
+    /// asked, so they are asked when they come to the front, only while Edit
+    /// Mode is on. The shortcut's selection read then never waits for it.
+    private func prepareForegroundApplicationForEditMode(matching snapshot: AppSelectionSnapshot? = nil) {
+        pendingEditModeActivation?.cancel()
+        guard shouldMonitorHotkeys, isCommandModeEnabled, AXIsProcessTrusted(),
+              let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier > 0,
+              snapshot == nil || app.bundleIdentifier == snapshot?.bundleIdentifier else { return }
+        let request = LazyAccessibilityRequest()
+        pendingEditModeActivation = request
+        LazyAccessibilityActivation.prepare(
+            app: app,
+            processIdentifier: app.processIdentifier,
+            request: request,
+            queue: insertionAccessibilityQueue
+        )
     }
 
     /// A role query lets Electron apps expose their editor before the start
@@ -13268,6 +13300,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // A start cancelled while its snapshot was read must not write over
         // the recording that started meanwhile.
         guard !Task.isCancelled else { return false }
+        // No selection may mean the app's tree wasn't ready: ask again, for
+        // the next press.
+        if readsSelection, resolvedSelectionSnapshot.selectedText == nil {
+            prepareForegroundApplicationForEditMode(matching: resolvedSelectionSnapshot)
+        }
         // The insertion mode and target are fixed for this recording now, so
         // changing the setting later doesn't redirect it.
         activeOriginalFieldInsertionEnabled = resolvedSelectionSnapshot.usesOriginalFieldInsertion
