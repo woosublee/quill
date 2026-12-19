@@ -7,6 +7,11 @@ public struct NoteTextChanges: Equatable, Sendable {
     public struct Piece: Equatable, Sendable {
         public let text: String
         public let isChanged: Bool
+
+        public init(text: String, isChanged: Bool) {
+            self.text = text
+            self.isChanged = isChanged
+        }
     }
 
     public let current: [Piece]

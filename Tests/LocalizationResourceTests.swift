@@ -502,7 +502,8 @@ struct LocalizationResourceTests {
     /// The Keep/Use comparisons read their copy from the shared keys (#697).
     private static func testSharedComparisonKeysAreInTheCatalog(_ strings: [String: Any]) throws {
         let keys = NoteComparisonCopy.transcript.allKeys + NoteComparisonCopy.summary.allKeys
-            + [NoteComparisonCopy.editedNote, NoteComparisonCopy.oneChange, NoteComparisonCopy.manyChangesFormat]
+            + [NoteComparisonCopy.editedNote, NoteComparisonCopy.oneChange, NoteComparisonCopy.manyChangesFormat,
+               NoteComparisonCopy.speakersDropped]
         let missing = Set(keys).filter { key in
             let localizations = (strings[key] as? [String: Any])?["localizations"] as? [String: Any]
             return ["en", "ko"].contains { language in

@@ -12,6 +12,7 @@ struct NoteTextChangesTests {
         testNothingToMark()
         testTooManyChangesAreNotMarked()
         testRepeatedWordsStayInOrder()
+        testSplitsIntoTurns()
         testALongTranscriptIsComparedQuickly()
         print("NoteTextChangesTests passed")
     }
@@ -70,6 +71,23 @@ struct NoteTextChangesTests {
         precondition(joined(changes.current) == "yes no yes no yes no yes no")
         precondition(joined(changes.new) == "yes no yes yes no yes no no")
         precondition(changes.count >= 1)
+    }
+
+    /// The turns of a transcript with speakers (#985), in UTF-16 lengths.
+    private static func testSplitsIntoTurns() {
+        func plain(_ text: String) -> NoteTextChanges.Piece { .init(text: text, isChanged: false) }
+        func changed(_ text: String) -> NoteTextChanges.Piece { .init(text: text, isChanged: true) }
+        let pieces = [plain("Hi 👋 there "), changed("new words"), plain(" end.\n"), changed("Last")]
+        let first = "Hi 👋 there new ".utf16.count, second = "words end.\n".utf16.count
+        let turns = NoteTextChanges.split(pieces, lengths: [first, second, "Last".utf16.count])
+        precondition(turns == [
+            [plain("Hi 👋 there "), changed("new")],
+            [changed("words"), plain(" end.")],
+            [changed("Last")]
+        ], "a change across two turns is marked in both, without the spaces between them")
+        precondition(NoteTextChanges.split([plain("  \n ")], lengths: [4]) == [[]], "only spaces draw nothing")
+        precondition(NoteTextChanges.split([plain("ab")], lengths: [1, 5, 2]).map { $0.map(\.text).joined() } == ["a", "b", ""],
+                     "lengths past the text don't crash")
     }
 
     /// About three hours of speech, with a word changed in every twenty.

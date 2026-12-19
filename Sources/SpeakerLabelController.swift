@@ -60,6 +60,7 @@ final class SpeakerLabelController: ObservableObject {
     /// fitted to its transcript.
     @Published private var stored: [UUID: NoteSpeakerRecord] = [:]
     @Published private var fitted: [UUID: NoteSpeakerLabels] = [:]
+    private var ahead: [UUID: Ahead] = [:]
 
     nonisolated static let notesFolderName = "Notes"
 
@@ -232,6 +233,35 @@ final class SpeakerLabelController: ObservableObject {
             guard self.base(for: noteID) == base else { return update(noteID, transcript: transcript) }
             if let result { fitted[noteID] = result }
         }
+    }
+
+    /// Labels fitted to a transcript the note doesn't have yet, and the ones
+    /// they were fitted from.
+    private struct Ahead {
+        let labels: NoteSpeakerLabels
+        let base: NoteSpeakerLabels
+    }
+
+    /// The note's labels on a transcript waiting to be chosen (#985), kept
+    /// for `showAhead`.
+    func fitAhead(_ noteID: UUID, to transcript: String) async -> NoteSpeakerLabels? {
+        load(noteID)
+        guard let base = base(for: noteID) else { return nil }
+        let labels = await Task.detached(priority: .userInitiated) { base.fitted(to: transcript) }.value
+        // An older fitting that ends late doesn't replace the newest one.
+        if !Task.isCancelled, self.base(for: noteID) == base {
+            ahead[noteID] = labels.map { Ahead(labels: $0, base: base) }
+        }
+        return labels
+    }
+
+    /// Shows them once the note has that transcript, instead of plain text
+    /// until it's fitted again. Nothing happens when the note's labels changed
+    /// meanwhile: `update` then fits the new ones.
+    func showAhead(_ noteID: UUID) {
+        guard let ahead = ahead.removeValue(forKey: noteID), base(for: noteID) == ahead.base else { return }
+        fitting[noteID] = nil
+        fitted[noteID] = ahead.labels
     }
 
     func name(of speaker: NoteSpeakerLabels.Speaker?) -> String { Self.name(of: speaker) }

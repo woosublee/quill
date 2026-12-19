@@ -62,6 +62,9 @@ public struct NoteComparisonCopy: Equatable, Sendable {
     /// How many places changed, beside the prompt.
     public static let oneChange = "1 change"
     public static let manyChangesFormat = "%lld changes"
+    /// The note shows its speakers, and the new transcript is too different
+    /// to keep them.
+    public static let speakersDropped = "The new transcript won't keep the speakers."
 
     public func tag(_ side: NoteComparisonSide) -> String {
         side == .current ? currentTag : newTag
@@ -79,6 +82,7 @@ public struct NoteComparisonLabels {
     let newTitle: String
     /// A note beside the current side's title, such as "Edited".
     let currentNote: String?
+    let speakersDropped: String
     let changes: (Int) -> String
 
     /// - Parameter localize: looks a key up in the app's own catalog.
@@ -89,6 +93,7 @@ public struct NoteComparisonLabels {
         currentTitle = localize(copy.currentTag)
         newTitle = localize(copy.newTag)
         currentNote = isCurrentEdited ? localize(NoteComparisonCopy.editedNote) : nil
+        speakersDropped = localize(NoteComparisonCopy.speakersDropped)
         changes = { count in
             count == 1
                 ? localize(NoteComparisonCopy.oneChange)
@@ -119,9 +124,10 @@ public struct NoteComparisonActions {
 public struct NoteComparisonLanding {
     /// The chosen side's width for the note's full width.
     let width: (CGFloat) -> CGFloat
-    let topPadding: CGFloat
+    /// The space above the chosen side.
+    let topPadding: (NoteComparisonSide) -> CGFloat
 
-    public init(width: @escaping (CGFloat) -> CGFloat, topPadding: CGFloat) {
+    public init(width: @escaping (CGFloat) -> CGFloat, topPadding: @escaping (NoteComparisonSide) -> CGFloat) {
         self.width = width
         self.topPadding = topPadding
     }
@@ -212,6 +218,8 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
     private let layout: NoteComparisonLayout
     private let comparedTexts: (current: String, new: String)?
     private let landing: NoteComparisonLanding?
+    private let notice: String?
+    private let isReady: Bool
     private let isSaving: Bool
     private let actions: NoteComparisonActions
     private let chosenCurrentHeader: ChosenHeader
@@ -242,6 +250,9 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
     /// - Parameters:
     ///   - comparedTexts: the two texts whose changed words are marked; nil
     ///     marks nothing.
+    ///   - notice: something to know before choosing, under the prompt.
+    ///   - isReady: false while the app works out what a side draws. Its place
+    ///     stays empty, and no side can be chosen.
     ///   - isSaving: the app is saving a choice made elsewhere.
     ///   - chosenCurrentHeader: shown above the chosen current side as it
     ///     lands, like the note's own marker ("Edited summary").
@@ -251,6 +262,8 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
         layout: NoteComparisonLayout,
         comparedTexts: (current: String, new: String)? = nil,
         landing: NoteComparisonLanding? = nil,
+        notice: String? = nil,
+        isReady: Bool = true,
         isSaving: Bool = false,
         actions: NoteComparisonActions,
         @ViewBuilder chosenCurrentHeader: () -> ChosenHeader,
@@ -260,6 +273,8 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
         self.layout = layout
         self.comparedTexts = comparedTexts
         self.landing = landing
+        self.notice = notice
+        self.isReady = isReady
         self.isSaving = isSaving
         self.actions = actions
         self.chosenCurrentHeader = chosenCurrentHeader()
@@ -297,6 +312,18 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
     // MARK: The prompt
 
     private var prompt: some View {
+        VStack(alignment: .leading, spacing: QuillSpacing.space4) {
+            promptLine
+            if let notice {
+                Text(verbatim: notice)
+                    .quillTextStyle(Self.detailStyle)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var promptLine: some View {
         HStack(alignment: .firstTextBaseline, spacing: QuillSpacing.space8) {
             Text(verbatim: labels.prompt)
                 .quillTextStyle(.bannerTitle)
@@ -313,7 +340,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
 
     // MARK: In the note's scroll view
 
-    private var isBusy: Bool { isSaving || model.choice != nil }
+    private var isBusy: Bool { isSaving || model.choice != nil || !isReady }
 
     private var inline: some View {
         VStack(alignment: .leading, spacing: QuillSpacing.space12) {
@@ -347,7 +374,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
             }
         }
         .disabled(isBusy)
-        .opacity(isBusy ? 0.6 : 1)
+        .opacity(isBusy && isReady ? 0.6 : 1)
     }
 
     /// The card's two titles switch sides. They are plain text, so they don't
@@ -406,7 +433,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
                     LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                         Section {
                             landingCards(half: half, landed: landing.width(total))
-                                .padding(.top, model.choice == nil ? 0 : landing.topPadding)
+                                .padding(.top, model.choice.map(landing.topPadding) ?? 0)
                                 .padding(.bottom, 96)
                         } header: {
                             if model.choice == nil {
@@ -465,6 +492,7 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
 
     private func content(_ which: NoteComparisonSide, isChosen: Bool) -> some View {
         side(which, isChosen, isChosen ? nil : which == .current ? changes?.current : changes?.new)
+            .opacity(isReady ? 1 : 0)
     }
 
     private func cardBody(_ side: NoteComparisonSide) -> some View {
@@ -512,9 +540,9 @@ public struct NoteComparisonView<Side: View, ChosenHeader: View>: View {
         #if os(macOS)
         // Return keeps what is saved; replacing it takes a click.
         if side == .current {
-            button.keyboardShortcut(.defaultAction)
+            button.keyboardShortcut(.defaultAction).disabled(!isReady)
         } else {
-            button
+            button.disabled(!isReady)
         }
         #else
         button

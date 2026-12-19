@@ -1,5 +1,6 @@
 import SwiftUI
 import QuillDesignTokens
+import QuillNoteCore
 import QuillNoteUI
 import QuillSummaryFormatCore
 
@@ -24,7 +25,7 @@ struct MeetingSummaryComparisonView: View {
                 width: { total in
                     min(max(total - Self.summaryMargin * 2, 0), Self.summaryWidth)
                 },
-                topPadding: 14
+                topPadding: { _ in 14 }
             ),
             actions: NoteComparisonActions(keepCurrent: onKeepCurrent, useNew: onUseNew)
         ) {
@@ -55,30 +56,44 @@ struct MeetingSummaryComparisonView: View {
     }
 }
 
-/// The current transcript next to a retranscribed one (#457). The chosen
-/// side lands like the Transcript tab's text: full width, 40 pt insets.
+/// The current transcript next to a retranscribed one (#457), in the view
+/// shared with the iPhone. The chosen side lands like the Transcript tab's
+/// text: full width, 40 pt insets.
 struct TranscriptComparisonView: View {
     let current: String
     let candidate: String
+    /// Nil when the note has no speakers, or hides them.
+    let speakers: NoteSpeakerLabels?
+    /// They are still being moved to the current transcript.
+    let isFittingSpeakers: Bool
+    /// The speakers moved to the new transcript; nil when it's too different.
+    let fitSpeakers: () async -> NoteSpeakerLabels?
     let onKeepCurrent: () -> Void
     let onUseNew: () -> Bool
 
     var body: some View {
-        NoteComparisonView(
+        NoteTranscriptComparison(
             labels: NoteComparisonLabels(.transcript) { localizedCatalogString($0) },
             layout: .sideBySide,
-            comparedTexts: (current, candidate),
-            landing: NoteComparisonLanding(
-                width: { total in max(total - 80, 0) },
-                topPadding: 20
-            ),
+            current: current,
+            candidate: candidate,
+            currentTurns: speakers.map(Self.turns),
+            isFittingCurrent: isFittingSpeakers,
+            fitTurns: { await fitSpeakers().map(Self.turns) },
+            // The first turn is below the strip of names (38) and the fade
+            // above the list (14), and brings its own margin.
+            landing: .init(width: { total in max(total - 80, 0) }, textTop: 20, turnsTop: 38 + 14),
             actions: NoteComparisonActions(keepCurrent: onKeepCurrent, useNew: onUseNew)
-        ) {
-            EmptyView()
-        } side: { side, _, pieces in
-            NoteComparisonText(side == .current ? current : candidate, pieces: pieces)
-                .font(.system(size: 15))
-                .lineSpacing(5)
+        )
+    }
+
+    private static func turns(_ labels: NoteSpeakerLabels) -> [NoteComparisonTurn] {
+        labels.turns.map { turn in
+            let speaker = labels.speaker(turn.speaker)
+            return NoteComparisonTurn(
+                id: turn.id, name: SpeakerLabelController.name(of: speaker), color: speaker?.shownColor,
+                time: NoteAudioDuration.text(turn.start),
+                overlap: turn.overlaps ? localizedCatalogString("Overlap") : nil, length: turn.length)
         }
     }
 }

@@ -3493,6 +3493,11 @@ private struct NoteDetailView: View {
             TranscriptComparisonView(
                 current: displayContent,
                 candidate: transcriptCandidate,
+                speakers: noteSpeakerLabels.flatMap { $0.isHidden ? nil : $0 },
+                isFittingSpeakers: speakerLabels.isFitting(item.id),
+                fitSpeakers: {
+                    await speakerLabels.fitAhead(item.id, to: transcriptCandidate)
+                },
                 onKeepCurrent: {
                     appState.discardTranscriptionCandidate(noteID: item.id)
                 },
@@ -4794,6 +4799,8 @@ private struct NoteDetailView: View {
     private func useNewTranscript() -> Bool {
         switch appState.acceptTranscriptionCandidate(noteID: item.id) {
         case .saved:
+            // Before the view reads the new text, so its speakers are there.
+            speakerLabels.showAhead(item.id)
             return true
         case .staleDropped:
             showToast(localizedCatalogString(
