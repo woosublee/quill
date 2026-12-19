@@ -8,6 +8,25 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.8.0] - 2026-12-19
+
+### Added
+
+- **See what changed before you choose.** After you transcribe a recording again or make a new summary, Quill shows the current and the new version as two equal cards, each with its own button, and marks what differs. In a summary it marks the changed words, whole items that are new or very different, and a changed owner or due date. When two transcripts differ too much, nothing is marked.
+- **Speakers stay in the transcript comparison.** A note with speakers compares with its speakers on both sides and opens with them after you choose. If the new transcript is too different to keep them, Quill says so first.
+- **AI tools can read who said what.** With AI Tool Connection on, a tool that reads a note also gets its speakers' names and turns, unless you hid them.
+
+### Changed
+
+- **A calmer, more current look.** A note's Transcript and Summary tabs and the choices in Settings and Save Files are neutral glass on macOS 27 instead of blue blocks. Settings options are small switches lined up on the right, a summary's action items have round checks that turn gray when done, and the calendar lists and Save Files use the same round check as selecting notes.
+- **Small text is easier to read.** Nothing in the Note Browser is smaller than 10 points anymore.
+
+### Fixed
+
+- **Hidden speakers stay hidden when you undo.** Undoing a correction after Hide Speakers no longer shows the speakers again.
+- **Windows open without a focus ring.** With keyboard navigation on, windows, sheets, and popovers no longer open with a ring around their first control. Tab still moves there.
+
+
 ## [1.7.0] - 2026-12-15
 
 ### Added
