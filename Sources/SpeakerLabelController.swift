@@ -323,18 +323,20 @@ final class SpeakerLabelController: ObservableObject {
     }
 
     /// Puts labels back, fitted to the transcript as it is now. The ones on
-    /// screen stay until then, and what the summary used stays recorded.
+    /// screen stay until then, and what the summary used stays recorded. It
+    /// undoes a correction, so speakers hidden since stay hidden (#977).
     func restore(_ undo: Undo, for noteID: UUID, transcript: String) {
         guard undo.run == runs[noteID, default: 0] else { return }
-        let previous = undo.labels
+        var previous = undo.labels
         let current = stored[noteID] ?? NoteSpeakerRecord()
+        if let labels = current.labels { previous.isHidden = labels.isHidden }
         if previous.fits(transcript) {
             return replaceLabels(of: current, with: previous, for: noteID)
         }
         // The last turn was cleared, and the labels went with it.
         guard current.labels != nil else { return }
         Task {
-            let result = await Task.detached(priority: .userInitiated) { previous.fitted(to: transcript) }.value
+            let result = await Task.detached(priority: .userInitiated) { [previous] in previous.fitted(to: transcript) }.value
             // Another correction since wins.
             guard let result, let latest = stored[noteID], latest.labels == current.labels else { return }
             replaceLabels(of: latest, with: result, for: noteID)

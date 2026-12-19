@@ -461,6 +461,26 @@ struct SpeakerLabelControllerTests {
         precondition(app.labels(id)?.isHidden == true)
         app.controller.setHidden(false, for: id)
         precondition(app.labels(id)?.isHidden == false)
+
+        // Undoing a correction made before they were hidden keeps them
+        // hidden (#977), also when the text changed in between.
+        let undo = app.controller.edit(id, transcript: typed) { $0.rename(1, to: "민지") }!
+        app.controller.setHidden(true, for: id)
+        app.controller.restore(undo, for: id, transcript: typed)
+        precondition(app.labels(id)?.speaker(1)?.name == nil && app.labels(id)?.isHidden == true, "the name is undone")
+        precondition(app.controller.hiddenSpeakerCount(id) == 2)
+        let edited = typed + " 이제"
+        app.transcripts[id] = edited
+        app.controller.setHidden(false, for: id)
+        app.controller.update(id, transcript: edited)
+        try await wait("fitting the edit") { app.labels(id) != nil }
+        let later = app.controller.edit(id, transcript: edited) { $0.rename(2, to: "준호") }!
+        app.controller.setHidden(true, for: id)
+        app.transcripts[id] = edited + " 끝"
+        app.controller.restore(later, for: id, transcript: edited + " 끝")
+        app.controller.update(id, transcript: edited + " 끝")
+        try await wait("the fitted undo") { app.labels(id)?.speaker(2)?.name == nil && app.labels(id) != nil }
+        precondition(app.labels(id)?.isHidden == true)
     }
 
     /// MCP `get_note` reads them for a note that isn't open (#973).
