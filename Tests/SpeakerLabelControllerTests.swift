@@ -467,8 +467,9 @@ struct SpeakerLabelControllerTests {
         let undo = app.controller.edit(id, transcript: typed) { $0.rename(1, to: "민지") }!
         app.controller.setHidden(true, for: id)
         app.controller.restore(undo, for: id, transcript: typed)
-        precondition(app.labels(id)?.speaker(1)?.name == nil && app.labels(id)?.isHidden == true, "the name is undone")
-        precondition(app.controller.hiddenSpeakerCount(id) == 2)
+        // The saved labels are for the earlier text, so they're fitted first.
+        try await wait("the undo") { app.labels(id).map { $0.speaker(1)?.name == nil } ?? false }
+        precondition(app.labels(id)?.isHidden == true && app.controller.hiddenSpeakerCount(id) == 2, "still hidden")
         let edited = typed + " 이제"
         app.transcripts[id] = edited
         app.controller.setHidden(false, for: id)
@@ -479,7 +480,7 @@ struct SpeakerLabelControllerTests {
         app.transcripts[id] = edited + " 끝"
         app.controller.restore(later, for: id, transcript: edited + " 끝")
         app.controller.update(id, transcript: edited + " 끝")
-        try await wait("the fitted undo") { app.labels(id)?.speaker(2)?.name == nil && app.labels(id) != nil }
+        try await wait("the fitted undo") { app.labels(id).map { $0.speaker(2)?.name == nil } ?? false }
         precondition(app.labels(id)?.isHidden == true)
     }
 
