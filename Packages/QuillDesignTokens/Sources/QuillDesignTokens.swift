@@ -638,16 +638,23 @@ public enum QuillControlSize {
     /// `size-summary-bullet`: the dot before a summary row on the Mac.
     public static let summaryBullet: CGFloat = 4
 
+    /// `size-summary-check`: the round check before a summary's action item.
+    /// On the iPhone it grows with Dynamic Type from this size.
+    public static let summaryCheckMac: CGFloat = 16
+    public static let summaryCheckIPhone: CGFloat = 20
+
     #if os(macOS)
     public static let checkbox = checkboxMac
     public static let recordButton = recordButtonMac
     public static let close = closeMac
     public static let searchField = searchFieldMac
+    public static let summaryCheck = summaryCheckMac
     #else
     public static let checkbox = checkboxIPhone
     public static let recordButton = recordButtonIPhone
     public static let close = closeIPhone
     public static let searchField = searchFieldIPhone
+    public static let summaryCheck = summaryCheckIPhone
     #endif
 
     /// Every size this enum carries, by its token name (both platforms'
@@ -677,6 +684,8 @@ public enum QuillControlSize {
         ("size-search-field", searchFieldMac),
         ("size-search-field-iphone", searchFieldIPhone),
         ("size-summary-bullet", summaryBullet),
+        ("size-summary-check", summaryCheckMac),
+        ("size-summary-check-iphone", summaryCheckIPhone),
     ]
 }
 

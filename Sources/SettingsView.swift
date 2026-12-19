@@ -10,14 +10,19 @@ import QuillNoteCore
 
 // MARK: - Shared Helpers
 
-/// A Settings card. On/off controls inside cards follow one rule (#631):
+/// A Settings card. On/off controls inside cards follow one rule (#631, #994):
 ///
-/// - Checkbox (the default `Toggle` style): one option inside a card.
+/// - Small switch (`.settingsOption`): one option inside a card.
+/// - Round check (`.selectionCheck`): several things chosen from a list
+///   (calendars).
 /// - Switch: turns on or off the whole feature the card is about. It sits at
 ///   the card's top right beside the model choice for Transcription,
 ///   Post-processing, Context and Meeting Summary, and on the card's first
 ///   row everywhere else (Instruction Guard, Audio During Dictation, Edit
 ///   Mode, Meeting Recording Reminders, iCloud Sync, AI Tool Connection).
+///   As a row with its label it is `.settingsFeature`.
+///
+/// Every switch sits at the card's trailing edge.
 ///
 /// Optimize Storage is the one exception; its row says why.
 struct SettingsCard<Content: View>: View {
@@ -252,6 +257,7 @@ private struct DevelopmentModelSharingSettings: View {
                 get: { !ignoresProductionModels },
                 set: { ignoresProductionModels = !$0 }
             ))
+            .toggleStyle(.settingsOption)
 
             Text(sharedFiles.isEmpty ? "No model is linked from Quill now." : "Linked from Quill now: \(sharedFiles.joined(separator: ", "))")
                 .font(.caption)
@@ -287,6 +293,7 @@ struct DebugSettingsView: View {
                             .foregroundStyle(.secondary)
 
                         Toggle("Show after dictation", isOn: $appState.debugShowsUpdateReminderAfterDictation)
+                            .toggleStyle(.settingsOption)
 
                         Button("Show Update Overlay Now") {
                             appState.showDebugUpdateAvailableOverlay()
@@ -1125,7 +1132,7 @@ struct CalendarSettingsView: View {
                 "Remind me before meetings to record",
                 isOn: calendarRecordingRemindersEnabledBinding
             )
-            .toggleStyle(.switch)
+            .toggleStyle(.settingsFeature)
             .disabled(calendarReminderSettingsDisabled)
 
             Text("Quill schedules macOS notifications for events in your selected calendars. Clicking a reminder starts recording without toggling an active recording off.")
@@ -1399,7 +1406,7 @@ private struct CalendarSelectionSheet: View {
                             Text(verbatim: calendar.title)
                         }
                     }
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.selectionCheck)
                 }
             }
             .padding(10)
@@ -1447,7 +1454,7 @@ private struct CalendarSelectionSheet: View {
                         ) {
                             Text(verbatim: calendar.displayName)
                         }
-                        .toggleStyle(.checkbox)
+                        .toggleStyle(.selectionCheck)
 
                         Text(localizedCatalogString(calendarDisplayKind(calendar)))
                             .font(.caption2.weight(.semibold))
@@ -1529,7 +1536,9 @@ struct GeneralSettingsView: View {
     private var startupSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle("Launch Quill at login", isOn: $appState.launchAtLogin)
+                .toggleStyle(.settingsOption)
             Toggle("Show menu bar icon", isOn: $showMenuBarIcon)
+                .toggleStyle(.settingsOption)
 
             if SMAppService.mainApp.status == .requiresApproval {
                 HStack(spacing: 6) {
@@ -1556,6 +1565,7 @@ struct GeneralSettingsView: View {
                 get: { updateManager.autoCheckEnabled },
                 set: { updateManager.autoCheckEnabled = $0 }
             ))
+            .toggleStyle(.settingsOption)
 
             HStack(spacing: 10) {
                 Button {
@@ -3327,6 +3337,7 @@ struct ModelsSettingsView: View {
                 "Capture the whole screen when the active window can't be captured",
                 isOn: $appState.desktopScreenshotFallbackEnabled
             )
+            .toggleStyle(.settingsOption)
             Text("The whole screen can include other windows. When off, Context uses only app and window details in that case.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -3679,6 +3690,7 @@ struct ModelsSettingsView: View {
     private var realtimeTranscriptionSetting: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Show Realtime transcription option", isOn: $appState.showRealtimeTranscriptionOption)
+                .toggleStyle(.settingsOption)
 
             if appState.showRealtimeTranscriptionOption || appState.realtimeStreamingEnabled {
                 Text("Realtime Transcription Model")
@@ -3792,6 +3804,7 @@ struct ModelsSettingsView: View {
             DisclosureGroup("Advanced Legacy mlx-whisper") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("Use legacy mlx-whisper", isOn: $appState.showLegacyMlxWhisperOptions)
+                        .toggleStyle(.settingsOption)
                     Text("Only enable this if you already manage mlx-whisper yourself.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -4282,7 +4295,7 @@ struct PromptsSettingsView: View {
                 "Prevent dictated prompts from being executed",
                 isOn: $appState.instructionExecutionGuardEnabled
             )
-            .toggleStyle(.switch)
+            .toggleStyle(.settingsFeature)
 
             Text("When enabled, \(AppName.displayName) retries or falls back to the literal transcript if post-processing looks like it answered the dictated text instead of cleaning it.")
                 .font(.caption)
@@ -4771,6 +4784,7 @@ struct ShortcutsSettingsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Double-tap Hold to Talk to lock recording", isOn: $appState.doubleTapToToggleEnabled)
+                    .toggleStyle(.settingsOption)
                     .disabled(!appState.hasEnabledHoldShortcut)
 
                 Text("Keeps recording after you release, as if you had used Tap to Toggle. Press the shortcut again to stop. A single quick tap takes 0.3 seconds longer to stop.")
@@ -4822,7 +4836,7 @@ struct ShortcutsSettingsView: View {
                 "Mute audio when dictation starts",
                 isOn: $appState.dictationAudioInterruptionEnabled
             )
-            .toggleStyle(.switch)
+            .toggleStyle(.settingsFeature)
             Text("\(appDisplayName) restores the audio state it changed when dictation ends.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -4835,7 +4849,7 @@ struct ShortcutsSettingsView: View {
                 get: { appState.isCommandModeEnabled },
                 set: { newValue in _ = appState.setCommandModeEnabled(newValue) }
             ))
-            .toggleStyle(.switch)
+            .toggleStyle(.settingsFeature)
 
             Text("Transform highlighted text with a spoken instruction instead of dictating over it.")
                 .font(.caption)
@@ -4892,6 +4906,7 @@ struct ShortcutsSettingsView: View {
                 get: { !appState.disableAutoPaste },
                 set: { appState.disableAutoPaste = !$0 }
             ))
+            .toggleStyle(.settingsOption)
 
             Text("When off, Quill copies the transcript to the clipboard so you can paste it manually.")
                 .font(.caption)
@@ -4901,6 +4916,7 @@ struct ShortcutsSettingsView: View {
                 .padding(.vertical, 2)
 
             Toggle("Insert into the original field", isOn: $appState.originalFieldInsertionEnabled)
+                .toggleStyle(.settingsOption)
                 .disabled(appState.disableAutoPaste)
 
             Text("Puts the dictation in the field where recording began, even after you switch apps. Applies to new dictations. Pasting or pressing Return may briefly bring the original app forward, then return you to where you were. If the field changed or can't be reached, use Paste Again.")
@@ -4911,6 +4927,7 @@ struct ShortcutsSettingsView: View {
                 .padding(.vertical, 2)
 
             Toggle("Preserve clipboard after paste", isOn: $appState.preserveClipboard)
+                .toggleStyle(.settingsOption)
 
             Text("Quill will temporarily place the transcript on your clipboard to paste it, then restore whatever was there before. If you copy something else before the restore happens, Quill leaves it alone.")
                 .font(.caption)
@@ -4920,6 +4937,7 @@ struct ShortcutsSettingsView: View {
                 .padding(.vertical, 2)
 
             Toggle("Keep dictations in clipboard history", isOn: $appState.keepDictationInClipboardHistory)
+                .toggleStyle(.settingsOption)
 
             Text("When on, your clipboard manager (Paste, Raycast, Maccy, etc.) records each dictation so you can find it in your recent history. When off, \(AppName.displayName) marks dictations transient and your clipboard manager skips them.")
                 .font(.caption)
@@ -4929,6 +4947,7 @@ struct ShortcutsSettingsView: View {
                 .padding(.vertical, 2)
 
             Toggle("Say \"press enter\" to submit after paste", isOn: $appState.isPressEnterVoiceCommandEnabled)
+                .toggleStyle(.settingsOption)
 
             Text("When the transcription ends with \"press enter\", Quill removes those words before cleanup, pastes the remaining transcript, then presses Return.")
                 .font(.caption)
@@ -5076,6 +5095,7 @@ struct InputSettingsView: View {
     private var soundVolumeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle("Play alert sounds", isOn: $appState.alertSoundsEnabled)
+                .toggleStyle(.settingsOption)
 
             HStack(spacing: 12) {
                 Image(systemName: "speaker.fill")

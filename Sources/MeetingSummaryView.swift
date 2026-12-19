@@ -282,8 +282,7 @@ struct MeetingSummaryView<Notices: View>: View {
                     set: { setCompleted(item.id, $0) }
                 )
             )
-            .toggleStyle(.checkbox)
-            .labelsHidden()
+            .toggleStyle(.noteSummaryCheck)
             .disabled(isNewRow)
             .accessibilityLabel(item.task)
 
