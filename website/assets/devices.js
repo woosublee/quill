@@ -1,4 +1,4 @@
-// Choosing a device changes the window, the hint above it, and the downloads.
+// Choosing a device changes the window and the hint below it.
 (function () {
   var dev = document.querySelector('.dev'), shore = dev.parentNode, app = dev.querySelector('.app'), bar = document.querySelector('.devs'), pill = bar.querySelector('i');
   var tabs = Array.prototype.slice.call(bar.querySelectorAll('[role=radio]')), hint = document.querySelector('.hintline'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -10,7 +10,7 @@
   // Every device keeps its real proportions; only its scale follows the page.
   function scale() {
     var x = innerWidth, y = innerHeight, fit = function (lo, v, hi) { return Math.max(lo, Math.min(hi, v)); };
-    var z = { computer: Math.min((x - 28) / 1100, fit(0.84, (y - 290) / 720, 1)), tablet: Math.min((x - 48) / 1180, fit(0.7, (y - 350) / 840, 0.82)), phone: x < 640 ? Math.min(0.84, (x - 50) / 402) : fit(0.68, (y - 350) / 892, 0.84), watch: 1 }[current];
+    var z = { computer: Math.min((x - 28) / 1100, fit(0.78, (y - 270 - Math.min(y, 1200) * 0.155) / 720, 1)), tablet: Math.min((x - 48) / 1180, fit(0.7, (y - 400) / 840, 0.82)), phone: x < 640 ? Math.min(0.84, (x - 50) / 402) : fit(0.68, (y - 400) / 892, 0.84), watch: 1 }[current];
     dev.style.setProperty('--z', z.toFixed(4));
   }
   function wear(id) {
@@ -20,7 +20,6 @@
   function choose(id, quiet) {
     if (id === current) return; var first = !current; current = id; window.Quill.stop(); watchStop(false);
     tabs.forEach(function (t) { var on = t.dataset.dev === id; t.setAttribute('aria-checked', on); t.tabIndex = on ? 0 : -1; }); slide();
-    document.querySelectorAll('.get > *').forEach(function (g) { g.classList.toggle('on', g.dataset.for.split(' ').indexOf(id) >= 0); });
     if (!quiet) say(id === 'watch' ? 'watch' : 'tip');
     clearTimeout(timer);
     if (first || still) { wear(id); return; }

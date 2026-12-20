@@ -173,7 +173,7 @@
   function hint(n, name) { if (S.open === n.id && !S.live) step(name); }
   function newNote(src) { var n = copyOf(src); n.id = 'new-' + (++made); n.seed = 4 + made * 3; heard(n); notes.unshift(n); list.scrollTop = 0; return n; }
   function record() {
-    stopPlay(); S.sel = null; S.find = false; S.q = ''; var n = newNote(D.fresh[made % D.fresh.length]); n.only = true; S.open = n.id; S.live = { id: n.id, start: Date.now() }; app.classList.add('open'); rec.classList.remove('hint'); tell('start'); step('recording'); draw();
+    app.classList.add('tried'); stopPlay(); S.sel = null; S.find = false; S.q = ''; var n = newNote(D.fresh[made % D.fresh.length]); n.only = true; S.open = n.id; S.live = { id: n.id, start: Date.now() }; app.classList.add('open'); rec.classList.remove('hint'); tell('start'); step('recording'); draw();
     S.live.tick = setInterval(function () { $$('.run').forEach(function (t) { t.textContent = mmss((Date.now() - S.live.start) / 1000); }); }, 250); S.live.end = setTimeout(finish, 12000);
   }
   function finish() {
