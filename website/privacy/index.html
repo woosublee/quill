@@ -1,156 +1,142 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Privacy Policy - Quill</title>
-    <meta name="description" content="Quill privacy policy for Mac, iPhone, and iPad, including local storage, provider API calls, on-device transcription, and optional read-only Google Calendar access.">
-    <meta name="robots" content="index,follow">
-    <link rel="canonical" href="https://quill.vicals.com/privacy/">
-    <link rel="icon" href="/assets/quill-app-icon.png" type="image/png">
-    <link rel="stylesheet" href="/assets/site.css">
-    <meta property="og:type" content="article">
-    <meta property="og:site_name" content="Quill">
-    <meta property="og:title" content="Privacy Policy - Quill">
-    <meta property="og:description" content="How Quill for Mac, iPhone, and iPad stores local app data and uses optional read-only Google Calendar access.">
-    <meta property="og:url" content="https://quill.vicals.com/privacy/">
-  </head>
-  <body>
-    <header class="site-header">
-      <nav class="wrap nav" aria-label="Main navigation">
-        <a class="brand" href="/"><img src="/assets/quill-app-icon.png" alt="" width="36" height="36"><span>Quill</span></a>
-        <div class="nav-links">
-          <a href="/">Home</a>
-          <a href="/privacy/">Privacy</a>
-          <a href="/terms/">Terms</a>
-          <a href="/support/">Support</a>
-          <a href="https://github.com/woosublee/quill">GitHub</a>
-        </div>
-      </nav>
-    </header>
-
-    <main class="legal-main">
-      <article class="wrap legal-card">
-        <h1>Privacy Policy</h1>
-        <p><strong>Effective date:</strong> November 3, 2026</p>
-        <p>Quill is a dictation and note-taking app for macOS, iPhone, and iPad. This policy explains what Quill stores locally, what may leave your Mac when you choose to use provider integrations, iCloud sync, or the local MCP server for AI tools, and how the optional Google Calendar integration works.</p>
-        <p>Quill for iPhone works differently from Quill for Mac: it has no context capture or screenshots, does not connect to Google Calendar directly, and uses AI providers only if you add your own API key. See <a href="#iphone">Quill for iPhone</a> for how the iPhone app handles your data. Unless a section says otherwise, the other sections describe Quill for Mac.</p>
-
-        <h2>No Quill-operated storage server</h2>
-        <p>Quill does not operate a server that stores your transcripts, audio recordings, Google Calendar data, OAuth tokens, or app history. Quill is a local app. App data is stored on your Mac or iPhone unless you choose to send data to a configured third-party provider, connect Google Calendar, turn on iCloud sync, or allow an AI tool to connect to Quill's local MCP server.</p>
-
-        <h2>Local app data</h2>
-        <p>Quill may store the following data locally on your Mac to provide app functionality:</p>
-        <ul>
-          <li>Audio recordings and transcript files created by dictation sessions.</li>
-          <li>Run history, including raw transcripts, cleaned transcripts, retry metadata, and related prompts.</li>
-          <li>App context used for transcript cleanup, such as app/window context and screenshot status when context capture is enabled.</li>
-          <li>Settings such as provider configuration, selected transcription language, output language, custom vocabulary, and selected Google calendars.</li>
-        </ul>
-        <p>You can delete run history from within Quill. Deleting history entries also removes associated local audio/transcript files when those files are referenced by the entry.</p>
-
-        <h2>Optional iCloud note sync</h2>
-        <p>iCloud sync is off until you turn it on in Quill's setup or Settings. When it is on, Quill stores each finished entry in your history, meeting notes and dictations alike, in your own private iCloud database (Apple CloudKit), so they stay the same on your devices signed in to the same iCloud account. Apple stores this data under your iCloud account; Quill operates no server of its own and cannot read it.</p>
-        <p>A synced entry includes its title, transcripts, meeting summary, recording audio, recording times, languages, processing details (such as which models transcribed or summarized it, and its file names), and the calendar event matched to it, including events from Google Calendar: the event title, start and end time, the calendar and event IDs (a Google calendar ID can be an email address, such as a shared colleague's calendar), the email address of the Google account the event came from, and attendee names, email addresses, response status, and whether each attendee is optional or you. Screenshots, app and window context, selected text, prompts, AI instructions, and custom vocabulary stay on your Mac. Quill shows what is stored next to the iCloud sync switch, and turning the switch on is your consent to it.</p>
-        <p><strong>Turn Off Sync</strong> keeps your notes in iCloud for your other devices. <strong>Turn Off and Delete from iCloud</strong> deletes Quill's data from iCloud; each device keeps its own notes. If recording audio can't be deleted right away (for example, while offline), Settings says so and Quill tries again each time it opens until it's gone.</p>
-
-        <h2>Optional local MCP server for AI tools</h2>
-        <p>Quill can run a local MCP server on your Mac (<code>http://localhost:3457</code>, reachable only from that Mac) so an AI tool you connect yourself, such as Claude Code, can work with your notes. The server is off until you turn on <strong>Allow AI tools to connect</strong> in Quill's setup or in Settings › AI Tools; turning it off closes the server and disconnects connected tools. The server has no sign-in of its own: while it is on, any app running on your Mac can connect to it.</p>
-        <p>While it is on, a connected tool can start and stop recordings, add notes to a recording, and read your notes and dictations. It receives their titles, transcripts (original and edited), summaries, recording times, a summary of the app and screen context Quill noted while recording (which can mention window titles or selected text), audio file locations, and the calendar event matched to each note, including events from Google Calendar: the event title, start and end time, and attendee names, email addresses, response status, and whether each attendee is optional or you. It also receives each new transcript as soon as it is ready. Quill shows this next to the switch, and turning the switch on is your consent to it.</p>
-        <p>Quill passes this data so the AI tool you choose to connect can work with your notes at your request, not to train AI models. Once the tool receives it, the tool and its provider handle it under their own terms, including whether they keep it or train on it, so check your AI tool's data settings. Quill does not use your data, including Google Calendar data, to train AI models.</p>
-
-        <h2>Transcription and AI provider calls</h2>
-        <p>Quill can use local transcription or provider-based transcription and AI cleanup. Provider calls are made directly from Quill on your Mac to the transcription or AI provider configured in the app. Quill's default OpenAI-compatible provider is Groq, and you can configure another compatible provider in Settings. These provider calls are governed by that provider's own terms and privacy policy.</p>
-        <p>When you use local transcription, such as Apple Speech or a local Whisper model, audio is processed on your Mac and is not sent to a transcription provider for that transcription.</p>
-        <p>The data sent to a transcription or AI provider depends on which features you use:</p>
-        <ul>
-          <li><strong>Provider-based transcription:</strong> when you use API transcription instead of local transcription, Quill sends the audio you record, or a realtime audio stream if realtime transcription is enabled, plus request settings such as the selected transcription model or language.</li>
-          <li><strong>AI cleanup:</strong> when transcript cleanup is enabled, Quill sends the raw transcript, cleanup instructions, selected output language, and custom vocabulary you configured so the provider can return cleaned text.</li>
-          <li><strong>Context capture:</strong> when context capture is enabled, Quill may send app/window details, visible highlighted text, and screenshot-derived context from the active window so the provider can summarize the writing context for transcript cleanup.</li>
-          <li><strong>Edit Mode:</strong> when you explicitly ask Quill to transform text you highlighted in another app, Quill sends that highlighted text and your spoken editing instruction so the provider can return replacement text.</li>
-        </ul>
-        <p>Google Calendar data is separate from these transcription and AI provider calls. Quill itself does not send Google Calendar event data, your selected calendars, or Google OAuth tokens to transcription or AI providers. Meeting summaries use the matched calendar event only when they are generated with an on-device model, on your Mac or, for notes synced through iCloud, on your iPhone; a summary generated by a cloud AI provider uses the transcript alone. The local MCP server, which passes data to an AI tool you connect (and that tool may send it to its own AI provider), is described above.</p>
-
-        <h2>Optional Google Calendar access</h2>
-        <p>Google Calendar integration is optional and read-only. If you connect Google Calendar, Quill requests access so it can show calendars for you to choose from, suggest note titles from calendar events that overlap a live recording, show local recording reminders when you enable them, keep the matched event with the note, and use it in meeting summaries generated with an on-device model. If you turn them on, iCloud sync and the local MCP server also carry the matched event, as described above; with iCloud sync, Quill for iPhone shows the matched event with the synced note and can use it for on-device summaries.</p>
-        <p>Quill requests these Google OAuth scopes:</p>
-        <ul>
-          <li><code>https://www.googleapis.com/auth/calendar.calendarlist.readonly</code></li>
-          <li><code>https://www.googleapis.com/auth/calendar.events.readonly</code></li>
-        </ul>
-        <p>Quill uses calendar list access to show your calendars in Settings so you can choose which calendars Quill may use. No calendars are selected by default.</p>
-        <p>For calendars you explicitly select, Quill reads event metadata around live recordings and reminder windows, such as calendar ID, event ID, event title, start and end time, and attendee metadata, including names and email addresses, returned by Google Calendar. Quill uses this data only for calendar-based title suggestions, optional recording reminders, keeping the matched event with the note, meeting summaries generated with an on-device model on your Mac or, for synced notes, on your iPhone, and, when you turn them on, iCloud sync and the local MCP server described above.</p>
-        <p>Quill does not create, edit, or delete Google Calendar events. Quill does not use Google Calendar data for advertising and does not sell Google Calendar data.</p>
-
-        <h2>Google user data sharing and disclosure</h2>
-        <p>Quill does not operate a server that stores or processes Google Calendar data. Google Calendar API requests are made directly between Quill on your Mac and Google using the OAuth access token stored on your Mac.</p>
-        <p>The use and transfer of raw or derived user data received from Google Workspace APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
-        <p>Quill does not share, transfer, or disclose Google Calendar data or Google OAuth tokens to transcription providers, AI providers, advertising services, analytics services, data brokers, or other third parties, except in two cases you turn on yourself: iCloud sync stores matched event details in your own private iCloud database, and the local MCP server passes them to an AI tool you connect. Both transfers happen only to provide features you request, after you turn them on, and are disclosed next to their switches; neither is made for advertising or for training AI models. Google OAuth tokens are never synced or shared. Google Calendar data is not used to train AI models by Quill.</p>
-
-        <h2>Google token storage and disconnecting</h2>
-        <p>Google Calendar OAuth tokens are stored locally in the macOS Keychain. Selected calendar IDs are stored locally in app settings. You can disconnect Google Calendar from Quill Settings. Disconnecting removes Quill's stored Google Calendar OAuth token and clears selected calendars.</p>
-        <p>Events already matched to notes stay with those notes after you disconnect: on your Mac, in iCloud if sync is on, and readable by a connected AI tool if the MCP server is on. Deleting a note deletes its matched event with it once the note leaves Recently Deleted (after 30 days, or sooner if you remove it there); <strong>Turn Off and Delete from iCloud</strong> removes what Quill stored in iCloud, as described above.</p>
-        <p>You can also revoke Quill's Google access from your Google Account permissions page.</p>
-
-        <h2 id="iphone">Quill for iPhone and iPad</h2>
-        <p>Quill for iPhone and iPad records and transcribes audio on your device. iPad works the same way as iPhone; "iPhone" below includes iPad. It has no accounts, advertising, analytics, or tracking, and Quill does not operate a server that receives your recordings, transcripts, or summaries. Apart from files you share yourself, your recordings and notes leave your iPhone only through features you turn on: iCloud sync to your own private iCloud, and cloud AI processing with a provider you choose and pay for with your own API key. Both are off unless you turn them on. Choosing <strong>API Provider</strong> during setup turns on cloud transcription and cloud post-processing together; you can change each in Settings › Models.</p>
-
-        <h3>Data stored on your iPhone</h3>
-        <ul>
-          <li>Audio recordings you start in the app, their transcripts, your edits to those transcripts, and cleaned-up transcripts if you turn on post-processing.</li>
-          <li>Meeting summaries you create, and calendar events matched to your recordings if you turn on Calendar.</li>
-          <li>Transcription and summary models you choose to download.</li>
-          <li>Settings such as the selected models, transcription language, custom vocabulary, and reminder times.</li>
-          <li>If you turn on iCloud sync, notes from your Mac, including their summaries and calendar events.</li>
-          <li>API keys you enter for a cloud AI provider, stored in the iPhone Keychain for this device only. They are not synced to iCloud Keychain and are not restored to a different device. To remove a key, clear it in Settings › Models › API Provider (a separate transcription key is cleared in Advanced Provider Settings); iOS may keep Keychain items after the app is deleted.</li>
-        </ul>
-        <p>Recordings, transcripts, summaries, and models are stored inside the app and are excluded from device backups. Settings, including custom vocabulary and system prompt, are included in device backups. Deleted notes stay in Recently Deleted for 30 days before they are removed. You can delete individual notes or models in the app. Deleting the app removes its data from your iPhone; data you synced to iCloud stays in your iCloud until you delete it as described below.</p>
-
-        <h3>Microphone and speech recognition</h3>
-        <p>Quill uses the microphone only while a recording you started is in progress. Recording can continue in the background, and iOS shows that the microphone is in use.</p>
-        <p>If you choose Apple Speech as the transcription model, Quill asks for Speech Recognition permission and requires Apple's on-device recognition, so your audio is not sent to Apple for that transcription. On recent iOS versions, iOS may download Apple's speech recognition assets for your language.</p>
-
-        <h3>Downloadable models</h3>
-        <p>When you choose to download a transcription or summary model, Quill downloads the model file from Hugging Face. The download request does not contain your recordings, transcripts, or settings. Like any website, Hugging Face receives standard connection information such as your IP address, and its own privacy policy applies to that request. Downloaded models then run entirely on your iPhone.</p>
-
-        <h3>Cloud AI providers (optional)</h3>
-        <p>You can connect an OpenAI-compatible AI provider, such as Groq or OpenAI, by entering your own API key. You can optionally use a separate address and key for transcription. Quill then sends data directly from your iPhone to that provider for the features you choose:</p>
-        <ul>
-          <li><strong>Cloud transcription:</strong> the recording's audio, in parts.</li>
-          <li><strong>Realtime transcription:</strong> audio streamed while you record, if you turn on <strong>Stream audio while recording (realtime)</strong> in Advanced Provider Settings.</li>
-          <li><strong>Post-processing:</strong> the transcript text, with your custom vocabulary and system prompt.</li>
-          <li><strong>Meeting summaries:</strong> the note's transcript. Calendar event details and attendees are not sent to cloud providers.</li>
-        </ul>
-        <p>When you save your provider API key, Quill checks it by sending a request with the key to the provider's <code>/models</code> address; no recordings or text are included. A separate transcription key is saved without this check. When you save a provider's API key, Quill first asks for your permission for that provider's address. You can see and clear these permissions in Settings › Models › Cloud; data already sent is not recalled. Requests go only to the provider you configured; Quill does not receive or keep a copy. The provider's own terms and privacy policy apply to the data it receives, including how long it keeps it and whether it uses it for training. If you choose on-device models instead, nothing is sent.</p>
-
-        <h3>Calendar and recording reminders (optional)</h3>
-        <p>If you turn on Calendar, Quill asks for Calendar access and reads events from the calendars you select in the iPhone Calendar app, including accounts such as Google that you added in iOS Settings. Quill uses events on your iPhone to find the meeting that overlaps a recording, suggest a note title, and add context to on-device summaries. The matched event's calendar and event identifiers, title, time, and attendees (names, email addresses, and responses) are stored with the note. Quill does not change your calendars.</p>
-        <p>If you turn on meeting recording reminders, Quill asks for notification permission and schedules local notifications on your iPhone before events in your selected calendars. A reminder shows the event title and can start a recording when you tap it. Reminders are not sent through any server.</p>
-
-        <h3>iCloud sync (optional)</h3>
-        <p>If you turn on iCloud sync, Quill stores your notes in your own private iCloud database using Apple's CloudKit so they match between your iPhone and Mac signed in to the same iCloud account. Synced data includes the note title, transcript (including your edits and post-processed text), recording audio, recording time, language, transcription model, post-processing status, summaries and summary attempt records (including the model and, for cloud summaries, the provider's host name), and matched calendar events including attendee names, email addresses, and responses. Recording files sync over Wi-Fi only unless you allow cellular data. Quill cannot read your private iCloud data. Apple's privacy policy applies to iCloud.</p>
-        <p>On your Mac, synced notes are handled like the Mac's own notes. If you choose to transcribe on your Mac, recordings are transcribed by Quill for Mac using its settings, which may include a cloud provider you configured there, and features you turn on there, such as the local MCP server, can access synced notes (see the Mac sections above).</p>
-        <p>You can turn sync off at any time. <strong>Turn Off Sync</strong> keeps your notes in iCloud for your other devices. <strong>Turn Off and Delete from iCloud</strong> deletes Quill's data from your iCloud; notes already on each device stay there. If some recordings can't be deleted right away, for example while you're offline or signed in to a different iCloud account, Quill deletes them later when it can.</p>
-
-        <h3>Live Activities</h3>
-        <p>While you record, Quill can show the recording status, elapsed time, and audio level on the Lock Screen and in the Dynamic Island. It does not show transcript text there.</p>
-
-        <h3>Sharing and exporting</h3>
-        <p>When you share or export a note, Quill hands the file to the iOS share sheet. What happens next is governed by the app or service you choose.</p>
-
-        <h2>Changes to this policy</h2>
-        <p>If this policy changes, the updated version will be posted on this page with a new effective date.</p>
-
-        <h2>Open source and support</h2>
-        <p>Quill for Mac is open source. You can inspect the source code at <a href="https://github.com/woosublee/quill">github.com/woosublee/quill</a>. For support with either app, visit <a href="/support/">Quill Support</a>.</p>
-      </article>
-    </main>
-
-    <footer class="site-footer">
-      <div class="wrap footer-grid">
-        <span>© 2026 Quill.</span>
-        <div class="footer-links"><a href="/">Home</a><a href="/terms/">Terms</a><a href="/support/">Support</a></div>
-      </div>
-    </footer>
-  </body>
-</html>
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy - Quill</title>
+<meta name="description" content="How Quill handles your recordings, notes, calendar, iCloud sync, and AI providers on each device.">
+<link rel="canonical" href="https://quill.vicals.com/privacy/">
+<link rel="alternate" hreflang="en" href="https://quill.vicals.com/privacy/">
+<link rel="alternate" hreflang="ko" href="https://quill.vicals.com/ko/privacy/">
+<link rel="alternate" hreflang="x-default" href="https://quill.vicals.com/privacy/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Quill">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ko_KR">
+<meta property="og:title" content="Privacy Policy - Quill">
+<meta property="og:description" content="How Quill handles your recordings, notes, calendar, iCloud sync, and AI providers on each device.">
+<meta property="og:url" content="https://quill.vicals.com/privacy/">
+<meta property="og:image" content="https://quill.vicals.com/assets/og-en.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Quill recording, under the words “Speak, and it becomes a note”">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Privacy Policy - Quill">
+<meta name="twitter:description" content="How Quill handles your recordings, notes, calendar, iCloud sync, and AI providers on each device.">
+<meta name="twitter:image" content="https://quill.vicals.com/assets/og-en.png">
+<meta name="twitter:image:alt" content="Quill recording, under the words “Speak, and it becomes a note”">
+<link rel="icon" href="/assets/icon-180.png" type="image/png">
+<link rel="apple-touch-icon" href="/assets/icon-180.png">
+<meta name="theme-color" content="#f6f6f5">
+<script>(function(d){var t;try{t=localStorage.getItem('theme')}catch(e){}d.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="/assets/site.css"></head>
+<body><div class="hero plainhead">
+<header><a class="brand" href="/"><img src="/assets/icon-180.png" alt="" width="28" height="28">Quill</a><nav aria-label="Quill"><a href="/#get">Download</a><a href="/support/">Support</a><a href="/ko/privacy/" lang="ko">한국어</a><button type="button" class="theme" data-dark="Switch to dark" data-light="Switch to light" aria-label="Switch to dark"><svg class="moon" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M15.500 10.800A7 7 0 0 1 7.200 2.500a6.800 6.800 0 1 0 8.300 8.300z"/></svg><svg class="sun" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="3.300"/><path d="M9 1.300v1.600M9 15.100v1.600M1.300 9h1.600M15.100 9h1.600M3.600 3.600l1.100 1.100M13.300 13.300l1.100 1.100M14.400 3.600l-1.100 1.100M4.700 13.300l-1.100 1.100"/></svg></button></nav></header></div>
+<main class="paper"><nav class="docs" aria-label="Documents"><a href="/privacy/" aria-current=page>Privacy</a><a href="/terms/">Terms</a><a href="/support/">Support</a></nav>
+<article>
+<h1>Privacy Policy</h1>
+<p class="date">Effective date: December 20, 2026</p>
+<p>Quill is a dictation and note-taking app for Mac, iPhone, iPad, Apple Watch, Windows, and Android. This policy explains what Quill stores on your device, what can leave it, and how to delete it. It covers every Quill app. Where one app differs, the policy says so, and <a href="#devices">Differences by device</a> lists the rest. "iPhone" includes iPad, "phone" means an iPhone, iPad, or Android device, and "computer" means a Mac or Windows PC. The Android and Windows parts apply from the day you can install those apps.</p>
+<h2>At a glance</h2>
+<ul>
+<li>Quill does not operate a server that stores or receives your recordings, transcripts, summaries, Google Calendar data, OAuth tokens, or app history.</li>
+<li>Quill has no accounts, advertising, analytics, or tracking on any device.</li>
+<li>Your notes stay on your device unless you share them yourself, use a cloud AI provider, turn on iCloud sync, or, on a computer, let an AI tool connect to Quill.</li>
+<li>Quill does not use your data, including Google Calendar data, to train AI models.</li>
+</ul>
+<h2>What Quill stores on your device</h2>
+<ul>
+<li>Recordings you make, on your Apple Watch too, and audio or video files you import or share to Quill.</li>
+<li>Transcripts as spoken and cleaned up, your edits, and, on a computer, the run history with retry metadata and related prompts.</li>
+<li>Meeting summaries, and speaker labels with the names you give them.</li>
+<li>Calendar events matched to your recordings, if you connect a calendar.</li>
+<li>Transcription, summary, and speaker models you choose to download.</li>
+<li>Settings, such as the selected models and calendars, languages, custom vocabulary, and reminder times.</li>
+<li>API keys and sign-in tokens you add, in the system's own protected storage.</li>
+<li>On a computer, if you turn on context capture: details of the app and window you were using, and screenshot status, used to clean up the transcript.</li>
+<li>If you turn on iCloud sync: notes from your other devices.</li>
+</ul>
+<h3>Speaker labels</h3>
+<p>When you press the speaker button in a note, Quill works out on your device which parts of the recording were spoken by the same person. The audio is not sent anywhere for this, and Quill does not try to learn who a person is: names appear only when you enter them. You can delete the labels, and they are deleted with the note.</p>
+<h3>Model downloads and updates</h3>
+<p>When you choose to download a model, Quill downloads it from Hugging Face. It then runs entirely on your device. On a computer, Quill also checks GitHub for new versions of the app. These requests do not contain your recordings, transcripts, or settings. Like any website, Hugging Face and GitHub receive standard connection information such as your IP address, and their own privacy policies apply.</p>
+<h2>What can leave your device</h2>
+<h3>Cloud AI providers (optional)</h3>
+<p>With on-device models, nothing is sent to an AI provider. You can instead use an OpenAI-compatible provider, such as Groq or OpenAI, with your own API key. Quill asks for your permission for each provider before anything is sent there, then sends data directly from your device to that provider. Quill does not receive or keep a copy. What is sent depends on the features you use:</p>
+<ul>
+<li><strong>Transcription:</strong> the recording's audio, or the audio as you record if you turn on realtime transcription, with settings such as the model and language.</li>
+<li><strong>Post-processing (transcript cleanup):</strong> the transcript, the cleanup instructions, the output language, and your custom vocabulary.</li>
+<li><strong>Meeting summaries:</strong> the transcript, with speaker names if the note has them. Calendar events and attendees are not sent.</li>
+<li><strong>Context capture, on a computer:</strong> app and window details, highlighted text, and context from a screenshot of the active window, to help clean up the transcript.</li>
+<li><strong>Edit Mode, on a computer:</strong> the text you highlighted and your spoken instruction, when you ask Quill to change it.</li>
+</ul>
+<p>When you save a provider's key, Quill may check it with a request to the provider's <code>/models</code> address, which contains no recordings or text. The provider's own terms and privacy policy apply to what it receives, including how long it keeps the data and whether it uses it for training. You can withdraw a permission in Settings, which clears that provider's key. Data already sent is not recalled.</p>
+<h3>iCloud sync (optional)</h3>
+<p>iCloud sync is off until you turn it on. When it is on, Quill stores your notes, and on a Mac your dictations too, in your own private iCloud database (Apple CloudKit), so they match on your devices that use the same iCloud account. Apple's privacy policy applies to iCloud. Quill operates no server for this and cannot read the data.</p>
+<p>A synced note includes its title, transcripts, summary and records of summary attempts, speaker labels and names, recording audio, recording times, languages, and processing details (such as the models used, file names, and, for a cloud summary, the provider's host name). It also includes the calendar event matched to it, including events from Google Calendar: the title, start and end time, the calendar and event IDs (a Google calendar ID can be an email address, such as a shared colleague's calendar), the email address of the Google account it came from, and attendee names, email addresses, response status, and whether each attendee is optional or you. Screenshots, app and window context, selected text, prompts, AI instructions, and custom vocabulary are not synced. Quill shows what is stored next to the switch, and turning the switch on is your consent to it.</p>
+<p>A note synced to another device is handled by the settings there. For example, if you choose to transcribe on your Mac, the Mac may use a cloud provider you set up on it, and an AI tool you connected there can read the note.</p>
+<p><strong>Turn Off Sync</strong> keeps your notes in iCloud for your other devices. <strong>Turn Off and Delete from iCloud</strong> deletes Quill's data from iCloud, and each device keeps its own notes. Before deleting, Quill tells you about recordings that are only in iCloud and lets you download them. If some recordings can't be deleted right away, for example while you're offline, Quill tries again later. With <strong>Optimize Storage</strong> on, recordings you haven't used for a week are removed from a device once iCloud has them, and you can download them again.</p>
+<h3>AI tools on a computer (optional)</h3>
+<p>On a computer, Quill can run a local MCP server (<code>http://localhost:3457</code>, reachable only from that computer) so an AI tool you connect yourself, such as Claude Code, can work with your notes. It is off until you turn it on in Quill's setup or in Settings › AI Tools. Turning it off closes the server and disconnects connected tools. The server has no sign-in of its own: while it is on, any app running on that computer can connect to it.</p>
+<p>A connected tool can start and stop recordings, add notes to a recording, and read your notes and dictations, including each new transcript as soon as it is ready. It receives titles, transcripts (original and edited), speaker names, summaries, recording times, a summary of the app and screen context noted while recording (which can mention window titles or selected text), audio file locations, and the calendar event matched to each note, including events from Google Calendar: the title, start and end time, and attendee names, email addresses, response status, and whether each attendee is optional or you. Quill shows this next to the switch, and turning the switch on is your consent to it.</p>
+<p>Quill passes this data so the tool you chose can work with your notes at your request, not to train AI models. Once the tool receives it, the tool and its provider handle it under their own terms, including whether they keep it or train on it, so check your AI tool's data settings.</p>
+<h3>Sharing and exporting</h3>
+<p>When you share or export a note, the file goes to the app, service, or folder you choose. What happens next is governed by that app or service.</p>
+<h2 id="calendar">Calendars</h2>
+<p>Calendars are optional, and Quill only reads them. It never creates, edits, or deletes events. No Google calendars are selected by default, and Quill reads events only from the calendars you select. It uses them to find the meeting that overlaps a recording, suggest a note title, remind you before a meeting if you turn reminders on, keep the matched event with the note, and add context to summaries made with an on-device model.</p>
+<h3>Calendars on your device</h3>
+<p>On a Mac, iPhone, iPad, or Android device, Quill can read the calendars already on the device if you allow Calendar access, including accounts such as Google that you added in the system's settings. Reminders are scheduled on the device and are not sent through any server. A reminder shows the event title.</p>
+<h3>Google Calendar on a computer</h3>
+<p>On a Mac or Windows PC, you can connect one or more Google accounts. Quill requests these Google OAuth scopes:</p>
+<ul>
+<li><code>https://www.googleapis.com/auth/calendar.calendarlist.readonly</code></li>
+<li><code>https://www.googleapis.com/auth/calendar.events.readonly</code></li>
+</ul>
+<p>Quill uses calendar list access to show your calendars in Settings so you can choose which ones Quill may use. For the calendars you select, Quill reads event metadata around live recordings and reminder times: calendar ID, event ID, event title, start and end time, and attendee metadata, including names and email addresses. Quill uses this data only for calendar-based title suggestions, optional recording reminders, keeping the matched event with the note, meeting summaries generated with an on-device model on your computer or, for synced notes, on your phone, and, when you turn them on, the iCloud sync and AI tool connection described above.</p>
+<h3>Google user data sharing and disclosure</h3>
+<p>Quill does not operate a server that stores or processes Google Calendar data. Google Calendar API requests are made directly between Quill on your computer and Google, using the OAuth access token stored on your computer.</p>
+<p>The use and transfer of raw or derived user data received from Google Workspace APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+<p>Quill does not share, transfer, or disclose Google Calendar data or Google OAuth tokens to transcription providers, AI providers, advertising services, analytics services, data brokers, or other third parties, except in two cases you turn on yourself: iCloud sync stores matched event details in your own private iCloud database, and the local MCP server passes them to an AI tool you connect. Both transfers happen only to provide features you request, after you turn them on, and are disclosed next to their switches; neither is made for advertising or for training AI models. Google OAuth tokens are never synced or shared. Quill does not use Google Calendar data for advertising, does not sell it, and does not use it to train AI models.</p>
+<h3>Disconnecting Google Calendar</h3>
+<p>Google Calendar OAuth tokens are stored in the macOS Keychain or Windows Credential Manager, and selected calendar IDs in the app's settings. You can disconnect Google Calendar in Quill Settings, which removes the stored token and clears the selected calendars. You can also revoke Quill's access from your Google Account permissions page.</p>
+<p>Events already matched to notes stay with those notes after you disconnect: on your computer, in iCloud if sync is on, and readable by a connected AI tool if the MCP server is on. They are deleted with the note, as described below.</p>
+<h2>Deleting your data</h2>
+<p>You can delete notes, recordings, and models in the app. A deleted note goes to Recently Deleted with its recording, transcript, summary, and matched event, and is removed after 30 days, or sooner if you remove it there. Data in your iCloud is deleted with <strong>Turn Off and Delete from iCloud</strong>.</p>
+<p>Because Quill has no accounts and keeps nothing on a server of its own, there is no account to close and nothing for us to delete on your behalf. Data you sent to an AI provider or tool is handled by that provider.</p>
+<h2 id="devices">Differences by device</h2>
+<h3 id="mac">Mac</h3>
+<ul>
+<li>API keys and tokens are stored in the macOS Keychain.</li>
+</ul>
+<h3 id="iphone">iPhone, iPad, and Apple Watch</h3>
+<ul>
+<li><strong>Microphone:</strong> used only while a recording you started is in progress. Recording can continue in the background, and iOS shows that the microphone is in use.</li>
+<li><strong>Apple Speech:</strong> Quill asks for Speech Recognition permission and requires on-device recognition, so your audio is not sent to Apple for that transcription. iOS may download Apple's speech recognition assets for your language.</li>
+<li><strong>Apple Watch:</strong> a recording stays on the watch until it has become a note on your paired iPhone, and is then removed from the watch. It does not pass through a Quill server. Automatic transcription of watch recordings is off until you turn it on. It uses the model you selected on your iPhone, which may be a cloud one.</li>
+<li><strong>API keys:</strong> stored in the Keychain for this device only. They are not synced to iCloud Keychain or restored to another device. iOS may keep them after the app is deleted, so clear a key in Settings first if you want it gone.</li>
+<li><strong>Setup:</strong> choosing <strong>API Provider</strong> during setup turns on cloud transcription and cloud post-processing together. You can change each in Settings › Models.</li>
+<li><strong>Backups:</strong> recordings, transcripts, summaries, and models are excluded from device backups. Settings, including custom vocabulary and the system prompt, are included.</li>
+<li><strong>Sync:</strong> recordings sync over Wi-Fi only unless you allow cellular data.</li>
+<li><strong>Live Activities:</strong> the Lock Screen and Dynamic Island can show the recording status, elapsed time, and audio level, but not transcript text.</li>
+<li><strong>Deleting the app</strong> removes its data from your iPhone. Data you synced stays in your iCloud until you delete it.</li>
+</ul>
+<h3 id="android">Android</h3>
+<ul>
+<li><strong>Microphone:</strong> used only while a recording you started is in progress. Recording can continue in the background or with the screen off. Quill shows a notification the whole time, and Android shows that the microphone is in use.</li>
+<li><strong>Notifications (optional):</strong> for recording controls, for transcription and downloads that continue in the background, and for meeting reminders if you turn them on.</li>
+<li><strong>Calendar (optional):</strong> read only. You can change any of these permissions in Android settings.</li>
+<li><strong>API keys and the iCloud sign-in:</strong> encrypted with a key held in the Android Keystore.</li>
+<li><strong>iCloud:</strong> where sync is available, you sign in to your Apple Account on Apple's own page in your browser. Quill does not see your password.</li>
+<li><strong>Backups:</strong> Quill's data is in the app's private storage and is excluded from Android backups. Deleting the app removes it from your device.</li>
+</ul>
+<h3 id="windows">Windows</h3>
+<ul>
+<li>Notes, recordings, models, and settings are stored in your Windows user profile.</li>
+<li>API keys and tokens are stored in Windows Credential Manager.</li>
+<li>Where iCloud sync is available, you sign in to your Apple Account on Apple's own page in your browser. Quill does not see your password.</li>
+</ul>
+<h2>Changes to this policy</h2>
+<p>If this policy changes, the updated version will be posted on this page with a new effective date.</p>
+<h2>Open source and contact</h2>
+<p>Quill for Mac is open source. You can inspect the source code at <a href="https://github.com/woosublee/quill">github.com/woosublee/quill</a>. For support or a privacy question about any Quill app, visit <a href="/support/">Quill Support</a>.</p></article></main>
+<footer><span>© 2026 Quill</span><nav><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/support/">Support</a></nav></footer>
+<script src="/assets/theme.js"></script></body></html>
