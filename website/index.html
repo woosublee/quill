@@ -1,210 +1,875 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Quill - Open Source Mac Dictation</title>
-    <meta name="description" content="Quill is an open-source macOS dictation app with configurable transcription, AI cleanup, voice-driven editing, and optional read-only Google Calendar note title suggestions.">
-    <meta name="robots" content="index,follow,max-image-preview:large">
-    <meta name="author" content="Quill">
-    <meta name="application-name" content="Quill">
-    <meta name="apple-mobile-web-app-title" content="Quill">
-    <meta name="theme-color" content="#0b1020">
-    <meta name="color-scheme" content="dark light">
-    <meta name="keywords" content="Quill, Mac dictation app, open source dictation, speech to text Mac, Google Calendar notes, voice editing, FreeFlow fork">
-    <link rel="canonical" href="https://quill.vicals.com/">
-    <link rel="icon" href="/assets/quill-app-icon.png" type="image/png">
-    <link rel="apple-touch-icon" href="/assets/quill-app-icon.png">
-    <link rel="preload" href="/assets/demo.gif" as="image">
-    <link rel="stylesheet" href="/assets/site.css">
-    <link rel="license" href="https://github.com/woosublee/quill/blob/main/LICENSE">
-    <link rel="help" href="/support/">
-    <link rel="alternate" type="text/plain" href="/llms.txt" title="Quill information for AI agents">
-    <meta property="og:type" content="website">
-    <meta property="og:site_name" content="Quill">
-    <meta property="og:title" content="Quill - Open Source Mac Dictation">
-    <meta property="og:description" content="Dictate on macOS, clean up transcripts, edit selected text with voice commands, and optionally suggest note titles from read-only Google Calendar events.">
-    <meta property="og:image" content="https://quill.vicals.com/assets/quill-app-icon.png">
-    <meta property="og:image:alt" content="Quill app icon">
-    <meta property="og:url" content="https://quill.vicals.com/">
-    <meta name="twitter:card" content="summary">
-    <meta name="twitter:title" content="Quill - Open Source Mac Dictation">
-    <meta name="twitter:description" content="Open-source Mac dictation with configurable transcription, AI cleanup, voice editing, and optional read-only Google Calendar note title suggestions.">
-    <meta name="twitter:image" content="https://quill.vicals.com/assets/quill-app-icon.png">
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@graph": [
-          {
-            "@type": "WebSite",
-            "@id": "https://quill.vicals.com/#website",
-            "name": "Quill",
-            "url": "https://quill.vicals.com/",
-            "description": "Open-source macOS dictation app.",
-            "inLanguage": "en"
-          },
-          {
-            "@type": "WebPage",
-            "@id": "https://quill.vicals.com/#webpage",
-            "url": "https://quill.vicals.com/",
-            "name": "Quill - Open Source Mac Dictation",
-            "description": "Quill is an open-source macOS dictation app with configurable transcription, AI cleanup, voice-driven editing, and optional read-only Google Calendar note title suggestions.",
-            "isPartOf": { "@id": "https://quill.vicals.com/#website" },
-            "about": { "@id": "https://quill.vicals.com/#software" },
-            "inLanguage": "en"
-          },
-          {
-            "@type": "SoftwareApplication",
-            "@id": "https://quill.vicals.com/#software",
-            "name": "Quill",
-            "url": "https://quill.vicals.com/",
-            "alternateName": "Quill Dictation",
-            "description": "Quill is an open-source macOS dictation app for speech-to-text, transcript cleanup, and voice-driven text editing.",
-            "applicationCategory": "ProductivityApplication",
-            "operatingSystem": "macOS 13 or later",
-            "isAccessibleForFree": true,
-            "codeRepository": "https://github.com/woosublee/quill",
-            "license": "https://github.com/woosublee/quill/blob/main/LICENSE",
-            "image": "https://quill.vicals.com/assets/quill-app-icon.png",
-            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-            "featureList": [
-              "macOS dictation shortcuts",
-              "configurable local or API transcription",
-              "AI transcript cleanup",
-              "voice-driven text editing",
-              "custom vocabulary",
-              "system audio capture with selectable audio source",
-              "recording overlay with waveform and elapsed time",
-              "local MCP server for Claude Code",
-              "optional read-only Google Calendar note title suggestions and recording reminders"
-            ],
-            "sameAs": ["https://github.com/woosublee/quill"]
-          }
-        ]
-      }
-    </script>
-  </head>
-  <body>
-    <header class="site-header">
-      <nav class="wrap nav" aria-label="Main navigation">
-        <a class="brand" href="/" aria-label="Quill home">
-          <img src="/assets/quill-app-icon.png" alt="" width="36" height="36">
-          <span>Quill</span>
-        </a>
-        <div class="nav-links">
-          <a href="#features">Features</a>
-          <a href="#calendar">Calendar</a>
-          <a href="/privacy/">Privacy</a>
-          <a href="/terms/">Terms</a>
-          <a href="/support/">Support</a>
-          <a href="https://github.com/woosublee/quill">GitHub</a>
-        </div>
-      </nav>
-    </header>
-
-    <main>
-      <section class="hero">
-        <div class="wrap hero-grid">
-          <div>
-            <span class="badge">Open-source macOS dictation</span>
-            <h1>Dictate, clean up, and edit text on your Mac.</h1>
-            <p class="lede">Quill helps you speak into any focused text field, clean up transcripts with your configured AI provider, and transform selected text with voice commands. Calendar access is optional and read-only.</p>
-            <div class="actions">
-              <a class="button primary" href="https://github.com/woosublee/quill">View on GitHub</a>
-              <a class="button" href="https://github.com/woosublee/quill/releases">Releases</a>
-            </div>
-          </div>
-          <div class="preview-card" aria-label="Quill demo preview">
-            <img src="/assets/demo.gif" alt="Quill dictation demo" width="600" height="327">
-          </div>
-        </div>
-      </section>
-
-      <section class="section" id="features">
-        <div class="wrap">
-          <div class="section-heading">
-            <h2>Built for local Mac workflows.</h2>
-            <p>Quill is a maintained fork of FreeFlow that keeps the upstream dictation experience while adding Quill-specific workflows and integrations.</p>
-          </div>
-          <div class="grid">
-            <article class="card">
-              <h3>Flexible transcription</h3>
-              <p>Use configurable API transcription providers or local transcription options depending on the workflow you prefer.</p>
-            </article>
-            <article class="card">
-              <h3>AI cleanup and output language</h3>
-              <p>When post-processing is enabled, Quill can clean up raw transcripts and produce final output in the language you choose.</p>
-            </article>
-            <article class="card">
-              <h3>Edit Mode</h3>
-              <p>Select text, speak an instruction, and let Quill transform the selected text with your configured AI provider.</p>
-            </article>
-            <article class="card">
-              <h3>Custom vocabulary</h3>
-              <p>Add names, jargon, and project-specific terms so transcript cleanup can preserve important spellings.</p>
-            </article>
-            <article class="card">
-              <h3>System audio capture</h3>
-              <p>Choose a microphone independently, then record the microphone, System Audio, or both together — and switch sources mid-recording without ending the session.</p>
-            </article>
-            <article class="card">
-              <h3>Recording overlay</h3>
-              <p>A compact overlay by the notch shows a live waveform while you record, with options to surface the elapsed time on hover or in place of the waveform.</p>
-            </article>
-            <article class="card">
-              <h3>Claude Code MCP server</h3>
-              <p>When you allow it in Settings › AI Tools, Quill runs a local MCP server so Claude Code can start and stop recordings, add context, and read structured meeting data for note generation.</p>
-            </article>
-            <article class="card">
-              <h3>Local history</h3>
-              <p>Review, retry, and manage dictation results from local run history stored on your Mac.</p>
-            </article>
-            <article class="card">
-              <h3>No Quill cloud account</h3>
-              <p>Quill does not operate a server that stores your transcripts, audio, calendar data, or OAuth tokens.</p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section class="section" id="calendar">
-        <div class="wrap">
-          <div class="section-heading">
-            <h2>Privacy and integrations.</h2>
-            <p>Quill is local-first. Provider calls, Google Calendar access, iCloud sync, and the MCP server for AI tools are optional parts of the workflows you configure.</p>
-          </div>
-          <div class="grid two">
-            <article class="card">
-              <h3>Optional Calendar access</h3>
-              <p>Quill can use read-only Google Calendar access to suggest note titles from selected calendars when an event overlaps a live recording, and to show in-app reminders before a meeting starts.</p>
-              <ul>
-                <li>No calendars are selected by default.</li>
-                <li>Quill does not create, edit, or delete calendar events.</li>
-              </ul>
-            </article>
-            <article class="card">
-              <h3>Local-first storage</h3>
-              <p>Quill does not operate a server that stores transcripts, audio, calendar data, or OAuth tokens. Google Calendar data is used for title suggestions, reminders, and keeping the matched event with the note; Quill itself doesn't send it to transcription or AI providers. iCloud sync and AI tools get notes, with their matched events, only when you turn them on. Read the privacy policy for the details.</p>
-              <div class="actions">
-                <a class="button" href="/privacy/">Privacy policy</a>
-                <a class="button" href="/support/">Support</a>
-              </div>
-            </article>
-          </div>
-        </div>
-      </section>
-    </main>
-
-    <footer class="site-footer">
-      <div class="wrap footer-grid">
-        <span>© 2026 Quill. Open source under the MIT License.</span>
-        <div class="footer-links">
-          <a href="/privacy/">Privacy</a>
-          <a href="/terms/">Terms</a>
-          <a href="/support/">Support</a>
-          <a href="/llms.txt">llms.txt</a>
-        </div>
-      </div>
-    </footer>
-  </body>
-</html>
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quill: speak, and it becomes a note</title>
+<meta name="description" content="Record a meeting or a class, and Quill writes it down and pulls out the to-dos. Free on Mac, iPhone, iPad, and Apple Watch.">
+<link rel="canonical" href="https://quill.vicals.com/">
+<link rel="alternate" hreflang="en" href="https://quill.vicals.com/">
+<link rel="alternate" hreflang="ko" href="https://quill.vicals.com/ko/">
+<link rel="alternate" hreflang="x-default" href="https://quill.vicals.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Quill">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ko_KR">
+<meta property="og:title" content="Quill: speak, and it becomes a note">
+<meta property="og:description" content="Record a meeting or a class, and Quill writes it down and pulls out the to-dos. Free on Mac, iPhone, iPad, and Apple Watch.">
+<meta property="og:url" content="https://quill.vicals.com/">
+<meta property="og:image" content="https://quill.vicals.com/assets/og-en.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Quill recording, under the words “Speak, and it becomes a note”">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Quill: speak, and it becomes a note">
+<meta name="twitter:description" content="Record a meeting or a class, and Quill writes it down and pulls out the to-dos. Free on Mac, iPhone, iPad, and Apple Watch.">
+<meta name="twitter:image" content="https://quill.vicals.com/assets/og-en.png">
+<meta name="twitter:image:alt" content="Quill recording, under the words “Speak, and it becomes a note”">
+<link rel="icon" href="/assets/icon-180.png" type="image/png">
+<link rel="apple-touch-icon" href="/assets/icon-180.png">
+<meta name="theme-color" content="#f6f6f5">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Quill", "url": "https://quill.vicals.com/", "description": "Record a meeting or a class, and Quill writes it down and pulls out the to-dos. Free on Mac, iPhone, iPad, and Apple Watch.", "applicationCategory": "ProductivityApplication", "operatingSystem": "iOS 17 or later, macOS 13 or later", "inLanguage": ["en", "ko"], "isAccessibleForFree": true, "image": "https://quill.vicals.com/assets/quill-app-icon.png", "downloadUrl": ["https://apps.apple.com/us/app/id6823384148", "https://github.com/woosublee/quill/releases/latest/download/Quill.dmg"], "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "sameAs": ["https://github.com/woosublee/quill"]}</script>
+<meta name="apple-itunes-app" content="app-id=6823384148">
+<script>(function(d){var t;try{t=localStorage.getItem('theme')}catch(e){}d.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="/assets/site.css"></head>
+<body>
+<section class="hero"><canvas id="line" aria-hidden="true"></canvas>
+<header><a class="brand" href="/"><img src="/assets/icon-180.png" alt="" width="28" height="28">Quill</a><nav aria-label="Quill"><a href="#get">Download</a><a href="/support/">Support</a><a href="/ko/" lang="ko">한국어</a><button type="button" class="theme" data-dark="Switch to dark" data-light="Switch to light" aria-label="Switch to dark"><svg class="moon" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M15.500 10.800A7 7 0 0 1 7.200 2.500a6.800 6.800 0 1 0 8.300 8.300z"/></svg><svg class="sun" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="3.300"/><path d="M9 1.300v1.600M9 15.100v1.600M1.300 9h1.600M15.100 9h1.600M3.600 3.600l1.100 1.100M13.300 13.300l1.100 1.100M14.400 3.600l-1.100 1.100M4.700 13.300l-1.100 1.100"/></svg></button></nav></header>
+<div class="say">
+<h1>Speak, and it becomes a note</h1>
+<p>Record a meeting or a class. Quill writes it down and pulls out the to-dos.</p></div>
+<div class="pickbar"><div class="devs" role="radiogroup" aria-label="Choose a device"><i></i><button type="button" role="radio" data-dev="computer" aria-checked="false" data-name="Computer">Computer</button><button type="button" role="radio" data-dev="tablet" aria-checked="false" data-name="Tablet">Tablet</button><button type="button" role="radio" data-dev="phone" aria-checked="false" data-name="Phone">Phone</button><button type="button" role="radio" data-dev="watch" aria-checked="false" data-name="Apple Watch">Apple Watch</button></div>
+<div class="get"><div data-for="computer"><a class="dl" href="https://github.com/woosublee/quill/releases/latest/download/Quill.dmg">Download for Mac</a><small>Windows is on its way</small></div><div data-for="tablet phone"><a class="store" href="https://apps.apple.com/us/app/id6823384148"><img src="/assets/app-store-en.svg" alt="Download on the App Store" height="48"></a><small>Android is on its way</small></div><div data-for="watch"><a class="store" href="https://apps.apple.com/us/app/id6823384148"><img src="/assets/app-store-en.svg" alt="Download on the App Store" height="48"></a></div></div></div>
+<p class="hintline" role="status" data-tip="Press the red button. It’s a sample, so your microphone stays off." data-watch="Try recording from your wrist. It’s a sample, so your microphone stays off." data-recording="Recording. Press again to stop." data-transcribing="Writing it down and tidying the sentences." data-written="It’s a note now. Press the sparkles below to make a summary too." data-plain="It’s a note now. Click the text to change it." data-kept="Only the recording is saved. Press the orange button to transcribe it." data-compare="See what changed and pick one." data-who="Listening for who is speaking." data-named="Press a name to change it." data-deleted="It’s a sample, so reloading brings everything back." data-summing="Looking for the key points and to-dos." data-summed="Each to-do has a name and a date. Press one to check it off." data-sending="Sending it to your iPhone." data-sent="It’s on your iPhone. Open the note and press the orange button to transcribe it.">Press the red button. It’s a sample, so your microphone stays off.</p>
+<div class="shore"><div class="dev mac"><div class="screen"><div class="status" aria-hidden="true"><span>9:41<em>Sun Dec 20</em></span><svg width="62" height="13" viewBox="0 0 62 13" fill="currentColor" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.500" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.500" width="3" height="8.500" rx="1"/><rect x="13.500" y="1" width="3" height="11" rx="1"/><path d="M27.500 3.200c2 0 3.800.8 5.100 2.100l1.200-1.300a9 9 0 0 0-12.600 0l1.200 1.300a7.200 7.200 0 0 1 5.100-2.100zm0 3.400c1 0 2 .4 2.700 1.100l1.200-1.300a5.600 5.600 0 0 0-7.800 0l1.200 1.300c.7-.7 1.700-1.100 2.700-1.100zm0 5.200 1.500-1.600a2.200 2.200 0 0 0-3 0z"/><rect x="38.500" y="1" width="19.500" height="10.500" rx="3" fill="none" stroke="currentColor" opacity=".5"/><rect x="40" y="2.500" width="16.500" height="7.500" rx="1.700"/><path d="M59.500 4.500v3.500c.8-.3 1.200-.9 1.200-1.700s-.4-1.500-1.200-1.800z" opacity=".5"/></svg></div>
+<section class="app" aria-label="A sample of Quill you can try"><div class="side">
+<ul class="list"></ul><div class="sidetop"></div><button type="button" class="rec" data-do="rec" aria-label="Start recording"><i></i></button><div class="bulk" hidden></div></div><div class="note"><div class="capt" aria-hidden="true"><span><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor"><path d="M0 5.500h10"/></svg></span><span><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></span><span><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor"><path d="m.5.500 9 9M9.500.500l-9 9"/></svg></span></div><button type="button" class="back" data-do="back" aria-label="Back to the list"><svg width="11" height="18" viewBox="0 0 11 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2 2 9l7 7"/></svg></button><div class="pane"></div><div class="toast" role="status"></div></div><div class="layer" hidden></div></section>
+<script type="application/json" id="quill-data">{
+ "copy": {
+  "find": "Search Notes",
+  "import": "Import Audio File",
+  "select": "Select",
+  "done": "Done",
+  "cancel": "Cancel",
+  "all": "Select All",
+  "none": "Deselect All",
+  "nSelected": "%d selected",
+  "source": "Audio Source",
+  "method": "Transcription Method",
+  "off": "Off",
+  "recording": "Recording...",
+  "recNow": "Recording",
+  "audio": "Audio recording",
+  "only": "Audio only",
+  "sum": "Summary",
+  "noResults": "No Search Results",
+  "noneYet": "No recordings yet",
+  "stop": "Stop recording",
+  "rec": "Start recording",
+  "delNote": "Delete Note",
+  "delNotes": "Delete %d Notes",
+  "xTranscribe": "Cancel Transcription",
+  "xAgain": "Cancel Retranscription",
+  "xSum": "Cancel Summary",
+  "xWho": "Stop finding speakers",
+  "resum": "Regenerate Summary",
+  "transcribe": "Transcribe",
+  "retry": "Retranscribe",
+  "copy": "Copy",
+  "save": "Save Files",
+  "makeSum": "Create Summary",
+  "who": "Find Speakers",
+  "trash": "Delete note",
+  "speakerN": "Speaker %d",
+  "newItem": "New Item",
+  "newTask": "New Action Item",
+  "change1": "1 change",
+  "changes": "%d changes",
+  "afterOff": "The audio is saved when you finish recording.",
+  "after": "Transcription starts when you finish recording.",
+  "kept": "Saved without transcription. You can transcribe it later.",
+  "editWho": "Edit Speakers",
+  "one": "1 note selected",
+  "many": "%d notes selected",
+  "noSel": "No notes selected",
+  "choose": "Select a Note",
+  "chooseMore": "Select a recording from the list to view its transcript",
+  "noRec": "No Recordings",
+  "noRecMore": "Start your first recording with the Record button or your shortcut.",
+  "play": "Play",
+  "pause": "Pause",
+  "volume": "Volume",
+  "undo": "Undo",
+  "clear": "Clear Search",
+  "transcribing": "Transcribing...",
+  "cleaning": "Post-processing...",
+  "again": "Retranscribing...",
+  "sameText": "The new transcript is the same as the current one.",
+  "resumming": "Regenerating summary…",
+  "summing": "Creating summary…",
+  "sameSum": "The new summary is the same as the current one.",
+  "finding": "Finding speakers...",
+  "color": "Color",
+  "name": "Name",
+  "saveName": "Save",
+  "recolored": "Speaker color changed",
+  "renamed": "Speaker renamed",
+  "editMore": "Name speakers, merge them, or split one in two.",
+  "turns": "%d turns",
+  "moreFor": "More for %@",
+  "rename": "Rename…",
+  "merge": "Merge with",
+  "merged": "Merged %@ into %@",
+  "split": "Split in Two…",
+  "splitTitle": "Split %@ in Two",
+  "splitMore": "Choose New Speaker for what someone else says. %d of %d turns move.",
+  "newWho": "New Speaker",
+  "splitGo": "Split",
+  "changedWho": "Speaker changed",
+  "saveMore": "Choose what to save.",
+  "items": "Items to Save",
+  "textFile": "Transcript Text",
+  "withNames": "Include Speaker Names",
+  "audioFile": "Recording File",
+  "noSound": "The sample notes have no sound.",
+  "format": "Text Format",
+  "plain": "Plain Text (.txt)",
+  "markdown": "Markdown (.md)",
+  "fileName": "File Name",
+  "saveGo": "Save",
+  "saved2": "Saved 2 files.",
+  "savedText": "Transcript text saved.",
+  "savedSum": "Summary saved.",
+  "pickFile": "These are sample files. Nothing on your computer is opened.",
+  "pick": "Choose",
+  "copied": "Copied",
+  "resumAsk": "Regenerate the edited summary?",
+  "resumMore": "Quill makes a new summary and shows it next to your current one. You can choose either.",
+  "resumGo": "Make New Summary",
+  "editWhoMenu": "Edit Speakers…",
+  "findAgain": "Find Speakers Again…",
+  "againAsk": "Find the speakers again?",
+  "againMore": "The names and corrections you made are replaced. The transcript stays the same.",
+  "againGo": "Find Again",
+  "showWho": "Show Speakers",
+  "hideWho": "Hide Speakers",
+  "delWho": "Delete Speakers…",
+  "delWhoAsk": "Delete the speakers?",
+  "delWhoMore": "The names and corrections you made are deleted. The transcript stays the same, and you can find the speakers again.",
+  "del": "Delete",
+  "whatDel": "What do you want to delete?",
+  "allMore": "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. You can restore it for 30 days.",
+  "sumOnly": "Delete Summary Only",
+  "sumGone": "Summary deleted",
+  "whole": "Delete Entire Note",
+  "delAsk": "Delete this note?",
+  "delMore": "You can restore it from Recently Deleted for 30 days.",
+  "delAskN": "Delete %d notes?",
+  "delMoreN": "Their audio and summaries go with them. You can restore them from Recently Deleted for 30 days.",
+  "settings": "Settings",
+  "cloud": "Cloud",
+  "back": "Back to the list",
+  "tabs": [
+   "Transcript",
+   "Summary"
+  ],
+  "heads": [
+   "Overview",
+   "Key Points",
+   "Action Items"
+  ],
+  "sources": [
+   "Microphone",
+   "System Audio",
+   "Microphone + System Audio"
+  ],
+  "here": {
+   "mac": "On This Mac",
+   "ios": "On This Device"
+  },
+  "cmpText": [
+   "Choose the transcript to use",
+   "Current Transcript",
+   "New Transcript",
+   "Keep Current Transcript",
+   "Use New Transcript"
+  ],
+  "cmpSum": [
+   "Choose the summary to use",
+   "Current Summary",
+   "New Summary",
+   "Keep Current Summary",
+   "Use New Summary"
+  ],
+  "pages": {
+   "notes": "Notes",
+   "models": "Models",
+   "links": "Connections",
+   "cal": "Calendar",
+   "sync": "Sync",
+   "app": "App",
+   "about": "About",
+   "gone": "Recently Deleted",
+   "on": "On",
+   "off": "Off",
+   "model": "Transcription Model",
+   "clean": "Post-processing",
+   "sums": "Meeting Summary",
+   "calMore": "Suggests event names as note titles and reminds you before a meeting. It never changes your events.",
+   "cloud": "iCloud Sync",
+   "cloudMore": "Keeps the notes on your iPhone, iPad, and Mac the same.",
+   "days": "30 days left",
+   "restore": "Restore",
+   "goneNone": "No recently deleted notes",
+   "version": "Version",
+   "privacy": "Privacy policy",
+   "support": "Support"
+  }
+ },
+ "icons": {
+  "find": "<svg width=\"14\" height=\"14\" viewBox=\"0 0 14 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"5.700\" cy=\"5.700\" r=\"4.500\"/><path d=\"m9.100 9.100 3.700 3.700\"/><\/svg>",
+  "add": "<svg width=\"17\" height=\"15\" viewBox=\"0 0 17 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M1.200 6v2.500M3.700 4.200v6M6.200 1.500v11.500M8.700 3.800v5M11.200 5.200v1.500\"/><circle cx=\"12.600\" cy=\"10.800\" r=\"3.200\" fill=\"currentColor\" stroke=\"none\"/><path stroke=\"#f0efee\" stroke-width=\"1\" d=\"M12.600 9.200v3.200M11 10.800h3.200\"/><\/svg>",
+  "mic": "<svg width=\"10\" height=\"14\" viewBox=\"0 0 10 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.15\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"1\" width=\"4\" height=\"7.200\" rx=\"2\"/><path d=\"M1.200 6v.600a3.800 3.800 0 0 0 7.600 0V6M5 10.500v2.300M3 12.900h4\"/><\/svg>",
+  "wave": "<svg width=\"13\" height=\"12\" viewBox=\"0 0 13 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M1 4.700v2.600M3.200 3v6M5.400 1v10M7.600 3v6M9.800 1.800v8.400M12 4.500v3\"/><\/svg>",
+  "chev": "<svg width=\"8\" height=\"5\" viewBox=\"0 0 8 5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" class=\"chev\"><path d=\"m1 1 3 3 3-3\"/><\/svg>",
+  "play": "<svg width=\"12\" height=\"13\" viewBox=\"0 0 12 13\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M2.200 2.200c0-.8.800-1.200 1.500-.8l6.300 4.200c.6.400.6 1.300 0 1.700L3.700 11.600c-.7.400-1.500 0-1.500-.8z\"/><\/svg>",
+  "vol": "<svg width=\"15\" height=\"12\" viewBox=\"0 0 15 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 4.300h1.800L5.700 1.800v8.400L2.800 7.700H1z\"/><path d=\"M8 4.300a2.700 2.700 0 0 1 0 3.400M10.200 2.900a5 5 0 0 1 0 6.200M12.400 1.500a7.500 7.500 0 0 1 0 9\"/><\/svg>",
+  "pencil": "<svg width=\"11\" height=\"11\" viewBox=\"0 0 11 11\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M1 10 1.600 7.700 8 1.300l1.700 1.700L3.300 9.400zM8.600.8l.500-.5c.3-.3.700-.3 1 0l.600.6c.3.300.3.700 0 1l-.5.500z\"/><\/svg>",
+  "retry": "<svg width=\"14\" height=\"14\" viewBox=\"0 0 14 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7.500a5 5 0 1 1-2.400-4.600M9.800.8v2.400H7.300\"/><\/svg>",
+  "copy": "<svg width=\"14\" height=\"16\" viewBox=\"0 0 14 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4.500 4.800V2.600C4.500 1.700 5.200 1 6.100 1h2.500L13 5.300v5.100c0 .9-.7 1.600-1.600 1.600H9.500M8.500 1.200v2.600c0 1 .6 1.600 1.600 1.600h2.700\"/><path d=\"M1 6.600C1 5.700 1.700 5 2.600 5h2.300l4.600 4.500v3.900c0 .9-.7 1.600-1.600 1.600H2.600C1.700 15 1 14.300 1 13.400zM4.900 5.200v2.700c0 1 .6 1.600 1.600 1.600h2.800\"/><\/svg>",
+  "save": "<svg width=\"13\" height=\"15\" viewBox=\"0 0 13 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4.300 5H2.700C1.800 5 1 5.700 1 6.600v5.800c0 .9.800 1.600 1.700 1.600h7.600c.9 0 1.700-.7 1.700-1.600V6.600c0-.9-.8-1.600-1.700-1.600H8.700M6.500 1.500v7.700M4.300 7.200l2.200 2.200 2.200-2.200\"/><\/svg>",
+  "people": "<svg width=\"19\" height=\"13\" viewBox=\"0 0 19 13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"3.800\" r=\"2.600\"/><circle cx=\"13.600\" cy=\"3.800\" r=\"2.600\"/><path d=\"M1 12c0-2.300 2-3.700 5-3.700s4.600 1.400 4.600 3.700zM12.300 8.500c3.500-.6 5.700.9 5.700 3.500h-4.700\"/><\/svg>",
+  "spark": "<svg width=\"15\" height=\"15\" viewBox=\"0 0 15 15\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M8.500 4c.5 3 1.500 4.200 4.700 4.800-3.200.6-4.200 1.800-4.700 4.800-.5-3-1.500-4.200-4.700-4.800C7 8.200 8 7 8.500 4zM3.700 1c.3 1.700.9 2.300 2.600 2.600-1.700.3-2.300.9-2.600 2.600C3.400 4.500 2.800 3.900 1.100 3.600 2.800 3.300 3.400 2.700 3.700 1z\"/><\/svg>",
+  "trash": "<svg width=\"13\" height=\"15\" viewBox=\"0 0 13 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M1 3.500h11M4.500 3.300V2c0-.6.400-1 1-1h2c.6 0 1 .4 1 1v1.300M2.300 3.700l.6 9c0 .8.600 1.300 1.400 1.300h4.400c.8 0 1.400-.5 1.400-1.300l.6-9M4.800 6.200l.2 5.200M6.500 6.200v5.200M8.200 6.200 8 11.400\"/><\/svg>",
+  "bigmic": "<svg width=\"24\" height=\"32\" viewBox=\"0 0 24 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"7.500\" y=\"2\" width=\"9\" height=\"17\" rx=\"4.500\" fill=\"currentColor\"/><path d=\"M3 14.500v1.500a9 9 0 0 0 18 0v-1.500M12 25v5M7 30h10\"/><\/svg>",
+  "back": "<svg width=\"11\" height=\"18\" viewBox=\"0 0 11 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 2 2 9l7 7\"/><\/svg>",
+  "sel": "<svg width=\"21\" height=\"21\" viewBox=\"0 0 21 21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"10.500\" cy=\"10.500\" r=\"9\"/><path d=\"m6.800 11 2.500 2.500 4.600-5.700\"/><\/svg>",
+  "big": "<svg width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"8.200\" cy=\"8.200\" r=\"6.700\"/><path d=\"m13.200 13.200 5.200 5.200\"/><\/svg>",
+  "gear": "<svg width=\"21\" height=\"21\" viewBox=\"0 0 21 21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"10.500\" cy=\"10.500\" r=\"3\"/><path d=\"m9 1.800-.5 2.200-2 .9-2-1.100-1.900 1.900 1.100 2-.9 2-2.100.4v2.600l2.100.5.900 2-1.100 2 1.900 1.900 2-1.100 2 .9.500 2.100h2.600l.5-2.100 2-.9 2 1.100 1.900-1.900-1.100-2 .9-2 2.100-.5v-2.600l-2.100-.4-.9-2 1.100-2-1.900-1.900-2 1.100-2-.9-.5-2.200z\"/><\/svg>",
+  "down": "<svg width=\"16\" height=\"17\" viewBox=\"0 0 16 17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 1.500v9.800M3.800 7.300 8 11.500l4.200-4.200M1.500 15.500h13\"/><\/svg>",
+  "cal": "<svg width=\"15\" height=\"15\" viewBox=\"0 0 15 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"1\" y=\"2.500\" width=\"13\" height=\"11.500\" rx=\"2.500\"/><path d=\"M1 6h13M4.500 1v3M10.500 1v3\"/><\/svg>",
+  "x": "<svg width=\"10\" height=\"10\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m1.500 1.500 7 7M8.500 1.500l-7 7\"/><\/svg>",
+  "tick": "<svg width=\"12\" height=\"10\" viewBox=\"0 0 12 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m1.500 5.300 3 3.200L10.500 1.500\"/><\/svg>",
+  "dots": "<svg width=\"14\" height=\"4\" viewBox=\"0 0 14 4\" fill=\"currentColor\" aria-hidden=\"true\"><circle cx=\"2\" cy=\"2\" r=\"1.400\"/><circle cx=\"7\" cy=\"2\" r=\"1.400\"/><circle cx=\"12\" cy=\"2\" r=\"1.400\"/><\/svg>",
+  "next": "<svg width=\"7\" height=\"12\" viewBox=\"0 0 7 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m1 1 5 5-5 5\"/><\/svg>",
+  "stop": "<svg width=\"17\" height=\"17\" viewBox=\"0 0 17 17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"8.500\" cy=\"8.500\" r=\"7.500\"/><path d=\"m6 6 5 5M11 6l-5 5\"/><\/svg>",
+  "laptop": "<svg width=\"16\" height=\"11\" viewBox=\"0 0 16 11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 1h10c.6 0 1 .4 1 1v6H2V2c0-.6.400-1 1-1zM.700 10h14.600\"/><\/svg>",
+  "sound": "<svg width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 8v4M6.500 5v10M10 2.500v15M13.500 6v8M17 8.500v3\"/><\/svg>",
+  "doc": "<svg width=\"26\" height=\"32\" viewBox=\"0 0 26 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3.500 1.500h12l7 7v19c0 1.700-1 3-2.700 3H3.500c-1.500 0-2.500-1.200-2.500-2.700V4.200c0-1.500 1-2.700 2.500-2.700zM15.500 2v7h7M6.500 15h12M6.500 20h12M6.500 25h7\"/><\/svg>",
+  "bigwave": "<svg width=\"34\" height=\"30\" viewBox=\"0 0 34 30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2 12v6M8 8v14M14 3v24M20 9v12M26 5v20M32 12v6\"/><\/svg>",
+  "vol0": "<svg width=\"8\" height=\"12\" viewBox=\"0 0 8 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 4.300h1.800L5.700 1.800v8.400L2.800 7.700H1z\"/><\/svg>",
+  "mute": "<svg width=\"15\" height=\"12\" viewBox=\"0 0 15 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 4.300h1.800L5.700 1.800v8.400L2.800 7.700H1z\"/><path d=\"m9 4 4 4M13 4 9 8\"/><\/svg>",
+  "pause": "<svg width=\"12\" height=\"13\" viewBox=\"0 0 12 13\" fill=\"currentColor\" aria-hidden=\"true\"><rect x=\"1\" y=\"1\" width=\"3.600\" height=\"11\" rx=\"1\"/><rect x=\"7.400\" y=\"1\" width=\"3.600\" height=\"11\" rx=\"1\"/><\/svg>"
+ },
+ "notes": [
+  {
+   "id": "meeting",
+   "date": "Fri, Dec 18, 10:02 AM",
+   "meta": "Fri, Dec 18, 2026 10:02 – 10:03 AM",
+   "title": "Weekly product sync",
+   "sec": 47,
+   "order": 50,
+   "tags": [
+    "LOCAL",
+    "CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "This week is all about the new version. I’ll finish the screenshots and the description by Wednesday."
+    },
+    {
+     "who": 1,
+     "s": 9,
+     "text": "Let’s start the beta on Thursday. I’ll make sure recording never cuts out on the Lock Screen."
+    },
+    {
+     "who": 0,
+     "s": 18,
+     "text": "It stopped once in a two-hour recording last time. Can you check that too?"
+    },
+    {
+     "who": 1,
+     "s": 26,
+     "text": "Yes, I’ll leave one running for two hours. If anything breaks, I’ll write it in the shared doc."
+    },
+    {
+     "who": 2,
+     "s": 35,
+     "text": "Let’s go over the welcome text then, too."
+    },
+    {
+     "who": 0,
+     "s": 40,
+     "text": "Good. If it’s something big, we push the release a day or two."
+    }
+   ],
+   "sp": {
+    "list": [
+     {
+      "id": 0,
+      "name": "Maya",
+      "color": 0
+     },
+     {
+      "id": 1,
+      "name": "Leo",
+      "color": 1
+     },
+     {
+      "id": 2,
+      "name": "Hannah",
+      "color": 2
+     }
+    ]
+   },
+   "sum": {
+    "over": "Settled the release schedule and the beta.",
+    "keys": [
+     "The beta starts on Thursday",
+     "A big problem moves the release by a day or two"
+    ],
+    "todos": [
+     {
+      "t": "Finish the screenshots and description",
+      "w": "Maya",
+      "u": "Wednesday"
+     },
+     {
+      "t": "Check a two-hour recording",
+      "w": "Leo",
+      "u": "Thursday"
+     }
+    ]
+   },
+   "sum0": {
+    "over": "Settled the release schedule and the beta.",
+    "keys": [
+     "The beta starts on Thursday",
+     "A big problem moves the release by a day or two"
+    ],
+    "todos": [
+     {
+      "t": "Finish the screenshots and description",
+      "w": "Maya",
+      "u": "Wednesday"
+     },
+     {
+      "t": "Check a two-hour recording",
+      "w": "Leo",
+      "u": "Thursday"
+     }
+    ]
+   },
+   "alt": [
+    [
+     "the screenshots and the description",
+     "the screenshots and the app description"
+    ],
+    [
+     "start the beta on",
+     "start the beta test on"
+    ],
+    [
+     "the welcome text",
+     "the welcome screen text"
+    ]
+   ]
+  },
+  {
+   "id": "cafe",
+   "date": "Thu, Dec 17, 4:40 PM",
+   "meta": "Thu, Dec 17, 2026 4:40 – 4:41 PM",
+   "title": "Café owner interview",
+   "sec": 31,
+   "order": 49,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "When did you open?"
+    },
+    {
+     "who": 1,
+     "s": 3,
+     "text": "Six years ago. The first year I drank more of the coffee than the customers did."
+    },
+    {
+     "who": 0,
+     "s": 13,
+     "text": "What do people ask you most?"
+    },
+    {
+     "who": 1,
+     "s": 17,
+     "text": "Where the beans come from. So I wrote it next to the register. They still ask."
+    }
+   ],
+   "sp": {
+    "list": [
+     {
+      "id": 0,
+      "name": "Me",
+      "color": 0
+     },
+     {
+      "id": 1,
+      "name": "Owner",
+      "color": 1
+     }
+    ]
+   },
+   "sum": {
+    "over": "A talk with an owner six years into running a café.",
+    "keys": [
+     "Customers mostly ask where the beans come from",
+     "The answer is written next to the register"
+    ],
+    "todos": [
+     {
+      "t": "Double-check the farm’s name",
+      "w": "Me",
+      "u": "This week"
+     }
+    ]
+   },
+   "sum0": {
+    "over": "A talk with an owner six years into running a café.",
+    "keys": [
+     "Customers mostly ask where the beans come from",
+     "The answer is written next to the register"
+    ],
+    "todos": [
+     {
+      "t": "Double-check the farm’s name",
+      "w": "Me",
+      "u": "This week"
+     }
+    ]
+   },
+   "alt": [
+    [
+     "Six years ago",
+     "6 years ago"
+    ]
+   ]
+  },
+  {
+   "id": "class",
+   "date": "Wed, Dec 16, 10:00 AM",
+   "meta": "Wed, Dec 16, 2026 10:00 – 10:01 AM",
+   "title": "Behavioral economics, week 3",
+   "sec": 38,
+   "order": 48,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "Today is loss aversion and anchoring. Losing the same amount hurts about twice as much as gaining it feels good."
+    },
+    {
+     "who": 0,
+     "s": 12,
+     "text": "The first number you see pulls the rest of your judgment along. That’s why showing the full price before the discount works."
+    },
+    {
+     "who": 0,
+     "s": 27,
+     "text": "For next week, pick something you bought recently and write down which number you saw first."
+    }
+   ],
+   "sp": null,
+   "sum": {
+    "over": "Covered loss aversion and anchoring.",
+    "keys": [
+     "A loss feels about twice as strong as a gain",
+     "The first number you see shapes what follows"
+    ],
+    "todos": [
+     {
+      "t": "Write down a recent purchase and its first number",
+      "w": "Me",
+      "u": "Next week"
+     }
+    ]
+   },
+   "sum0": {
+    "over": "Covered loss aversion and anchoring.",
+    "keys": [
+     "A loss feels about twice as strong as a gain",
+     "The first number you see shapes what follows"
+    ],
+    "todos": [
+     {
+      "t": "Write down a recent purchase and its first number",
+      "w": "Me",
+      "u": "Next week"
+     }
+    ]
+   },
+   "alt": [
+    [
+     "about twice",
+     "roughly twice"
+    ]
+   ]
+  },
+  {
+   "id": "trip",
+   "date": "Mon, Dec 14, 7:41 AM",
+   "meta": "Mon, Dec 14, 2026 7:41 AM",
+   "title": "Packing for the trip",
+   "sec": 9,
+   "order": 47,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "Find a place we can walk to from the station, and eat at the market the first night. Don’t forget the umbrella and the battery pack."
+    }
+   ],
+   "sp": null,
+   "sum": null,
+   "sum0": {
+    "over": "Where to stay, the first dinner, and what to pack.",
+    "keys": [
+     "A place within walking distance of the station"
+    ],
+    "todos": [
+     {
+      "t": "Pack the umbrella and battery pack",
+      "w": "Me",
+      "u": ""
+     }
+    ]
+   },
+   "alt": [
+    [
+     "the battery pack",
+     "a battery pack"
+    ]
+   ]
+  }
+ ],
+ "fresh": [
+  {
+   "title": "",
+   "date": "Sun, Dec 20, 3:05 PM",
+   "meta": "Sun, Dec 20, 2026 3:05 PM",
+   "sec": 9,
+   "order": 99,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "Friday’s workshop is at the riverside studio. Hannah will book lunch, and I’ll find out how many people are coming by Wednesday."
+    }
+   ],
+   "sp": null,
+   "sum": null,
+   "sum0": {
+    "over": "Settled where Friday’s workshop is and what’s left to do.",
+    "keys": [
+     "The workshop is at the riverside studio"
+    ],
+    "todos": [
+     {
+      "t": "Book lunch",
+      "w": "Hannah",
+      "u": "Friday"
+     },
+     {
+      "t": "Confirm how many are coming",
+      "w": "Me",
+      "u": "Wednesday"
+     }
+    ]
+   },
+   "alt": [
+    [
+     "find out how many people are coming",
+     "check the headcount"
+    ]
+   ]
+  },
+  {
+   "title": "",
+   "date": "Sun, Dec 20, 3:05 PM",
+   "meta": "Sun, Dec 20, 2026 3:05 PM",
+   "sec": 9,
+   "order": 99,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "Water the plants just once a week. The ones by the window dry out faster, so feel the soil first."
+    },
+    {
+     "who": 1,
+     "s": 0,
+     "text": "Sure, I’ll check every Saturday. Should I leave the mail at the front desk?"
+    },
+    {
+     "who": 0,
+     "s": 0,
+     "text": "That would be great. I’m back next Wednesday."
+    }
+   ],
+   "sp": null,
+   "sum": null,
+   "sum0": {
+    "over": "What to take care of while the house is empty.",
+    "keys": [
+     "The plants need water once a week",
+     "Back next Wednesday"
+    ],
+    "todos": [
+     {
+      "t": "Check the soil every Saturday",
+      "w": "Neighbor",
+      "u": "Saturday"
+     },
+     {
+      "t": "Leave the mail at the front desk",
+      "w": "Neighbor",
+      "u": ""
+     }
+    ]
+   },
+   "alt": [
+    [
+     "just once a week",
+     "only once a week"
+    ]
+   ]
+  }
+ ],
+ "files": [
+  {
+   "title": "Club meeting",
+   "date": "Sun, Dec 20, 3:05 PM",
+   "meta": "Sun, Dec 20, 2026 3:05 PM",
+   "sec": 24,
+   "order": 99,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "The show is set for March 14. I’ll pay for the hall today."
+    },
+    {
+     "who": 1,
+     "s": 0,
+     "text": "Then I’ll have the poster done by next week."
+    },
+    {
+     "who": 0,
+     "s": 0,
+     "text": "Good. I’ll pick the group photo and send it."
+    }
+   ],
+   "sp": null,
+   "sum": null,
+   "sum0": {
+    "over": "Set the show date and split up the work.",
+    "keys": [
+     "The show is on March 14"
+    ],
+    "todos": [
+     {
+      "t": "Pay for the hall",
+      "w": "Me",
+      "u": "Today"
+     },
+     {
+      "t": "Make the poster",
+      "w": "",
+      "u": "Next week"
+     }
+    ]
+   },
+   "alt": [],
+   "file": "Club meeting.m4a"
+  },
+  {
+   "title": "Walking memo",
+   "date": "Sun, Dec 20, 3:05 PM",
+   "meta": "Sun, Dec 20, 2026 3:05 PM",
+   "sec": 12,
+   "order": 99,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "Open the new piece at a bus stop in the rain. The title can wait. Just three pages this week."
+    }
+   ],
+   "sp": null,
+   "sum": null,
+   "sum0": {
+    "over": "Settled the opening and this week’s pages.",
+    "keys": [
+     "It opens at a bus stop in the rain"
+    ],
+    "todos": [
+     {
+      "t": "Write three pages",
+      "w": "Me",
+      "u": "This week"
+     }
+    ]
+   },
+   "alt": [],
+   "file": "Walking memo.m4a"
+  }
+ ],
+ "colors": [
+  "var(--sp1)",
+  "var(--sp2)",
+  "var(--sp3)",
+  "var(--sp4)",
+  "var(--sp5)"
+ ],
+ "version": "1.7.0",
+ "privacy": "/privacy/",
+ "support": "/support/",
+ "mics": [
+  "System Default (MacBook Pro Microphone)",
+  "MacBook Pro Microphone",
+  "AirPods Pro"
+ ],
+ "models": {
+  "mac": [
+   "Apple Speech",
+   "whisper-large-v3",
+   "Qwen3-ASR 0.6B"
+  ],
+  "ios": [
+   "Apple Speech",
+   "whisper-large-v3"
+  ],
+  "cloud": [
+   "whisper-large-v3-turbo"
+  ]
+ }
+}</script></div>
+<div class="watch"><i class="body"></i><i class="crown"></i><div class="face"><span class="now" aria-hidden="true">9:41</span><button type="button" class="wbtn" aria-label="Start Recording" data-start="Start Recording" data-stop="Stop Recording"></button><div class="wtext"><span>Recordings are saved to your iPhone.</span><time>0:00</time></div></div></div></div></div></section>
+<main id="features">
+<section class="part pin said-demo" data-as="said"><div class="stick"><div class="one"><div class="words">
+<h2>Takes out the ums</h2>
+<p>Quill removes filler words and tidies the sentences. The words as you spoke them stay with the note.</p><small class="goes">Mac, iPhone, iPad. With cloud AI: the recording’s audio, transcript, custom vocabulary, instructions. On a Mac with context on, what’s on screen too</small></div>
+<div class="twoway" role="radiogroup" aria-label="Takes out the ums"><label><input type="radio" name="as" value="said" checked><span>As spoken</span></label><label><input type="radio" name="as" value="tidy"><span>Tidied</span></label></div>
+<p class="quote"><s>So um yeah, </s>Friday’s workshop is at the riverside studio. <s>What was it, uh, </s>Who can book lunch? I’ll book it by tomorrow. <s>Oh right, </s>I’ll check how many are coming by Wednesday. I’ll have the slides ready by Thursday.</p></div></div></section>
+<section class="part pin" id="who"><div class="stick"><div class="side-by"><div class="words">
+<h2>See who said what</h2>
+<p>Quill finds the speakers in a conversation. Type a name once, and it goes on everything that person said.</p><small class="goes">Up to 8 people. Mac (Apple silicon, macOS 14 or later), iPhone, iPad. Nothing leaves your device</small></div>
+<div class="room"><div class="sheet who-demo" data-at="plain" data-names="Dana|Hannah|Leo"><div class="names"><label style="--c:var(--sp1)"><input data-n="0" value="Speaker 1" size="8" maxlength="14" spellcheck="false" autocomplete="off" aria-label="Speaker 1"></label><label style="--c:var(--sp2)"><input data-n="1" value="Speaker 2" size="8" maxlength="14" spellcheck="false" autocomplete="off" aria-label="Speaker 2"></label><label style="--c:var(--sp3)"><input data-n="2" value="Speaker 3" size="8" maxlength="14" spellcheck="false" autocomplete="off" aria-label="Speaker 3"></label></div>
+<div class="talk">
+<p data-who="0" style="--c:var(--sp1)"><b>Speaker 1</b><span>Friday’s workshop is at the riverside studio. Who can book lunch?</span></p>
+<p data-who="1" style="--c:var(--sp2)"><b>Speaker 2</b><span>I’ll book it by tomorrow.</span></p>
+<p data-who="0" style="--c:var(--sp1)"><b>Speaker 1</b><span>I’ll check how many are coming by Wednesday.</span></p>
+<p data-who="2" style="--c:var(--sp3)"><b>Speaker 3</b><span>I’ll have the slides ready by Thursday.</span></p></div>
+<div class="act"><button type="button" class="find-who" data-busy="Finding speakers..."><svg width="19" height="13" viewBox="0 0 19 13" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="3.800" r="2.600"/><circle cx="13.600" cy="3.800" r="2.600"/><path d="M1 12c0-2.300 2-3.700 5-3.700s4.600 1.400 4.600 3.700zM12.300 8.500c3.500-.6 5.700.9 5.700 3.500h-4.700"/></svg><span>Find Speakers</span></button><small>Try changing a name.</small></div></div></div></div></div></section>
+<section class="part pin" id="summary"><div class="stick"><div class="sumup"><div class="words mid">
+<h2>It pulls out the to-dos</h2>
+<p>Quill writes an overview and key points, and gives each to-do a name and a date.</p><small class="goes">Mac, iPhone, iPad. With cloud AI: transcript, speaker names</small></div>
+<div class="heard"><div class="turns2">
+<p style="--c:var(--sp1)"><b data-owner="0">Dana</b><span>Friday’s <mark data-at="0.38">workshop is at the riverside studio</mark>. Who can book lunch?</span></p>
+<p style="--c:var(--sp2)"><b data-owner="1">Hannah</b><span>I’ll <mark data-at="0.5">book it by tomorrow</mark>.</span></p>
+<p style="--c:var(--sp1)"><b data-owner="0">Dana</b><span>I’ll <mark data-at="0.62">check how many are coming by Wednesday</mark>.</span></p>
+<p style="--c:var(--sp3)"><b data-owner="2">Leo</b><span>I’ll have the <mark data-at="0.74">slides ready by Thursday</mark>.</span></p></div>
+<div class="scard">
+<p class="making" data-at=".1" data-out=".27">Creating summary…</p><h4 data-at=".28">Overview</h4>
+<p class="over" data-at=".28">Settled where Friday’s workshop is and who does what.</p><h4 data-at=".4">Key Points</h4>
+<p class="key" data-at=".4">The workshop is at the riverside studio</p><h4 data-at=".52">Action Items</h4><div class="todo" data-at="0.52"><button type="button" class="box" aria-pressed="false" aria-label="Book lunch"></button><span><b>Book lunch</b><small><span data-owner="1">Hannah</span>, Tomorrow</small></span></div><div class="todo" data-at="0.64"><button type="button" class="box" aria-pressed="false" aria-label="Confirm how many are coming"></button><span><b>Confirm how many are coming</b><small><span data-owner="0">Dana</span>, Wednesday</small></span></div><div class="todo" data-at="0.76"><button type="button" class="box" aria-pressed="false" aria-label="Get the slides ready"></button><span><b>Get the slides ready</b><small><span data-owner="2">Leo</span>, Thursday</small></span></div></div></div></div></div></section>
+<section class="part pin" id="dictation"><div class="stick"><div class="one"><div class="words mid">
+<h2>On a Mac, talk into any app</h2>
+<p>Hold the fn key, speak, and let go. The words go in at your cursor.</p><small class="goes">With cloud AI: the audio you speak, transcript, custom vocabulary, instructions. With context on, what’s on screen too</small></div>
+<div class="desk" data-at="" data-lines="[&quot;Hi Jisu, Friday’s workshop is at the riverside studio.&quot;, &quot;Hannah is booking lunch, and we start at ten.&quot;, &quot;If there’s anything you don’t eat, let me know by Wednesday.&quot;]"><div class="pill" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="mail"><div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+<dl><dt>To</dt><dd>Jisu</dd><dt>Subject</dt><dd>Friday’s workshop</dd></dl>
+<p aria-live="polite"><span class="typed-in"></span><i class="caret"></i></p></div>
+<div class="hold"><button type="button" class="fn" aria-label="Hold the fn key"><svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><circle cx="8.500" cy="8.500" r="7"/><ellipse cx="8.500" cy="8.500" rx="3.200" ry="7"/><path d="M1.500 8.500h14M2.500 5h12M2.500 12h12"/></svg><span>fn</span></button>
+<p class="desk-tip" role="status" data-talk="Listening. Let go and the words go in." data-short="Keep holding it while you speak." data-write="Writing it down." data-again="Hold it again to keep going." data-end="Hold it again to start over.">Press and hold the fn key.</p></div></div></div></div></section>
+<section class="part pin show" id="data"><div class="stick"><div class="showcase">
+<h2 class="unseen">Features</h2>
+<ul class="names2">
+<li><button type="button" aria-expanded="true" aria-controls="fx0">Recording</button><div class="more" id="fx0"><div>
+<p>Records the microphone, the computer’s sound, or both.</p><small>Mac, iPhone, iPad, Apple Watch. The computer’s sound on a Mac only</small><small class="goes">Nothing leaves your device</small></div></div></li>
+<li><button type="button" aria-expanded="false" aria-controls="fx1">Import files</button><div class="more" id="fx1"><div>
+<p>Writes down audio and video files you already have.</p><small>Mac, iPhone, iPad</small><small class="goes">With cloud AI: the file’s audio</small></div></div></li>
+<li id="calendar"><button type="button" aria-expanded="false" aria-controls="fx2">Calendar</button><div class="more" id="fx2"><div>
+<p>Reminds you before a meeting and suggests its name as the note’s title. It only reads events.</p><small>Mac (Apple and Google calendars), iPhone and iPad (calendars on the device)</small><small class="goes">Nothing leaves your device</small></div></div></li>
+<li><button type="button" aria-expanded="false" aria-controls="fx3">iCloud sync</button><div class="more" id="fx3"><div>
+<p>Keeps notes and recordings the same on your devices. It starts only when you turn it on.</p><small>Mac (macOS 14 or later), iPhone, iPad</small><small class="goes">To your private iCloud: notes (with matched events), recordings</small></div></div></li>
+<li><button type="button" aria-expanded="false" aria-controls="fx4">AI tools</button><div class="more" id="fx4"><div>
+<p>Lets a tool such as Claude Code read notes and start recordings. It starts only when you turn it on.</p><small>Mac</small><small class="goes">To the tool you connect: note contents (with matched events), what was noted about your screen while recording</small></div></div></li>
+<li><button type="button" aria-expanded="false" aria-controls="fx5">Save and share</button><div class="more" id="fx5"><div>
+<p>Saves transcripts and summaries as text or Markdown, and recordings as audio files.</p><small>Mac, iPhone, iPad</small><small class="goes">To where you choose: the files you pick</small></div></div></li></ul><div class="stage" aria-hidden="true"><div class="sc sc-rec on"><div class="rcard"><div class="rtop"><span class="rdot"></span><time data-clock>0:00</time></div><div class="rwave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<ul>
+<li data-pick="0"><svg width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.500 5.300 3 3.200L10.500 1.500"/></svg><span>Microphone</span></li>
+<li data-pick="1"><svg width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.500 5.300 3 3.200L10.500 1.500"/></svg><span>System Audio</span></li>
+<li data-pick="2"><svg width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.500 5.300 3 3.200L10.500 1.500"/></svg><span>Microphone + System Audio</span></li></ul></div></div><div class="sc sc-file"><div class="tcard"><div class="tfile"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8v4M6.500 5v10M10 2.500v15M13.500 6v8M17 8.500v3"/></svg><b>Workshop meeting.m4a</b><small>12:48</small></div><div class="tbar" data-at="0" data-out=".62"><span>Transcribing...</span><i><u></u></i><em data-pct>0%</em></div><div class="ttext">
+<p data-at="0.64">Friday’s workshop is at the riverside studio.</p>
+<p data-at="0.74">Who can book lunch?</p>
+<p data-at="0.84">I’ll book it by tomorrow.</p></div></div></div><div class="sc sc-cal"><div class="remind" data-at=".1" data-out=".52"><span><b>Meeting starts in 5 minutes</b><small>Workshop meeting</small></span><em>Start Recording</em></div><div class="ncard"><div class="sugg" data-at=".56" data-out=".84"><svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="2.500" width="13" height="11.500" rx="2.500"/><path d="M1 6h13M4.500 1v3M10.500 1v3"/></svg><span><b>Workshop meeting</b><small>Calendar suggested title</small></span><em>Apply</em></div><h4><span data-out=".84" data-at="0" class="ghost">Fri, Dec 18, 10:02 AM</span><span data-at=".84">Workshop meeting</span></h4><div class="lines"><i></i><i></i><i></i><i></i></div></div></div><div class="sc sc-sync"><div class="mini mac"><div class="dots"><i></i><i></i><i></i></div><div class="nrow hot"><b>Workshop meeting</b><i></i><i></i></div><div class="nrow "><b>Café owner interview</b><i></i><i></i></div><div class="nrow "><b>Behavioral economics, week 3</b><i></i><i></i></div></div><div class="mini tele"><div class="isl"></div><div class="nrow hot land" data-at=.58><b>Workshop meeting</b><i></i><i></i></div><div class="nrow "><b>Café owner interview</b><i></i><i></i></div><div class="nrow "><b>Behavioral economics, week 3</b><i></i><i></i></div></div><div class="fly"><div class="nrow hot"><b>Workshop meeting</b><i></i><i></i></div></div></div><div class="sc sc-ai"><div class="term"><div class="dots"><i></i><i></i><i></i></div>
+<p class="q"><span>&gt;</span> <span data-type="Who said they’d do what in the last meeting?"></span></p>
+<p class="tool" data-at=".46">quill · list_notes, get_note</p>
+<p data-at="0.58">Three things from Workshop meeting:</p>
+<p data-at="0.68">1. Book lunch: Hannah, tomorrow</p>
+<p data-at="0.78">2. Confirm how many are coming: Dana, Wednesday</p>
+<p data-at="0.88">3. Get the slides ready: Leo, Thursday</p></div></div><div class="sc sc-save"><div class="files3"><div class="filec" data-at="0.12"><svg width="26" height="32" viewBox="0 0 26 32" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 1.500h12l7 7v19c0 1.700-1 3-2.700 3H3.500c-1.500 0-2.500-1.200-2.500-2.700V4.200c0-1.500 1-2.700 2.500-2.700zM15.500 2v7h7M6.500 15h12M6.500 20h12M6.500 25h7"/></svg><b>Workshop meeting.md</b></div><div class="filec" data-at="0.34"><svg width="26" height="32" viewBox="0 0 26 32" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 1.500h12l7 7v19c0 1.700-1 3-2.700 3H3.500c-1.500 0-2.500-1.200-2.500-2.700V4.200c0-1.500 1-2.700 2.500-2.700zM15.500 2v7h7M6.500 15h12M6.500 20h12M6.500 25h7"/></svg><b>Workshop meeting-summary.md</b></div><div class="filec" data-at="0.56"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8v4M6.500 5v10M10 2.500v15M13.500 6v8M17 8.500v3"/></svg><b>Workshop meeting.wav</b></div></div></div></div></div></div></section>
+<section class="part pin" id="get"><div class="stick"><div class="one"><div class="gather" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><img src="/assets/icon-180.png" alt="" width="88" height="88"></div><div class="words mid">
+<h2>Download</h2></div>
+<div class="downs"><div><h3>Computer</h3>
+<ul>
+<li><div><b>Mac</b><span>macOS 13 or later, free</span></div><a class="dl" href="https://github.com/woosublee/quill/releases/latest/download/Quill.dmg">Download for Mac</a></li>
+<li><div><b>Windows</b><span>Windows 11</span></div><em>Coming later</em></li></ul></div><div><h3>Phone, tablet, and watch</h3>
+<ul>
+<li><div><b>iPhone, iPad, Apple Watch</b><span>iOS 17 or later, free</span></div><a class="store" href="https://apps.apple.com/us/app/id6823384148"><img src="/assets/app-store-en.svg" alt="Download on the App Store" height="48"></a></li>
+<li><div><b>Android</b><span>Android 10 or later</span></div><em>Coming later</em></li></ul></div></div></div></div></section>
+</main>
+<footer>
+<p class="small">Cloud AI is used only after you enter your own API key and agree to each provider. Quill doesn’t run a server that receives recordings or notes.</p><span>© 2026 Quill</span><nav><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/support/">Support</a><a href="https://github.com/woosublee/quill">Mac source code</a></nav></footer>
+<script src="/assets/app.js"></script>
+<script src="/assets/devices.js"></script>
+<script src="/assets/wave.js"></script>
+<script src="/assets/more.js"></script>
+<script src="/assets/scroll.js"></script>
+<script src="/assets/theme.js"></script></body></html>

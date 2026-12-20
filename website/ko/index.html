@@ -1,0 +1,883 @@
+<!doctype html><html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quill: 말하면 노트가 돼요</title>
+<meta name="description" content="회의나 강의를 녹음하면 글로 옮기고 할 일까지 정리하는 앱이에요. Mac, iPhone, iPad, Apple Watch에서 무료로 써요.">
+<link rel="canonical" href="https://quill.vicals.com/ko/">
+<link rel="alternate" hreflang="en" href="https://quill.vicals.com/">
+<link rel="alternate" hreflang="ko" href="https://quill.vicals.com/ko/">
+<link rel="alternate" hreflang="x-default" href="https://quill.vicals.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Quill">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Quill: 말하면 노트가 돼요">
+<meta property="og:description" content="회의나 강의를 녹음하면 글로 옮기고 할 일까지 정리하는 앱이에요. Mac, iPhone, iPad, Apple Watch에서 무료로 써요.">
+<meta property="og:url" content="https://quill.vicals.com/ko/">
+<meta property="og:image" content="https://quill.vicals.com/assets/og-ko.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Quill 녹음 화면과 ‘말하면 노트가 돼요’라는 문구">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Quill: 말하면 노트가 돼요">
+<meta name="twitter:description" content="회의나 강의를 녹음하면 글로 옮기고 할 일까지 정리하는 앱이에요. Mac, iPhone, iPad, Apple Watch에서 무료로 써요.">
+<meta name="twitter:image" content="https://quill.vicals.com/assets/og-ko.png">
+<meta name="twitter:image:alt" content="Quill 녹음 화면과 ‘말하면 노트가 돼요’라는 문구">
+<link rel="icon" href="/assets/icon-180.png" type="image/png">
+<link rel="apple-touch-icon" href="/assets/icon-180.png">
+<meta name="theme-color" content="#f6f6f5">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Quill", "url": "https://quill.vicals.com/ko/", "description": "회의나 강의를 녹음하면 글로 옮기고 할 일까지 정리하는 앱이에요. Mac, iPhone, iPad, Apple Watch에서 무료로 써요.", "applicationCategory": "ProductivityApplication", "operatingSystem": "iOS 17 or later, macOS 13 or later", "inLanguage": ["en", "ko"], "isAccessibleForFree": true, "image": "https://quill.vicals.com/assets/quill-app-icon.png", "downloadUrl": ["https://apps.apple.com/kr/app/id6823384148", "https://github.com/woosublee/quill/releases/latest/download/Quill.dmg"], "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "sameAs": ["https://github.com/woosublee/quill"]}</script>
+<meta name="apple-itunes-app" content="app-id=6823384148">
+<script>(function(d){var t;try{t=localStorage.getItem('theme')}catch(e){}d.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="/assets/site.css"></head>
+<body>
+<section class="hero"><canvas id="line" aria-hidden="true"></canvas>
+<header><a class="brand" href="/ko/"><img src="/assets/icon-180.png" alt="" width="28" height="28">Quill</a><nav aria-label="Quill"><a href="#get">다운로드</a><a href="/ko/support/">지원</a><a href="/" lang="en">English</a><button type="button" class="theme" data-dark="어두운 화면으로 바꾸기" data-light="밝은 화면으로 바꾸기" aria-label="어두운 화면으로 바꾸기"><svg class="moon" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M15.500 10.800A7 7 0 0 1 7.200 2.500a6.800 6.800 0 1 0 8.300 8.300z"/></svg><svg class="sun" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="3.300"/><path d="M9 1.300v1.600M9 15.100v1.600M1.300 9h1.600M15.100 9h1.600M3.600 3.600l1.100 1.100M13.300 13.300l1.100 1.100M14.400 3.600l-1.100 1.100M4.700 13.300l-1.100 1.100"/></svg></button></nav></header>
+<div class="say">
+<h1>말하면 노트가 돼요</h1>
+<p>회의나 강의를 녹음하면 글로 옮기고 할 일까지 정리해요.</p></div>
+<div class="pickbar"><div class="devs" role="radiogroup" aria-label="기기 고르기"><i></i><button type="button" role="radio" data-dev="computer" aria-checked="false" data-name="컴퓨터">컴퓨터</button><button type="button" role="radio" data-dev="tablet" aria-checked="false" data-name="태블릿">태블릿</button><button type="button" role="radio" data-dev="phone" aria-checked="false" data-name="휴대폰">휴대폰</button><button type="button" role="radio" data-dev="watch" aria-checked="false" data-name="Apple Watch">Apple Watch</button></div>
+<div class="get"><div data-for="computer"><a class="dl" href="https://github.com/woosublee/quill/releases/latest/download/Quill.dmg">Mac용 다운로드</a><small>Windows는 준비 중이에요</small></div><div data-for="tablet phone"><a class="store" href="https://apps.apple.com/kr/app/id6823384148"><img src="/assets/app-store-ko.svg" alt="App Store에서 다운로드하기" height="48"></a><small>안드로이드는 준비 중이에요</small></div><div data-for="watch"><a class="store" href="https://apps.apple.com/kr/app/id6823384148"><img src="/assets/app-store-ko.svg" alt="App Store에서 다운로드하기" height="48"></a></div></div></div>
+<p class="hintline" role="status" data-tip="빨간 버튼을 눌러 보세요. 예시라서 마이크는 켜지지 않아요." data-watch="손목에서 녹음해 보세요. 예시라서 마이크는 켜지지 않아요." data-recording="녹음하고 있어요. 한 번 더 누르면 멈춰요." data-transcribing="글로 옮기고 문장을 다듬고 있어요." data-written="노트가 됐어요. 아래쪽 반짝이 버튼을 누르면 요약도 만들어요." data-plain="노트가 됐어요. 글을 눌러 바로 고칠 수 있어요." data-kept="녹음만 저장했어요. 주황색 버튼을 누르면 글로 옮겨요." data-compare="달라진 곳을 보고 하나를 고르세요." data-who="목소리를 듣고 사람을 나누고 있어요." data-named="이름을 누르면 바꿀 수 있어요." data-deleted="예시라서 새로고침하면 모두 돌아와요." data-summing="중요한 내용과 할 일을 찾고 있어요." data-summed="할 일에 담당자와 날짜까지 붙었어요. 눌러서 체크해 보세요." data-sending="iPhone으로 보내고 있어요." data-sent="iPhone에 들어왔어요. 노트를 열고 주황색 버튼을 누르면 글로 옮겨요.">빨간 버튼을 눌러 보세요. 예시라서 마이크는 켜지지 않아요.</p>
+<div class="shore"><div class="dev mac"><div class="screen"><div class="status" aria-hidden="true"><span>9:41<em>12월 20일 일요일</em></span><svg width="62" height="13" viewBox="0 0 62 13" fill="currentColor" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.500" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.500" width="3" height="8.500" rx="1"/><rect x="13.500" y="1" width="3" height="11" rx="1"/><path d="M27.500 3.200c2 0 3.800.8 5.100 2.100l1.200-1.300a9 9 0 0 0-12.600 0l1.200 1.300a7.200 7.200 0 0 1 5.100-2.100zm0 3.400c1 0 2 .4 2.700 1.100l1.200-1.300a5.600 5.600 0 0 0-7.800 0l1.200 1.300c.7-.7 1.700-1.100 2.700-1.100zm0 5.200 1.500-1.600a2.200 2.200 0 0 0-3 0z"/><rect x="38.500" y="1" width="19.500" height="10.500" rx="3" fill="none" stroke="currentColor" opacity=".5"/><rect x="40" y="2.500" width="16.500" height="7.500" rx="1.700"/><path d="M59.500 4.500v3.500c.8-.3 1.200-.9 1.200-1.700s-.4-1.500-1.200-1.800z" opacity=".5"/></svg></div>
+<section class="app" aria-label="직접 눌러 볼 수 있는 Quill 예시"><div class="side">
+<ul class="list"></ul><div class="sidetop"></div><button type="button" class="rec" data-do="rec" aria-label="녹음 시작"><i></i></button><div class="bulk" hidden></div></div><div class="note"><div class="capt" aria-hidden="true"><span><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor"><path d="M0 5.500h10"/></svg></span><span><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></span><span><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor"><path d="m.5.500 9 9M9.500.500l-9 9"/></svg></span></div><button type="button" class="back" data-do="back" aria-label="목록"><svg width="11" height="18" viewBox="0 0 11 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2 2 9l7 7"/></svg></button><div class="pane"></div><div class="toast" role="status"></div></div><div class="layer" hidden></div></section>
+<script type="application/json" id="quill-data">{
+ "copy": {
+  "find": "노트 검색",
+  "import": "오디오 파일 가져오기",
+  "select": "선택",
+  "done": "완료",
+  "cancel": "취소",
+  "all": "모두 선택",
+  "none": "전체 해제",
+  "nSelected": "%d개 선택됨",
+  "source": "오디오 소스",
+  "method": "전사 방식",
+  "off": "끔",
+  "recording": "녹음 중...",
+  "recNow": "녹음 중",
+  "audio": "오디오 녹음",
+  "only": "오디오만",
+  "sum": "요약",
+  "noResults": "검색 결과 없음",
+  "noneYet": "아직 녹음이 없어요",
+  "stop": "녹음 중지",
+  "rec": "녹음 시작",
+  "delNote": "노트 삭제",
+  "delNotes": "노트 %d개 삭제",
+  "xTranscribe": "전사 취소",
+  "xAgain": "재전사 취소",
+  "xSum": "요약 취소",
+  "xWho": "화자 나누기 취소",
+  "resum": "요약 다시 만들기",
+  "transcribe": "전사하기",
+  "retry": "재전사",
+  "copy": "복사",
+  "save": "파일로 저장",
+  "makeSum": "요약 만들기",
+  "who": "화자 나누기",
+  "trash": "노트 삭제",
+  "speakerN": "화자 %d",
+  "newItem": "새 항목",
+  "newTask": "새 할 일",
+  "change1": "달라진 곳 1군데",
+  "changes": "달라진 곳 %d군데",
+  "afterOff": "녹음을 마치면 오디오를 저장해요.",
+  "after": "녹음을 마치면 바로 전사를 시작해요.",
+  "kept": "전사 없이 저장됐어요. 나중에 전사할 수 있어요.",
+  "editWho": "화자 수정",
+  "one": "노트 1개 선택됨",
+  "many": "노트 %d개 선택됨",
+  "noSel": "선택한 노트 없음",
+  "choose": "노트를 선택하세요",
+  "chooseMore": "목록에서 녹음을 선택하면 전사문을 볼 수 있어요",
+  "noRec": "녹음이 없어요",
+  "noRecMore": "녹음 버튼이나 단축키로 첫 녹음을 시작하세요.",
+  "play": "재생",
+  "pause": "일시정지",
+  "volume": "볼륨",
+  "undo": "되돌리기",
+  "clear": "검색 지우기",
+  "transcribing": "전사 중...",
+  "cleaning": "후처리 중...",
+  "again": "재전사 중...",
+  "sameText": "새 전사문이 지금과 같아요.",
+  "resumming": "요약을 다시 만드는 중…",
+  "summing": "요약을 만드는 중…",
+  "sameSum": "새 요약이 지금과 같아요.",
+  "finding": "화자 나누는 중...",
+  "color": "색",
+  "name": "이름",
+  "saveName": "저장",
+  "recolored": "화자 색을 바꿨어요",
+  "renamed": "화자 이름을 바꿨어요",
+  "editMore": "이름을 바꾸거나, 합치거나, 둘로 나눌 수 있어요.",
+  "turns": "%d마디",
+  "moreFor": "%@ 더 보기",
+  "rename": "이름 바꾸기…",
+  "merge": "다른 화자와 합치기",
+  "merged": "‘%@’의 말을 ‘%@’에 합쳤어요",
+  "split": "둘로 나누기…",
+  "splitTitle": "‘%@’ 둘로 나누기",
+  "splitMore": "다른 사람의 말이면 ‘새 화자’를 고르세요. %d마디를 옮겨요(전체 %d마디).",
+  "newWho": "새 화자",
+  "splitGo": "나누기",
+  "changedWho": "화자를 바꿨어요",
+  "saveMore": "저장할 항목을 선택하세요.",
+  "items": "저장할 항목",
+  "textFile": "전사 텍스트",
+  "withNames": "화자 이름 포함",
+  "audioFile": "녹음 파일",
+  "noSound": "예시 노트에는 소리가 없어요.",
+  "format": "텍스트 형식",
+  "plain": "일반 텍스트 (.txt)",
+  "markdown": "Markdown (.md)",
+  "fileName": "파일 이름",
+  "saveGo": "저장",
+  "saved2": "파일 2개를 저장했어요.",
+  "savedText": "전사 텍스트를 저장했어요.",
+  "savedSum": "요약을 저장했어요.",
+  "pickFile": "예시 파일이에요. 내 컴퓨터의 파일은 열지 않아요.",
+  "pick": "선택",
+  "copied": "복사됨",
+  "resumAsk": "수정한 요약을 다시 만들까요?",
+  "resumMore": "새 요약을 만든 뒤 지금 요약과 나란히 보여 줘요. 둘 중 하나를 고를 수 있어요.",
+  "resumGo": "새 요약 만들기",
+  "editWhoMenu": "화자 수정…",
+  "findAgain": "다시 나누기…",
+  "againAsk": "화자를 다시 나눌까요?",
+  "againMore": "붙인 이름과 직접 고친 화자가 사라져요. 전사문은 그대로예요.",
+  "againGo": "다시 나누기",
+  "showWho": "화자 보기",
+  "hideWho": "화자 숨기기",
+  "delWho": "화자 정보 삭제…",
+  "delWhoAsk": "화자 정보를 삭제할까요?",
+  "delWhoMore": "붙인 이름과 고친 내용이 삭제돼요. 전사문은 그대로 남고, 화자는 다시 나눌 수 있어요.",
+  "del": "삭제",
+  "whatDel": "무엇을 삭제할까요?",
+  "allMore": "노트 전체를 삭제하면 녹음, 전사문, 요약이 최근 삭제로 옮겨져요. 30일 동안 복구할 수 있어요.",
+  "sumOnly": "요약만 삭제",
+  "sumGone": "요약을 삭제했어요",
+  "whole": "노트 전체 삭제",
+  "delAsk": "노트를 삭제할까요?",
+  "delMore": "30일 동안 최근 삭제에서 복구할 수 있어요.",
+  "delAskN": "노트 %d개를 삭제할까요?",
+  "delMoreN": "녹음과 요약도 함께 옮겨져요. 30일 동안 최근 삭제에서 복구할 수 있어요.",
+  "settings": "설정",
+  "cloud": "클라우드",
+  "back": "목록",
+  "tabs": [
+   "전사문",
+   "요약"
+  ],
+  "heads": [
+   "개요",
+   "핵심 내용",
+   "할 일"
+  ],
+  "sources": [
+   "마이크",
+   "시스템 오디오",
+   "마이크 + 시스템 오디오"
+  ],
+  "here": {
+   "mac": "이 Mac에서",
+   "ios": "이 기기에서"
+  },
+  "cmpText": [
+   "사용할 전사문을 고르세요",
+   "지금 전사문",
+   "새 전사문",
+   "지금 전사문 유지",
+   "새 전사문 사용"
+  ],
+  "cmpSum": [
+   "사용할 요약을 고르세요",
+   "지금 요약",
+   "새 요약",
+   "지금 요약 유지",
+   "새 요약 사용"
+  ],
+  "pages": {
+   "notes": "노트",
+   "models": "모델",
+   "links": "연결",
+   "cal": "캘린더",
+   "sync": "동기화",
+   "app": "앱",
+   "about": "정보",
+   "gone": "최근 삭제",
+   "on": "켬",
+   "off": "끔",
+   "model": "전사 모델",
+   "clean": "후처리",
+   "sums": "회의 요약",
+   "calMore": "켜면 일정 이름을 노트 제목으로 추천하고 회의 전에 알려 줘요. 일정을 바꾸지는 않아요.",
+   "cloud": "iCloud 동기화",
+   "cloudMore": "켜면 iPhone, iPad, Mac의 노트가 같아져요.",
+   "days": "30일 남음",
+   "restore": "복구",
+   "goneNone": "최근 삭제된 노트가 없어요",
+   "version": "버전",
+   "privacy": "개인정보처리방침",
+   "support": "지원"
+  }
+ },
+ "icons": {
+  "find": "<svg width=\"14\" height=\"14\" viewBox=\"0 0 14 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"5.700\" cy=\"5.700\" r=\"4.500\"/><path d=\"m9.100 9.100 3.700 3.700\"/><\/svg>",
+  "add": "<svg width=\"17\" height=\"15\" viewBox=\"0 0 17 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M1.200 6v2.500M3.700 4.200v6M6.200 1.500v11.500M8.700 3.800v5M11.200 5.200v1.500\"/><circle cx=\"12.600\" cy=\"10.800\" r=\"3.200\" fill=\"currentColor\" stroke=\"none\"/><path stroke=\"#f0efee\" stroke-width=\"1\" d=\"M12.600 9.200v3.200M11 10.800h3.200\"/><\/svg>",
+  "mic": "<svg width=\"10\" height=\"14\" viewBox=\"0 0 10 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.15\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"1\" width=\"4\" height=\"7.200\" rx=\"2\"/><path d=\"M1.200 6v.600a3.800 3.800 0 0 0 7.600 0V6M5 10.500v2.300M3 12.900h4\"/><\/svg>",
+  "wave": "<svg width=\"13\" height=\"12\" viewBox=\"0 0 13 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M1 4.700v2.600M3.200 3v6M5.400 1v10M7.600 3v6M9.800 1.800v8.400M12 4.500v3\"/><\/svg>",
+  "chev": "<svg width=\"8\" height=\"5\" viewBox=\"0 0 8 5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" class=\"chev\"><path d=\"m1 1 3 3 3-3\"/><\/svg>",
+  "play": "<svg width=\"12\" height=\"13\" viewBox=\"0 0 12 13\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M2.200 2.200c0-.8.800-1.200 1.500-.8l6.300 4.200c.6.400.6 1.300 0 1.700L3.700 11.600c-.7.400-1.500 0-1.500-.8z\"/><\/svg>",
+  "vol": "<svg width=\"15\" height=\"12\" viewBox=\"0 0 15 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 4.300h1.800L5.700 1.800v8.400L2.800 7.700H1z\"/><path d=\"M8 4.300a2.700 2.700 0 0 1 0 3.400M10.200 2.900a5 5 0 0 1 0 6.200M12.400 1.500a7.500 7.500 0 0 1 0 9\"/><\/svg>",
+  "pencil": "<svg width=\"11\" height=\"11\" viewBox=\"0 0 11 11\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M1 10 1.600 7.700 8 1.300l1.700 1.700L3.300 9.400zM8.600.8l.500-.5c.3-.3.700-.3 1 0l.600.6c.3.300.3.700 0 1l-.5.500z\"/><\/svg>",
+  "retry": "<svg width=\"14\" height=\"14\" viewBox=\"0 0 14 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7.500a5 5 0 1 1-2.400-4.600M9.800.8v2.400H7.300\"/><\/svg>",
+  "copy": "<svg width=\"14\" height=\"16\" viewBox=\"0 0 14 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4.500 4.800V2.600C4.500 1.700 5.200 1 6.100 1h2.500L13 5.300v5.100c0 .9-.7 1.600-1.600 1.600H9.500M8.500 1.200v2.600c0 1 .6 1.600 1.600 1.600h2.700\"/><path d=\"M1 6.600C1 5.700 1.700 5 2.600 5h2.300l4.600 4.500v3.900c0 .9-.7 1.600-1.600 1.600H2.600C1.700 15 1 14.300 1 13.400zM4.900 5.200v2.700c0 1 .6 1.600 1.600 1.600h2.800\"/><\/svg>",
+  "save": "<svg width=\"13\" height=\"15\" viewBox=\"0 0 13 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4.300 5H2.700C1.800 5 1 5.700 1 6.600v5.800c0 .9.800 1.600 1.700 1.600h7.600c.9 0 1.700-.7 1.700-1.600V6.600c0-.9-.8-1.600-1.700-1.600H8.700M6.500 1.500v7.700M4.300 7.200l2.200 2.200 2.200-2.200\"/><\/svg>",
+  "people": "<svg width=\"19\" height=\"13\" viewBox=\"0 0 19 13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"3.800\" r=\"2.600\"/><circle cx=\"13.600\" cy=\"3.800\" r=\"2.600\"/><path d=\"M1 12c0-2.300 2-3.700 5-3.700s4.600 1.400 4.600 3.700zM12.300 8.500c3.500-.6 5.700.9 5.700 3.500h-4.700\"/><\/svg>",
+  "spark": "<svg width=\"15\" height=\"15\" viewBox=\"0 0 15 15\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M8.500 4c.5 3 1.500 4.200 4.700 4.800-3.200.6-4.200 1.800-4.700 4.800-.5-3-1.500-4.200-4.700-4.800C7 8.200 8 7 8.500 4zM3.700 1c.3 1.700.9 2.300 2.600 2.600-1.700.3-2.300.9-2.600 2.600C3.400 4.500 2.800 3.900 1.100 3.600 2.800 3.300 3.400 2.700 3.700 1z\"/><\/svg>",
+  "trash": "<svg width=\"13\" height=\"15\" viewBox=\"0 0 13 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M1 3.500h11M4.500 3.300V2c0-.6.400-1 1-1h2c.6 0 1 .4 1 1v1.300M2.300 3.700l.6 9c0 .8.600 1.300 1.400 1.300h4.400c.8 0 1.400-.5 1.400-1.300l.6-9M4.800 6.200l.2 5.200M6.500 6.200v5.200M8.200 6.200 8 11.400\"/><\/svg>",
+  "bigmic": "<svg width=\"24\" height=\"32\" viewBox=\"0 0 24 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"7.500\" y=\"2\" width=\"9\" height=\"17\" rx=\"4.500\" fill=\"currentColor\"/><path d=\"M3 14.500v1.500a9 9 0 0 0 18 0v-1.500M12 25v5M7 30h10\"/><\/svg>",
+  "back": "<svg width=\"11\" height=\"18\" viewBox=\"0 0 11 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 2 2 9l7 7\"/><\/svg>",
+  "sel": "<svg width=\"21\" height=\"21\" viewBox=\"0 0 21 21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"10.500\" cy=\"10.500\" r=\"9\"/><path d=\"m6.800 11 2.500 2.500 4.600-5.700\"/><\/svg>",
+  "big": "<svg width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"8.200\" cy=\"8.200\" r=\"6.700\"/><path d=\"m13.200 13.200 5.200 5.200\"/><\/svg>",
+  "gear": "<svg width=\"21\" height=\"21\" viewBox=\"0 0 21 21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"10.500\" cy=\"10.500\" r=\"3\"/><path d=\"m9 1.800-.5 2.200-2 .9-2-1.100-1.900 1.900 1.100 2-.9 2-2.100.4v2.600l2.100.5.900 2-1.100 2 1.900 1.900 2-1.100 2 .9.500 2.100h2.600l.5-2.100 2-.9 2 1.100 1.900-1.900-1.100-2 .9-2 2.100-.5v-2.600l-2.100-.4-.9-2 1.100-2-1.900-1.900-2 1.100-2-.9-.5-2.200z\"/><\/svg>",
+  "down": "<svg width=\"16\" height=\"17\" viewBox=\"0 0 16 17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 1.500v9.800M3.800 7.300 8 11.500l4.200-4.200M1.500 15.500h13\"/><\/svg>",
+  "cal": "<svg width=\"15\" height=\"15\" viewBox=\"0 0 15 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"1\" y=\"2.500\" width=\"13\" height=\"11.500\" rx=\"2.500\"/><path d=\"M1 6h13M4.500 1v3M10.500 1v3\"/><\/svg>",
+  "x": "<svg width=\"10\" height=\"10\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m1.500 1.500 7 7M8.500 1.500l-7 7\"/><\/svg>",
+  "tick": "<svg width=\"12\" height=\"10\" viewBox=\"0 0 12 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m1.500 5.300 3 3.200L10.500 1.500\"/><\/svg>",
+  "dots": "<svg width=\"14\" height=\"4\" viewBox=\"0 0 14 4\" fill=\"currentColor\" aria-hidden=\"true\"><circle cx=\"2\" cy=\"2\" r=\"1.400\"/><circle cx=\"7\" cy=\"2\" r=\"1.400\"/><circle cx=\"12\" cy=\"2\" r=\"1.400\"/><\/svg>",
+  "next": "<svg width=\"7\" height=\"12\" viewBox=\"0 0 7 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m1 1 5 5-5 5\"/><\/svg>",
+  "stop": "<svg width=\"17\" height=\"17\" viewBox=\"0 0 17 17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"8.500\" cy=\"8.500\" r=\"7.500\"/><path d=\"m6 6 5 5M11 6l-5 5\"/><\/svg>",
+  "laptop": "<svg width=\"16\" height=\"11\" viewBox=\"0 0 16 11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 1h10c.6 0 1 .4 1 1v6H2V2c0-.6.400-1 1-1zM.700 10h14.600\"/><\/svg>",
+  "sound": "<svg width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 8v4M6.500 5v10M10 2.500v15M13.500 6v8M17 8.500v3\"/><\/svg>",
+  "doc": "<svg width=\"26\" height=\"32\" viewBox=\"0 0 26 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3.500 1.500h12l7 7v19c0 1.700-1 3-2.700 3H3.500c-1.500 0-2.500-1.200-2.500-2.700V4.200c0-1.500 1-2.700 2.500-2.700zM15.500 2v7h7M6.500 15h12M6.500 20h12M6.500 25h7\"/><\/svg>",
+  "bigwave": "<svg width=\"34\" height=\"30\" viewBox=\"0 0 34 30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2 12v6M8 8v14M14 3v24M20 9v12M26 5v20M32 12v6\"/><\/svg>",
+  "vol0": "<svg width=\"8\" height=\"12\" viewBox=\"0 0 8 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 4.300h1.800L5.700 1.800v8.400L2.800 7.700H1z\"/><\/svg>",
+  "mute": "<svg width=\"15\" height=\"12\" viewBox=\"0 0 15 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 4.300h1.800L5.700 1.800v8.400L2.800 7.700H1z\"/><path d=\"m9 4 4 4M13 4 9 8\"/><\/svg>",
+  "pause": "<svg width=\"12\" height=\"13\" viewBox=\"0 0 12 13\" fill=\"currentColor\" aria-hidden=\"true\"><rect x=\"1\" y=\"1\" width=\"3.600\" height=\"11\" rx=\"1\"/><rect x=\"7.400\" y=\"1\" width=\"3.600\" height=\"11\" rx=\"1\"/><\/svg>"
+ },
+ "notes": [
+  {
+   "id": "meeting",
+   "date": "12월 18일 (금) 오전 10:02",
+   "meta": "2026년 12월 18일 (금) 오전 10:02~10:03",
+   "title": "주간 제품 회의",
+   "sec": 47,
+   "order": 50,
+   "tags": [
+    "LOCAL",
+    "CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "이번 주는 새 버전 준비예요. 스크린샷하고 앱 설명은 제가 수요일까지 마무리할게요."
+    },
+    {
+     "who": 1,
+     "s": 9,
+     "text": "베타는 목요일에 시작하죠. 저는 잠금 화면에서 녹음이 끊기지 않는지 볼게요."
+    },
+    {
+     "who": 0,
+     "s": 18,
+     "text": "지난번에 두 시간짜리 녹음에서 한 번 멈췄잖아요. 그것도 같이 봐 주세요."
+    },
+    {
+     "who": 1,
+     "s": 26,
+     "text": "네, 실제로 두 시간 돌려 볼게요. 문제가 있으면 바로 공유 문서에 적고요."
+    },
+    {
+     "who": 2,
+     "s": 35,
+     "text": "온보딩 문구도 그때 같이 확인하면 좋겠어요."
+    },
+    {
+     "who": 0,
+     "s": 40,
+     "text": "좋아요. 큰 문제가 나오면 출시는 하루 이틀 미뤄요."
+    }
+   ],
+   "sp": {
+    "list": [
+     {
+      "id": 0,
+      "name": "민지",
+      "color": 0
+     },
+     {
+      "id": 1,
+      "name": "준호",
+      "color": 1
+     },
+     {
+      "id": 2,
+      "name": "하은",
+      "color": 2
+     }
+    ]
+   },
+   "sum": {
+    "over": "새 버전 출시 일정과 베타 준비를 정했어요.",
+    "keys": [
+     "베타는 목요일에 시작해요",
+     "큰 문제가 나오면 출시를 하루 이틀 미뤄요"
+    ],
+    "todos": [
+     {
+      "t": "스크린샷과 앱 설명 마무리",
+      "w": "민지",
+      "u": "수요일"
+     },
+     {
+      "t": "두 시간 녹음이 끊기지 않는지 확인",
+      "w": "준호",
+      "u": "목요일"
+     }
+    ]
+   },
+   "sum0": {
+    "over": "새 버전 출시 일정과 베타 준비를 정했어요.",
+    "keys": [
+     "베타는 목요일에 시작해요",
+     "큰 문제가 나오면 출시를 하루 이틀 미뤄요"
+    ],
+    "todos": [
+     {
+      "t": "스크린샷과 앱 설명 마무리",
+      "w": "민지",
+      "u": "수요일"
+     },
+     {
+      "t": "두 시간 녹음이 끊기지 않는지 확인",
+      "w": "준호",
+      "u": "목요일"
+     }
+    ]
+   },
+   "alt": [
+    [
+     "스크린샷하고 앱 설명은",
+     "스크린샷이랑 앱 설명은"
+    ],
+    [
+     "베타는 목요일에",
+     "베타 테스트는 목요일에"
+    ],
+    [
+     "온보딩 문구도",
+     "첫 화면 문구도"
+    ]
+   ]
+  },
+  {
+   "id": "cafe",
+   "date": "12월 17일 (목) 오후 4:40",
+   "meta": "2026년 12월 17일 (목) 오후 4:40~4:41",
+   "title": "카페 사장님 인터뷰",
+   "sec": 31,
+   "order": 49,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "가게는 언제 여셨어요?"
+    },
+    {
+     "who": 1,
+     "s": 3,
+     "text": "올해로 육 년째예요. 처음 일 년은 손님보다 제가 커피를 더 많이 마셨어요."
+    },
+    {
+     "who": 0,
+     "s": 13,
+     "text": "손님들이 제일 많이 묻는 건 뭐예요?"
+    },
+    {
+     "who": 1,
+     "s": 17,
+     "text": "원두를 어디서 받느냐고요. 그래서 아예 계산대 옆에 적어 뒀어요. 그래도 물어보세요."
+    }
+   ],
+   "sp": {
+    "list": [
+     {
+      "id": 0,
+      "name": "나",
+      "color": 0
+     },
+     {
+      "id": 1,
+      "name": "사장님",
+      "color": 1
+     }
+    ]
+   },
+   "sum": {
+    "over": "육 년째 카페를 운영하는 사장님과 나눈 이야기예요.",
+    "keys": [
+     "손님은 원두를 어디서 받는지 가장 많이 물어요",
+     "원두 정보를 계산대 옆에 적어 두었어요"
+    ],
+    "todos": [
+     {
+      "t": "원두 농장 이름 다시 확인",
+      "w": "나",
+      "u": "이번 주"
+     }
+    ]
+   },
+   "sum0": {
+    "over": "육 년째 카페를 운영하는 사장님과 나눈 이야기예요.",
+    "keys": [
+     "손님은 원두를 어디서 받는지 가장 많이 물어요",
+     "원두 정보를 계산대 옆에 적어 두었어요"
+    ],
+    "todos": [
+     {
+      "t": "원두 농장 이름 다시 확인",
+      "w": "나",
+      "u": "이번 주"
+     }
+    ]
+   },
+   "alt": [
+    [
+     "육 년째예요",
+     "6년째예요"
+    ],
+    [
+     "일 년은",
+     "1년은"
+    ]
+   ]
+  },
+  {
+   "id": "class",
+   "date": "12월 16일 (수) 오전 10:00",
+   "meta": "2026년 12월 16일 (수) 오전 10:00~10:01",
+   "title": "행동경제학 강의 3주차",
+   "sec": 38,
+   "order": 48,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "오늘은 손실 회피와 기준점 효과를 다룹니다. 같은 금액이라도 잃는 고통이 얻는 기쁨보다 두 배쯤 크게 느껴집니다."
+    },
+    {
+     "who": 0,
+     "s": 14,
+     "text": "처음 본 숫자가 이후의 판단을 끌고 갑니다. 정가를 먼저 보여 주고 할인가를 붙이는 게 그래서 먹힙니다."
+    },
+    {
+     "who": 0,
+     "s": 27,
+     "text": "다음 주까지 최근에 산 물건 하나를 골라서, 어떤 숫자를 먼저 봤는지 적어 오세요."
+    }
+   ],
+   "sp": null,
+   "sum": {
+    "over": "손실 회피와 기준점 효과를 배웠어요.",
+    "keys": [
+     "잃는 고통은 얻는 기쁨보다 두 배쯤 커요",
+     "처음 본 숫자가 이후 판단에 영향을 줘요"
+    ],
+    "todos": [
+     {
+      "t": "최근에 산 물건과 먼저 본 숫자 적기",
+      "w": "나",
+      "u": "다음 주"
+     }
+    ]
+   },
+   "sum0": {
+    "over": "손실 회피와 기준점 효과를 배웠어요.",
+    "keys": [
+     "잃는 고통은 얻는 기쁨보다 두 배쯤 커요",
+     "처음 본 숫자가 이후 판단에 영향을 줘요"
+    ],
+    "todos": [
+     {
+      "t": "최근에 산 물건과 먼저 본 숫자 적기",
+      "w": "나",
+      "u": "다음 주"
+     }
+    ]
+   },
+   "alt": [
+    [
+     "두 배쯤",
+     "2배쯤"
+    ],
+    [
+     "먹힙니다",
+     "통합니다"
+    ]
+   ]
+  },
+  {
+   "id": "trip",
+   "date": "12월 14일 (월) 오전 7:41",
+   "meta": "2026년 12월 14일 (월) 오전 7:41",
+   "title": "여행 준비",
+   "sec": 9,
+   "order": 47,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "숙소는 역에서 걸어갈 수 있는 곳으로 잡고 첫날 저녁은 시장에서 먹자. 우산이랑 보조 배터리 꼭 챙기기."
+    }
+   ],
+   "sp": null,
+   "sum": null,
+   "sum0": {
+    "over": "숙소와 첫날 저녁, 챙길 물건을 정했어요.",
+    "keys": [
+     "숙소는 역에서 걸어갈 수 있는 곳"
+    ],
+    "todos": [
+     {
+      "t": "우산과 보조 배터리 챙기기",
+      "w": "나",
+      "u": ""
+     }
+    ]
+   },
+   "alt": [
+    [
+     "보조 배터리",
+     "보조배터리"
+    ]
+   ]
+  }
+ ],
+ "fresh": [
+  {
+   "title": "",
+   "date": "12월 20일 (일) 오후 3:05",
+   "meta": "2026년 12월 20일 (일) 오후 3:05",
+   "sec": 9,
+   "order": 99,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "금요일 워크숍은 성수동에서 하기로 했어요. 점심은 하은 님이 예약해 주시고, 저는 몇 명 오는지 수요일까지 확인할게요."
+    }
+   ],
+   "sp": null,
+   "sum": null,
+   "sum0": {
+    "over": "금요일 워크숍 장소와 준비할 일을 정했어요.",
+    "keys": [
+     "워크숍은 성수동에서 해요"
+    ],
+    "todos": [
+     {
+      "t": "점심 예약",
+      "w": "하은",
+      "u": "금요일"
+     },
+     {
+      "t": "참석 인원 확인",
+      "w": "나",
+      "u": "수요일"
+     }
+    ]
+   },
+   "alt": [
+    [
+     "몇 명 오는지",
+     "인원이 몇 명인지"
+    ]
+   ]
+  },
+  {
+   "title": "",
+   "date": "12월 20일 (일) 오후 3:05",
+   "meta": "2026년 12월 20일 (일) 오후 3:05",
+   "sec": 9,
+   "order": 99,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "화분은 일주일에 한 번만 물을 주세요. 창가 쪽은 흙이 빨리 마르니까 한 번 만져 보시고요."
+    },
+    {
+     "who": 1,
+     "s": 0,
+     "text": "네, 토요일마다 확인할게요. 우편물은 경비실에 맡겨 둘까요?"
+    },
+    {
+     "who": 0,
+     "s": 0,
+     "text": "그렇게 해 주시면 좋죠. 다음 주 수요일에 돌아와요."
+    }
+   ],
+   "sp": null,
+   "sum": null,
+   "sum0": {
+    "over": "집을 비우는 동안 부탁할 일을 정리했어요.",
+    "keys": [
+     "화분은 일주일에 한 번 물을 줘요",
+     "다음 주 수요일에 돌아와요"
+    ],
+    "todos": [
+     {
+      "t": "토요일마다 화분 흙 확인",
+      "w": "이웃",
+      "u": "토요일"
+     },
+     {
+      "t": "우편물 경비실에 맡기기",
+      "w": "이웃",
+      "u": ""
+     }
+    ]
+   },
+   "alt": [
+    [
+     "한 번만",
+     "한 번씩만"
+    ]
+   ]
+  }
+ ],
+ "files": [
+  {
+   "title": "동아리 회의",
+   "date": "12월 20일 (일) 오후 3:05",
+   "meta": "2026년 12월 20일 (일) 오후 3:05",
+   "sec": 24,
+   "order": 99,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "공연은 3월 14일로 확정이에요. 대관료는 제가 오늘 보낼게요."
+    },
+    {
+     "who": 1,
+     "s": 0,
+     "text": "그럼 포스터는 다음 주까지 만들게요."
+    },
+    {
+     "who": 0,
+     "s": 0,
+     "text": "좋아요. 단체 사진은 제가 골라서 보낼게요."
+    }
+   ],
+   "sp": null,
+   "sum": null,
+   "sum0": {
+    "over": "공연 날짜를 확정하고 준비할 일을 나눴어요.",
+    "keys": [
+     "공연은 3월 14일이에요"
+    ],
+    "todos": [
+     {
+      "t": "대관료 보내기",
+      "w": "나",
+      "u": "오늘"
+     },
+     {
+      "t": "포스터 만들기",
+      "w": "",
+      "u": "다음 주"
+     }
+    ]
+   },
+   "alt": [],
+   "file": "동아리 회의.m4a"
+  },
+  {
+   "title": "산책하며 메모",
+   "date": "12월 20일 (일) 오후 3:05",
+   "meta": "2026년 12월 20일 (일) 오후 3:05",
+   "sec": 12,
+   "order": 99,
+   "tags": [
+    "LOCAL",
+    "NO CTX",
+    "LLM"
+   ],
+   "turns": [
+    {
+     "who": 0,
+     "s": 0,
+     "text": "새 글의 첫 문장은 비 오는 정류장으로 시작하자. 제목은 나중에 정하고 이번 주에는 세 쪽만 쓰기."
+    }
+   ],
+   "sp": null,
+   "sum": null,
+   "sum0": {
+    "over": "새 글의 시작과 이번 주 분량을 정했어요.",
+    "keys": [
+     "비 오는 정류장에서 시작해요"
+    ],
+    "todos": [
+     {
+      "t": "세 쪽 쓰기",
+      "w": "나",
+      "u": "이번 주"
+     }
+    ]
+   },
+   "alt": [],
+   "file": "산책하며 메모.m4a"
+  }
+ ],
+ "colors": [
+  "var(--sp1)",
+  "var(--sp2)",
+  "var(--sp3)",
+  "var(--sp4)",
+  "var(--sp5)"
+ ],
+ "version": "1.7.0",
+ "privacy": "/ko/privacy/",
+ "support": "/ko/support/",
+ "mics": [
+  "시스템 기본값 (MacBook Pro 마이크)",
+  "MacBook Pro 마이크",
+  "AirPods Pro"
+ ],
+ "models": {
+  "mac": [
+   "Apple 음성 인식",
+   "whisper-large-v3",
+   "Qwen3-ASR 0.6B"
+  ],
+  "ios": [
+   "Apple 음성 인식",
+   "whisper-large-v3"
+  ],
+  "cloud": [
+   "whisper-large-v3-turbo"
+  ]
+ }
+}</script></div>
+<div class="watch"><i class="body"></i><i class="crown"></i><div class="face"><span class="now" aria-hidden="true">9:41</span><button type="button" class="wbtn" aria-label="녹음 시작" data-start="녹음 시작" data-stop="녹음 멈춤"></button><div class="wtext"><span>녹음 파일은 iPhone에 저장돼요.</span><time>0:00</time></div></div></div></div></div></section>
+<main id="features">
+<section class="part pin said-demo" data-as="said"><div class="stick"><div class="one"><div class="words">
+<h2>군말을 빼고 다듬어요</h2>
+<p>‘어’, ‘그러니까’ 같은 말을 지우고 문장을 정리해요. 말한 그대로의 글도 노트에 남아요.</p><small class="goes">Mac, iPhone, iPad. 클라우드 AI를 쓸 때: 녹음 오디오, 전사문, 사용자 지정 어휘, 지시문. Mac에서 컨텍스트를 켜면 화면 맥락도</small></div>
+<div class="twoway" role="radiogroup" aria-label="군말을 빼고 다듬어요"><label><input type="radio" name="as" value="said" checked><span>말한 그대로</span></label><label><input type="radio" name="as" value="tidy"><span>다듬은 글</span></label></div>
+<p class="quote"><s>어 그러니까 </s>금요일 워크숍은 성수동에서 하기로 했어요. <s>음 뭐지 그 </s>점심은 누가 예약할까요? 제가 내일까지 예약할게요. <s>아 맞다 </s>저는 몇 명 오는지 수요일까지 확인할게요. 발표 자료는 제가 목요일까지 정리할게요.</p></div></div></section>
+<section class="part pin" id="who"><div class="stick"><div class="side-by"><div class="words">
+<h2>누가 말했는지 나눠요</h2>
+<p>여럿이 나눈 대화에서 화자를 찾아요. 이름은 한 번만 적으면 그 사람이 한 말에 모두 붙어요.</p><small class="goes">최대 8명까지 나눠요. Mac(Apple silicon, macOS 14 이상), iPhone, iPad. 외부 전송 없음</small></div>
+<div class="room"><div class="sheet who-demo" data-at="plain" data-names="수아|하은|준호"><div class="names"><label style="--c:var(--sp1)"><input data-n="0" value="화자 1" size="8" maxlength="14" spellcheck="false" autocomplete="off" aria-label="화자 1"></label><label style="--c:var(--sp2)"><input data-n="1" value="화자 2" size="8" maxlength="14" spellcheck="false" autocomplete="off" aria-label="화자 2"></label><label style="--c:var(--sp3)"><input data-n="2" value="화자 3" size="8" maxlength="14" spellcheck="false" autocomplete="off" aria-label="화자 3"></label></div>
+<div class="talk">
+<p data-who="0" style="--c:var(--sp1)"><b>화자 1</b><span>금요일 워크숍은 성수동에서 하기로 했어요. 점심은 누가 예약할까요?</span></p>
+<p data-who="1" style="--c:var(--sp2)"><b>화자 2</b><span>제가 내일까지 예약할게요.</span></p>
+<p data-who="0" style="--c:var(--sp1)"><b>화자 1</b><span>저는 몇 명 오는지 수요일까지 확인할게요.</span></p>
+<p data-who="2" style="--c:var(--sp3)"><b>화자 3</b><span>발표 자료는 제가 목요일까지 정리할게요.</span></p></div>
+<div class="act"><button type="button" class="find-who" data-busy="화자 나누는 중..."><svg width="19" height="13" viewBox="0 0 19 13" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="3.800" r="2.600"/><circle cx="13.600" cy="3.800" r="2.600"/><path d="M1 12c0-2.300 2-3.700 5-3.700s4.600 1.400 4.600 3.700zM12.300 8.500c3.500-.6 5.700.9 5.700 3.500h-4.700"/></svg><span>화자 나누기</span></button><small>이름을 바꿔 보세요.</small></div></div></div></div></div></section>
+<section class="part pin" id="summary"><div class="stick"><div class="sumup"><div class="words mid">
+<h2>할 일까지 정리해요</h2>
+<p>개요와 핵심 내용을 쓰고, 할 일에는 맡은 사람과 날짜를 붙여요.</p><small class="goes">Mac, iPhone, iPad. 클라우드 AI를 쓸 때: 전사문, 화자 이름</small></div>
+<div class="heard"><div class="turns2">
+<p style="--c:var(--sp1)"><b data-owner="0">수아</b><span>금요일 워크숍은 <mark data-at="0.38">성수동에서 하기로 했어요</mark>. 점심은 누가 예약할까요?</span></p>
+<p style="--c:var(--sp2)"><b data-owner="1">하은</b><span>제가 <mark data-at="0.5">내일까지 예약할게요</mark>.</span></p>
+<p style="--c:var(--sp1)"><b data-owner="0">수아</b><span>저는 <mark data-at="0.62">몇 명 오는지 수요일까지 확인할게요</mark>.</span></p>
+<p style="--c:var(--sp3)"><b data-owner="2">준호</b><span>발표 자료는 제가 <mark data-at="0.74">목요일까지 정리할게요</mark>.</span></p></div>
+<div class="scard">
+<p class="making" data-at=".1" data-out=".27">요약을 만드는 중…</p><h4 data-at=".28">개요</h4>
+<p class="over" data-at=".28">금요일 워크숍 장소와 준비할 일을 정했어요.</p><h4 data-at=".4">핵심 내용</h4>
+<p class="key" data-at=".4">워크숍은 성수동에서 해요</p><h4 data-at=".52">할 일</h4><div class="todo" data-at="0.52"><button type="button" class="box" aria-pressed="false" aria-label="점심 예약"></button><span><b>점심 예약</b><small><span data-owner="1">하은</span>, 내일</small></span></div><div class="todo" data-at="0.64"><button type="button" class="box" aria-pressed="false" aria-label="참석 인원 확인"></button><span><b>참석 인원 확인</b><small><span data-owner="0">수아</span>, 수요일</small></span></div><div class="todo" data-at="0.76"><button type="button" class="box" aria-pressed="false" aria-label="발표 자료 정리"></button><span><b>발표 자료 정리</b><small><span data-owner="2">준호</span>, 목요일</small></span></div></div></div></div></div></section>
+<section class="part pin" id="dictation"><div class="stick"><div class="one"><div class="words mid">
+<h2>Mac에서는 어느 앱에서나 말로 써요</h2>
+<p>fn 키를 누른 채 말하고 손을 떼면 커서 자리에 글이 들어가요.</p><small class="goes">클라우드 AI를 쓸 때: 말한 오디오, 전사문, 사용자 지정 어휘, 지시문. 컨텍스트를 켜면 화면 맥락도</small></div>
+<div class="desk" data-at="" data-lines="[&quot;지수 님, 금요일 워크숍 장소가 성수동으로 정해졌어요.&quot;, &quot;점심은 하은 님이 예약하기로 했고, 시작은 열 시예요.&quot;, &quot;혹시 못 드시는 음식이 있으면 수요일까지 알려 주세요.&quot;]"><div class="pill" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="mail"><div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+<dl><dt>받는 사람</dt><dd>지수</dd><dt>제목</dt><dd>금요일 워크숍</dd></dl>
+<p aria-live="polite"><span class="typed-in"></span><i class="caret"></i></p></div>
+<div class="hold"><button type="button" class="fn" aria-label="fn 키를 누르고 있기"><svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><circle cx="8.500" cy="8.500" r="7"/><ellipse cx="8.500" cy="8.500" rx="3.200" ry="7"/><path d="M1.500 8.500h14M2.500 5h12M2.500 12h12"/></svg><span>fn</span></button>
+<p class="desk-tip" role="status" data-talk="듣고 있어요. 손을 떼면 글이 들어가요." data-short="말하는 동안 누르고 있어야 해요." data-write="받아쓰는 중이에요." data-again="한 번 더 눌러 이어서 말해 보세요." data-end="처음부터 다시 해 볼 수도 있어요.">fn 키를 꾹 눌러 보세요.</p></div></div></div></div></section>
+<section class="part pin show" id="data"><div class="stick"><div class="showcase">
+<h2 class="unseen">기능</h2>
+<ul class="names2">
+<li><button type="button" aria-expanded="true" aria-controls="fx0">녹음</button><div class="more" id="fx0"><div>
+<p>마이크, 컴퓨터에서 나는 소리, 둘을 함께 녹음해요.</p><small>Mac, iPhone, iPad, Apple Watch. 컴퓨터 소리는 Mac에서만</small><small class="goes">외부 전송 없음</small></div></div></li>
+<li><button type="button" aria-expanded="false" aria-controls="fx1">파일 가져오기</button><div class="more" id="fx1"><div>
+<p>가지고 있는 오디오나 동영상 파일도 글로 옮겨요.</p><small>Mac, iPhone, iPad</small><small class="goes">클라우드 AI를 쓸 때: 파일의 오디오</small></div></div></li>
+<li id="calendar"><button type="button" aria-expanded="false" aria-controls="fx2">캘린더</button><div class="more" id="fx2"><div>
+<p>회의 전에 알려 주고, 일정 이름을 노트 제목으로 추천해요. 일정은 읽기만 해요.</p><small>Mac(Apple, Google 캘린더), iPhone, iPad(기기에 있는 캘린더)</small><small class="goes">외부 전송 없음</small></div></div></li>
+<li><button type="button" aria-expanded="false" aria-controls="fx3">iCloud 동기화</button><div class="more" id="fx3"><div>
+<p>노트와 녹음을 내 기기끼리 같게 맞춰요. 직접 켜야 시작해요.</p><small>Mac(macOS 14 이상), iPhone, iPad</small><small class="goes">내 비공개 iCloud로: 노트(맞춘 일정 포함), 녹음</small></div></div></li>
+<li><button type="button" aria-expanded="false" aria-controls="fx4">AI 도구 연결</button><div class="more" id="fx4"><div>
+<p>Claude Code 같은 도구가 노트를 읽고 녹음을 시작해요. 직접 켜야 시작해요.</p><small>Mac</small><small class="goes">연결한 도구로: 노트 내용(맞춘 일정 포함), 녹음 중에 적어 둔 화면 맥락</small></div></div></li>
+<li><button type="button" aria-expanded="false" aria-controls="fx5">저장과 공유</button><div class="more" id="fx5"><div>
+<p>전사문과 요약은 텍스트나 Markdown으로, 녹음은 오디오 파일로 저장해요.</p><small>Mac, iPhone, iPad</small><small class="goes">직접 고른 곳으로: 직접 고른 파일</small></div></div></li></ul><div class="stage" aria-hidden="true"><div class="sc sc-rec on"><div class="rcard"><div class="rtop"><span class="rdot"></span><time data-clock>0:00</time></div><div class="rwave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<ul>
+<li data-pick="0"><svg width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.500 5.300 3 3.200L10.500 1.500"/></svg><span>마이크</span></li>
+<li data-pick="1"><svg width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.500 5.300 3 3.200L10.500 1.500"/></svg><span>시스템 오디오</span></li>
+<li data-pick="2"><svg width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.500 5.300 3 3.200L10.500 1.500"/></svg><span>마이크 + 시스템 오디오</span></li></ul></div></div><div class="sc sc-file"><div class="tcard"><div class="tfile"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8v4M6.500 5v10M10 2.500v15M13.500 6v8M17 8.500v3"/></svg><b>워크숍 회의.m4a</b><small>12:48</small></div><div class="tbar" data-at="0" data-out=".62"><span>전사 중...</span><i><u></u></i><em data-pct>0%</em></div><div class="ttext">
+<p data-at="0.64">금요일 워크숍은 성수동에서 하기로 했어요.</p>
+<p data-at="0.74">점심은 누가 예약할까요?</p>
+<p data-at="0.84">제가 내일까지 예약할게요.</p></div></div></div><div class="sc sc-cal"><div class="remind" data-at=".1" data-out=".52"><span><b>회의가 5분 후 시작돼요</b><small>워크숍 회의</small></span><em>녹음 시작</em></div><div class="ncard"><div class="sugg" data-at=".56" data-out=".84"><svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="2.500" width="13" height="11.500" rx="2.500"/><path d="M1 6h13M4.500 1v3M10.500 1v3"/></svg><span><b>워크숍 회의</b><small>캘린더 추천 제목</small></span><em>적용</em></div><h4><span data-out=".84" data-at="0" class="ghost">12월 18일 (금) 오전 10:02</span><span data-at=".84">워크숍 회의</span></h4><div class="lines"><i></i><i></i><i></i><i></i></div></div></div><div class="sc sc-sync"><div class="mini mac"><div class="dots"><i></i><i></i><i></i></div><div class="nrow hot"><b>워크숍 회의</b><i></i><i></i></div><div class="nrow "><b>카페 사장님 인터뷰</b><i></i><i></i></div><div class="nrow "><b>행동경제학 강의 3주차</b><i></i><i></i></div></div><div class="mini tele"><div class="isl"></div><div class="nrow hot land" data-at=.58><b>워크숍 회의</b><i></i><i></i></div><div class="nrow "><b>카페 사장님 인터뷰</b><i></i><i></i></div><div class="nrow "><b>행동경제학 강의 3주차</b><i></i><i></i></div></div><div class="fly"><div class="nrow hot"><b>워크숍 회의</b><i></i><i></i></div></div></div><div class="sc sc-ai"><div class="term"><div class="dots"><i></i><i></i><i></i></div>
+<p class="q"><span>&gt;</span> <span data-type="지난 회의에서 누가 뭘 하기로 했지?"></span></p>
+<p class="tool" data-at=".46">quill · list_notes, get_note</p>
+<p data-at="0.58">워크숍 회의에서 세 가지를 정했어요.</p>
+<p data-at="0.68">1. 점심 예약: 하은, 내일</p>
+<p data-at="0.78">2. 참석 인원 확인: 수아, 수요일</p>
+<p data-at="0.88">3. 발표 자료 정리: 준호, 목요일</p></div></div><div class="sc sc-save"><div class="files3"><div class="filec" data-at="0.12"><svg width="26" height="32" viewBox="0 0 26 32" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 1.500h12l7 7v19c0 1.700-1 3-2.700 3H3.500c-1.500 0-2.500-1.200-2.500-2.700V4.200c0-1.500 1-2.700 2.500-2.700zM15.500 2v7h7M6.500 15h12M6.500 20h12M6.500 25h7"/></svg><b>워크숍 회의.md</b></div><div class="filec" data-at="0.34"><svg width="26" height="32" viewBox="0 0 26 32" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 1.500h12l7 7v19c0 1.700-1 3-2.700 3H3.500c-1.500 0-2.500-1.200-2.500-2.700V4.200c0-1.500 1-2.700 2.500-2.700zM15.500 2v7h7M6.500 15h12M6.500 20h12M6.500 25h7"/></svg><b>워크숍 회의-summary.md</b></div><div class="filec" data-at="0.56"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8v4M6.500 5v10M10 2.500v15M13.500 6v8M17 8.500v3"/></svg><b>워크숍 회의.wav</b></div></div></div></div></div></div></section>
+<section class="part pin" id="get"><div class="stick"><div class="one"><div class="gather" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><img src="/assets/icon-180.png" alt="" width="88" height="88"></div><div class="words mid">
+<h2>다운로드</h2></div>
+<div class="downs"><div><h3>컴퓨터</h3>
+<ul>
+<li><div><b>Mac</b><span>macOS 13 이상, 무료</span></div><a class="dl" href="https://github.com/woosublee/quill/releases/latest/download/Quill.dmg">Mac용 다운로드</a></li>
+<li><div><b>Windows</b><span>Windows 11</span></div><em>준비 중</em></li></ul></div><div><h3>휴대폰, 태블릿, 시계</h3>
+<ul>
+<li><div><b>iPhone, iPad, Apple Watch</b><span>iOS 17 이상, 무료</span></div><a class="store" href="https://apps.apple.com/kr/app/id6823384148"><img src="/assets/app-store-ko.svg" alt="App Store에서 다운로드하기" height="48"></a></li>
+<li><div><b>안드로이드</b><span>Android 10 이상</span></div><em>준비 중</em></li></ul></div></div></div></div></section>
+</main>
+<footer>
+<p class="small">클라우드 AI는 본인의 API 키를 넣고 업체마다 허락한 뒤에만 써요. Quill은 녹음이나 노트를 받는 서버를 운영하지 않아요.</p><span>© 2026 Quill</span><nav><a href="/ko/privacy/">개인정보처리방침</a><a href="/ko/terms/">이용약관</a><a href="/ko/support/">지원</a><a href="https://github.com/woosublee/quill">Mac 소스 코드</a></nav></footer>
+<script src="/assets/app.js"></script>
+<script src="/assets/devices.js"></script>
+<script src="/assets/wave.js"></script>
+<script src="/assets/more.js"></script>
+<script src="/assets/scroll.js"></script>
+<script src="/assets/theme.js"></script></body></html>
