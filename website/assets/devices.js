@@ -10,7 +10,7 @@
   // Every device keeps its real proportions; only its scale follows the page.
   function scale() {
     var x = innerWidth, y = innerHeight, fit = function (lo, v, hi) { return Math.max(lo, Math.min(hi, v)); };
-    var z = { computer: Math.min((x - 28) / 1100, fit(0.78, (y - 270 - Math.min(y, 1200) * 0.155) / 720, 1)), tablet: Math.min((x - 48) / 1180, fit(0.7, (y - 400) / 840, 0.82)), phone: x < 640 ? Math.min(0.84, (x - 50) / 402) : fit(0.68, (y - 400) / 892, 0.84), watch: 1 }[current];
+    var z = { computer: Math.min((x - 28) / 1100, fit(0.74, (y - 270 - Math.min(y, 1200) * 0.155) / 720, 1)), tablet: Math.min((x - 48) / 1180, fit(0.64, (y - 400) / 840, 0.82)), phone: x < 640 ? Math.min(0.84, (x - 50) / 402) : fit(0.68, (y - 400) / 892, 0.84), watch: 1 }[current];
     dev.style.setProperty('--z', z.toFixed(4));
   }
   function wear(id) {

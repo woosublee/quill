@@ -62,6 +62,22 @@
   }
   function ask() { if (!queued) { queued = true; requestAnimationFrame(run); } }
   function to(s, q) { var r = s.el.getBoundingClientRect(); scrollTo({ top: scrollY + r.top + (r.height - innerHeight) * q, behavior: 'smooth' }); }
+  // The download button scrolls down to the downloads, slowing as it arrives so their
+  // sound is seen coming together. Any touch of the page takes over.
+  var gliding = 0;
+  function halt() { cancelAnimationFrame(gliding); gliding = 0; }
+  function glide(s) {
+    halt(); var from = scrollY, began = performance.now(), r = s.el.getBoundingClientRect(), goal = Math.min(from + r.top + (s.on ? (r.height - innerHeight) * s.end : 0), document.documentElement.scrollHeight - innerHeight);
+    gliding = requestAnimationFrame(function step(now) {
+      var t = clamp((now - began) / 1600), k = t < 0.4 ? 6.25 * t * t * t : 1 - 0.6 * Math.pow((1 - t) / 0.6, 3);
+      scrollTo({ top: from + (goal - from) * k, behavior: 'instant' }); gliding = t < 1 ? requestAnimationFrame(step) : 0;
+    });
+  }
+  ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate'].forEach(function (n) { addEventListener(n, halt, { passive: true }); });
+  document.querySelector('header .go').addEventListener('click', function (e) {
+    if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); if (location.hash !== '#get') history.pushState(null, '', '#get'); scenes[5].el.focus({ preventScroll: true }); glide(scenes[5]);
+  });
   // The switch and the button go where scrolling would.
   said.addEventListener('change', function (e) { if (!scenes[1].on) return; e.stopImmediatePropagation(); to(scenes[1], e.target.value === 'tidy' ? scenes[1].end : 0.02); }, true);
   who.addEventListener('click', function (e) { if (!scenes[0].on || !e.target.closest('.find-who')) return; e.stopPropagation(); if (who.dataset.at === 'plain') to(scenes[0], 0.9); }, true);
