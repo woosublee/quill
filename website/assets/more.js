@@ -33,7 +33,7 @@
   var said = document.querySelector('.said-demo'); said.addEventListener('change', function (e) { said.dataset.as = e.target.value; });
 
   // What Quill does: pieces of the app, each played from 0 to 1.
-  var show = document.querySelector('.show'), box = document.querySelector('.sumup'), heads = all('.names2 button', show), acts = all('.sc', show), now = -1, run = 0;
+  var show = document.querySelector('.show'), box = document.querySelector('.sumup'), asks = document.querySelector('.asks'), knows = document.querySelector('.knows'), heads = all('.names2 button', show), acts = all('.sc', show), now = -1, run = 0;
   all('.rwave i', show).forEach(function (b, i) { b.style.setProperty('--h', (4 + 46 * Math.abs(Math.sin(i * 1.43) * Math.cos(i * 0.51 + 0.4))).toFixed(1) + 'px'); b.style.setProperty('--i', i); });
   function play(i, p) {
     if (i !== now) { now = i; heads.forEach(function (h, k) { h.setAttribute('aria-expanded', k === i); h.parentNode.classList.toggle('on', k === i); }); acts.forEach(function (a, k) { a.classList.toggle('on', k === i); a.classList.toggle('past', k < i); }); }
@@ -42,13 +42,14 @@
   function pose(a, p) {
     a.style.setProperty('--p', p.toFixed(4));
     all('[data-at]', a).forEach(function (e) { e.classList.toggle('in', p >= +e.dataset.at && !(e.dataset.out && p >= +e.dataset.out)); });
-    all('[data-type]', a).forEach(function (e) { var s = e.dataset.type; e.textContent = s.slice(0, Math.round(Math.min(1, p / 0.4) * s.length)); });
+    all('[data-cut]', a).forEach(function (e) { e.classList.toggle('cut', p >= +e.dataset.cut); }); all('[data-lit]', a).forEach(function (e) { e.classList.toggle('lit', p >= +e.dataset.lit); });
+    all('[data-type]', a).forEach(function (e) { var s = e.dataset.type; e.textContent = s.slice(0, Math.round(Math.min(1, p / (+e.dataset.span || 0.4)) * s.length)); });
     all('[data-pct]', a).forEach(function (e) { var v = Math.min(99, Math.round(p / 0.62 * 100)); e.textContent = v + '%'; e.previousElementSibling.firstChild.style.width = v + '%'; });
     all('[data-pick]', a).forEach(function (e) { e.classList.toggle('in', +e.dataset.pick === Math.min(2, Math.floor(p * 3))); }); all('[data-clock]', a).forEach(function (e) { e.textContent = '0:' + ('0' + Math.floor(p * 42)).slice(-2); });
   }
   // Pressed by hand, it plays by itself.
   function roll(i) { cancelAnimationFrame(run); if (still) return play(i, 1); var from = performance.now(); (function go(t) { var p = Math.min(1, Math.max(0, t - from) / 2600); play(i, p); if (p < 1) run = requestAnimationFrame(go); })(from); }
-  heads.forEach(function (h, i) { h.addEventListener('click', function () { roll(i); }); }); play(0, still ? 1 : 0); pose(box, still ? 1 : 0);
+  heads.forEach(function (h, i) { h.addEventListener('click', function () { roll(i); }); }); play(0, still ? 1 : 0); [box, asks, knows].forEach(function (b) { pose(b, still ? 1 : 0); });
   box.addEventListener('click', function (e) { var b = e.target.closest('.box'); if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); });
   // An address the first site had: it opens the calendar's own act.
   function named2() { if (location.hash === '#calendar') roll(2); }
@@ -75,7 +76,7 @@
   key.addEventListener('keyup', function (e) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); up(); } });
 
   window.QuillTry = {
-    who: function (s, known) { timers.forEach(clearTimeout); timers = []; stage(s, known); }, name: type, letters: egs.join('').length, turns: rows.length, lines: lines.length, show: function (i, p) { cancelAnimationFrame(run); play(i, p); }, acts: acts.length, sum: function (p) { pose(box, p); },
+    who: function (s, known) { timers.forEach(clearTimeout); timers = []; stage(s, known); }, name: type, letters: egs.join('').length, turns: rows.length, lines: lines.length, show: function (i, p) { cancelAnimationFrame(run); play(i, p); }, acts: acts.length, sum: function (p) { pose(box, p); }, ask: function (p) { pose(asks, p); }, ai: function (p) { pose(knows, p); },
     // Not while someone is holding the key themselves.
     desk: function (p, n) { if (from || busy) return false; phase(p); text(n); tip.textContent = p ? tip.dataset[p] : n ? n === lines.length ? tip.dataset.end : tip.dataset.again : first; return true; }
   };

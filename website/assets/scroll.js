@@ -1,4 +1,4 @@
-// Six scenes stop in the window and play as you scroll, forwards and back, with
+// Eight scenes stop in the window and play as you scroll, forwards and back, with
 // a moment to look at the start and the end. A scene too tall for the window
 // doesn't stop: it is worked by hand, as everything is with Reduce Motion.
 (function () {
@@ -30,7 +30,9 @@
     } },
     { el: document.getElementById('summary'), long: 3.8, end: 0.95, play: function (q) { T.sum(part(q, 0.04, 0.9)); } },
     // The downloads are there all along; only the sound above them moves.
-    { el: document.getElementById('get'), long: 2.9, end: 0.9, play: function (q) { gathered(part(q, 0.05, 0.82)); } }
+    { el: document.getElementById('get'), long: 2.9, end: 0.9, play: function (q) { gathered(part(q, 0.05, 0.82)); } },
+    { el: document.getElementById('ask'), long: 3.2, end: 0.95, play: function (q) { T.ask(part(q, 0.08, 0.86)); } },
+    { el: document.getElementById('ai'), long: 4.6, end: 0.95, play: function (q) { T.ai(part(q, 0.07, 0.9)); } }
   ];
   // A scene that no longer stops goes back to being worked by hand, from its start.
   function hands() {
@@ -54,7 +56,7 @@
   function run() {
     queued = false; var H = innerHeight, p = clamp(scrollY / Math.max(1, hero.offsetHeight));
     shore.style.transform = p ? 'translateY(' + (p * 46).toFixed(1) + 'px) scale(' + (1 - p * 0.07).toFixed(4) + ')' : '';
-    scenes.forEach(function (s, i) { var r = s.el.getBoundingClientRect(), q; if (!s.on) { if (i > 2 && i < 5 && !s.hand) { var m = s.el.getBoundingClientRect(); s.play(part(H * 0.45 - m.top, 0, m.height * 0.8)); } return; } q = clamp(-r.top / Math.max(1, r.height - H)); s.q = q; s.play(q); });
+    scenes.forEach(function (s, i) { var r = s.el.getBoundingClientRect(), q; if (!s.on) { if (i > 2 && i !== 5 && !s.hand) { var m = s.el.getBoundingClientRect(); s.play(part(H * 0.45 - m.top, 0, m.height * 0.8)); } return; } q = clamp(-r.top / Math.max(1, r.height - H)); s.q = q; s.play(q); });
     if (!scenes[5].on) { var G = gather.getBoundingClientRect(); gathered(part(H - G.top, G.height * 0.9, Math.min(H * 0.72, H - G.top + document.documentElement.scrollHeight - H - scrollY - 30))); }
     var d = desk.parentNode.parentNode.parentNode.getBoundingClientRect(); desk.style.setProperty('--in', (1 - Math.pow(1 - part(H - d.top, 0, H * 0.95), 3)).toFixed(4));
   }
