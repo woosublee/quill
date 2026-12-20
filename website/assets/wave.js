@@ -22,7 +22,7 @@
     };
   }
   var tape = [], say = voice(11); while (tape.length < 1400) tape.push(say());
-  var take = null, on = 0;   // what is being heard now: its levels, newest last, and how far it has come
+  var take = null, playing = false, on = 0;   // what is being heard now: its levels, newest last, and how far it has come
   function bar(x, v, a, red) { var b = Math.max(2, v * TALL); g.fillStyle = red ? 'rgb(255 59 48 / ' + a.toFixed(3) + ')' : 'rgb(' + ink + ' / ' + a.toFixed(3) + ')'; g.beginPath(); g.roundRect(x - 0.75, mid - b / 2, 1.5, b, 0.75); g.fill(); }
   function size() {
     var a = hero.getBoundingClientRect(), b = dev.parentNode.getBoundingClientRect(), d = dev.getBoundingClientRect(), r = Math.min(devicePixelRatio || 1, 2);
@@ -51,9 +51,12 @@
   hero.addEventListener('pointerleave', function () { py = -999; wake(); });
   // Scrolling winds the tape, and winding it fast makes it louder.
   addEventListener('scroll', function () { if (still) return; var y = scrollY * 0.45; surge = Math.min(1, surge + Math.abs(y - to) / 260); to = y; wake(); }, { passive: true });
-  document.addEventListener('quill', function (e) { var d = e.detail; if (still) return; if (d === 'start' || d === 'play') take = { live: true, red: d === 'start', levels: [], pos: 0, say: voice(Date.now() & 65535) }; if ((d === 'stop' || d === 'pause') && take) take.live = false; wake(); });
+  document.addEventListener('quill', function (e) { var d = e.detail; if (still) return; if (d === 'play' || d === 'pause') playing = d === 'play';
+    // A recording is what is seen, even while another note plays; the note is back once it stops.
+    var recording = take && take.live && take.red, hear = function (red) { take = { live: true, red: red, levels: [], pos: 0, say: voice(Date.now() & 65535) }; };
+    if (d === 'start') hear(true); else if (d === 'play' && !recording) hear(false); else if (d === 'stop' && take) { take.live = false; if (playing) hear(false); } else if (d === 'pause' && take && !take.red) take.live = false; wake(); });
   document.addEventListener('theme', tint); document.addEventListener('visibilitychange', wake);
   if ('IntersectionObserver' in window) new IntersectionObserver(function (e) { seen = e[0].isIntersecting; wake(); }).observe(hero);
   if ('ResizeObserver' in window) { var ro = new ResizeObserver(wake); ro.observe(hero); ro.observe(dev); }
-  window.QuillWave = { sample: function (seed, n) { var f = voice(seed), o = []; while (o.length < n) o.push(f()); return o; }, levels: function () { return take ? take.levels.slice() : []; } }; size(); tint();
+  window.QuillWave = { now: function () { return take && take.live ? take.red ? 'recording' : 'playing' : ''; }, sample: function (seed, n) { var f = voice(seed), o = []; while (o.length < n) o.push(f()); return o; }, levels: function () { return take ? take.levels.slice() : []; } }; size(); tint();
 })();

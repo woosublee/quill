@@ -2,7 +2,8 @@
 // a moment to look at the start and the end. A scene too tall for the window
 // doesn't stop: it is worked by hand, as everything is with Reduce Motion.
 (function () {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // Turned on or off while the page is open, the page starts over with it.
+  var motion = matchMedia('(prefers-reduced-motion: reduce)'); motion.addEventListener('change', function () { location.reload(); }); if (motion.matches) return;
   // The room keeps the space the sheet grows into, so nothing beside it moves.
   var T = window.QuillTry, room = document.querySelector('.room'), hero = document.querySelector('.hero'), shore = document.querySelector('.shore'), said = document.querySelector('.said-demo'), who = document.querySelector('.who-demo'), desk = document.querySelector('.desk');
   var cuts = said.querySelectorAll('.quote s'), radios = said.querySelectorAll('input'), queued = false, wide = 0, clamp = function (v) { return Math.max(0, Math.min(1, v)); }, part = function (q, a, b) { return clamp((q - a) / (b - a)); };
@@ -31,6 +32,13 @@
     // The downloads are there all along; only the sound above them moves.
     { el: document.getElementById('get'), long: 2.9, end: 0.9, play: function (q) { gathered(part(q, 0.05, 0.82)); } }
   ];
+  // A scene that no longer stops goes back to being worked by hand, from its start.
+  function hands() {
+    if (scenes[0].on !== scenes[0].was && !scenes[0].on) { T.who('plain', 0); T.name(0); lastWho = ''; }
+    if (scenes[1].on !== scenes[1].was) { if (!scenes[1].on) cuts.forEach(function (c) { c.classList.remove('out'); c.style.removeProperty('--cut'); }); said.dataset.as = scenes[1].on || radios[0].checked ? 'said' : 'tidy'; }
+    if (scenes[2].on !== scenes[2].was && !scenes[2].on) { T.desk('', 0); lastDesk = ''; }
+    scenes.forEach(function (s) { s.was = s.on; });
+  }
   function gathered(v) { gather.style.setProperty('--j', (v * v * (3 - 2 * v)).toFixed(4)); }
   // A scene stops only where all of it fits, at its fullest. The heights stay while
   // it is measured: a page that got shorter for a moment would lose the reader's place.
@@ -39,6 +47,7 @@
     who.classList.add('full'); var tall = Math.ceil(who.getBoundingClientRect().height); who.classList.remove('full'); room.style.minHeight = tall + 'px';
     var held = scenes.filter(function (s) { var r = s.el.getBoundingClientRect(); return s.on && r.top <= 1 && r.bottom >= innerHeight - 1; })[0], q = held && -held.el.getBoundingClientRect().top / Math.max(1, held.el.offsetHeight - (fit.seen || innerHeight));
     scenes.forEach(function (s) { s.el.classList.remove('stops'); s.on = s.el.querySelector('.stick').firstElementChild.offsetHeight <= H - 24; s.el.classList.toggle('stops', s.on); s.el.style.height = s.on ? Math.round(s.long * H) + 'px' : ''; });
+    hands();
     if (held && held.on) { var b = held.el.getBoundingClientRect(), want = scrollY + b.top + (held.el.offsetHeight - innerHeight) * clamp(q); if (Math.abs(want - scrollY) > 2) scrollTo({ top: want, behavior: 'instant' }); } fit.seen = innerHeight;
     if (!scenes[0].on) room.style.minHeight = '';
   }

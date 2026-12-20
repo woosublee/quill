@@ -153,7 +153,7 @@
     var f = $('button:not(:disabled)', layer); if (f) f.focus({ preventScroll: true });
   }
   function ask(title, message, buttons) { menuActs = buttons.concat([{ t: C.cancel, go: function () {} }]); raise('asks', '<div class="askbox" role="alertdialog" aria-label="' + esc(title) + '"><img src="/assets/icon-180.png" alt="" width="52" height="52"><b>' + esc(title) + '</b><p>' + esc(message) + '</p>' + menuActs.map(function (b, i) { return '<button type="button" data-do="menuitem" data-i="' + i + '" class="' + (b.bad ? 'bad' : '') + '">' + esc(b.t) + '</button>'; }).join('') + '</div>'); $('button:last-child', layer).focus({ preventScroll: true }); }
-  function sheet(html, cls) { raise('sheets ' + (cls || ''), '<div class="sheetbox" role="dialog">' + html + '</div>'); }
+  function sheet(html, cls) { raise('sheets ' + (cls || ''), '<div class="sheetbox" role="dialog" aria-modal="true">' + html + '</div>'); var f = $('button:not(:disabled), input, a', layer); if (f) f.focus({ preventScroll: true }); }
 
   // ---- Recording, transcribing, summing up
   function later(n, fn, ms) { n.timers = (n.timers || []).concat(setTimeout(fn, ms)); }
@@ -169,6 +169,8 @@
   }
   // Who really spoke, kept apart from what the person corrects.
   function heard(n) { n.turns.forEach(function (t) { t.orig = t.who; }); }
+  // What to try next is said only about the note on screen, and not over a recording.
+  function hint(n, name) { if (S.open === n.id && !S.live) step(name); }
   function newNote(src) { var n = copyOf(src); n.id = 'new-' + (++made); n.seed = 4 + made * 3; heard(n); notes.unshift(n); list.scrollTop = 0; return n; }
   function record() {
     stopPlay(); S.sel = null; S.find = false; S.q = ''; var n = newNote(D.fresh[made % D.fresh.length]); n.only = true; S.open = n.id; S.live = { id: n.id, start: Date.now() }; app.classList.add('open'); rec.classList.remove('hint'); tell('start'); step('recording'); draw();
@@ -179,18 +181,18 @@
     if (S.model[os()] < 0) { draw(); step('kept'); } else transcribe(n);
   }
   function spread(n) { var all = n.turns.reduce(function (s, t) { return s + t.text.length; }, 0), at = 0; n.turns.forEach(function (t) { t.s = Math.floor(at / all * n.sec); at += t.text.length; }); }
-  function transcribe(n) { n.only = false; n.fresh = true; step('transcribing'); work(n, 'transcribe', S.clean ? [[0, C.transcribing], [60, C.cleaning]] : [[0, C.transcribing]], 130, function () { step(S.sums ? 'written' : 'plain'); }); }
+  function transcribe(n) { n.only = false; n.fresh = true; step('transcribing'); work(n, 'transcribe', S.clean ? [[0, C.transcribing], [60, C.cleaning]] : [[0, C.transcribing]], 130, function () { hint(n, S.sums ? 'written' : 'plain'); }); }
   function again(n) {
     work(n, 'again', S.clean ? [[0, C.again], [60, C.cleaning]] : [[0, C.again]], 90, function () {
       var next = n.turns.map(function (t) { return (n.alt || []).reduce(function (s, p) { return s.replace(p[0], p[1]); }, t.text); });
-      if (next.every(function (x, i) { return x === n.turns[i].text; })) { toast(C.sameText); return; } n.cand = { kind: 'text', turns: next }; S.side = 'new'; step('compare');
+      if (next.every(function (x, i) { return x === n.turns[i].text; })) { toast(C.sameText); return; } n.cand = { kind: 'text', turns: next }; S.side = 'new'; hint(n, 'compare');
     });
   }
   function sumUp(n, compare) {
     n.fresh = false; n.tab = 'summary'; n.work = { kind: 'sum', title: n.sum ? C.resumming : C.summing }; step('summing'); refresh(n);
-    later(n, function () { n.work = null; var s = copyOf(n.sum0); if (compare) { n.cand = { kind: 'sum', sum: s }; S.side = 'new'; step('compare'); } else { if (n.sum) toast(C.sameSum); n.sum = n.sum || s; step('summed'); } refresh(n); }, 2800);
+    later(n, function () { n.work = null; var s = copyOf(n.sum0); if (compare) { n.cand = { kind: 'sum', sum: s }; S.side = 'new'; hint(n, 'compare'); } else { if (n.sum) toast(C.sameSum); n.sum = n.sum || s; hint(n, 'summed'); } refresh(n); }, 2800);
   }
-  function findWho(n) { if (n.tab !== 'text') n.tab = 'text'; step('who'); work(n, 'who', [[0, C.finding]], 70, function () { var ids = []; n.turns.forEach(function (t) { t.who = t.orig; if (ids.indexOf(t.who) < 0) ids.push(t.who); }); n.sp = { list: ids.map(function (i) { return { id: i, name: '', color: i }; }) }; step('named'); }); }
+  function findWho(n) { if (n.tab !== 'text') n.tab = 'text'; step('who'); work(n, 'who', [[0, C.finding]], 70, function () { var ids = []; n.turns.forEach(function (t) { t.who = t.orig; if (ids.indexOf(t.who) < 0) ids.push(t.who); }); n.sp = { list: ids.map(function (i) { return { id: i, name: '', color: i }; }) }; hint(n, 'named'); }); }
   function change(n, message, fn) { var before = copyOf({ sp: n.sp, turns: n.turns }); fn(); var used = n.turns.map(function (t) { return t.who; }); n.sp.list = n.sp.list.filter(function (s) { return used.indexOf(s.id) >= 0; }); toast(message, function () { n.sp = before.sp; n.turns = before.turns; refresh(n); }); refresh(n); }
 
   // ---- Speakers
@@ -310,6 +312,6 @@
   window.Quill = {
     refresh: function () { shut(); draw(); }, stop: function () { if (S.live) finish(); stopPlay(); }, close: function () { app.classList.remove('open'); },
     // From the watch: the recording alone, until someone asks for the text.
-    arrive: function (sec) { var n = newNote(D.fresh[made % D.fresh.length]); n.only = true; n.sec = sec; spread(n); S.open = n.id; S.sel = null; draw(); }, state: function () { return { open: S.open, notes: notes, gone: gone.length, live: !!S.live }; }
+    arrive: function (sec) { S.q = ''; S.find = false; var n = newNote(D.fresh[made % D.fresh.length]); n.only = true; n.sec = sec; spread(n); S.open = n.id; S.sel = null; draw(); }, state: function () { return { open: S.open, notes: notes, gone: gone.length, live: !!S.live }; }
   };
 })();
