@@ -32,11 +32,14 @@
     { el: document.getElementById('get'), long: 2.9, end: 0.9, play: function (q) { gathered(part(q, 0.05, 0.82)); } }
   ];
   function gathered(v) { gather.style.setProperty('--j', (v * v * (3 - 2 * v)).toFixed(4)); }
-  // A scene stops only where all of it fits, at its fullest.
+  // A scene stops only where all of it fits, at its fullest. The heights stay while
+  // it is measured: a page that got shorter for a moment would lose the reader's place.
   function fit() {
     wide = innerWidth; var H = document.documentElement.clientHeight, at = who.dataset.at; room.style.minHeight = '';
     who.classList.add('full'); var tall = Math.ceil(who.getBoundingClientRect().height); who.classList.remove('full'); room.style.minHeight = tall + 'px';
-    scenes.forEach(function (s) { s.el.classList.remove('stops'); s.el.style.height = ''; s.on = s.el.querySelector('.stick').firstElementChild.offsetHeight <= H - 24; s.el.classList.toggle('stops', s.on); if (s.on) s.el.style.height = Math.round(s.long * H) + 'px'; });
+    var held = scenes.filter(function (s) { var r = s.el.getBoundingClientRect(); return s.on && r.top <= 1 && r.bottom >= innerHeight - 1; })[0], q = held && -held.el.getBoundingClientRect().top / Math.max(1, held.el.offsetHeight - (fit.seen || innerHeight));
+    scenes.forEach(function (s) { s.el.classList.remove('stops'); s.on = s.el.querySelector('.stick').firstElementChild.offsetHeight <= H - 24; s.el.classList.toggle('stops', s.on); s.el.style.height = s.on ? Math.round(s.long * H) + 'px' : ''; });
+    if (held && held.on) { var b = held.el.getBoundingClientRect(), want = scrollY + b.top + (held.el.offsetHeight - innerHeight) * clamp(q); if (Math.abs(want - scrollY) > 2) scrollTo({ top: want, behavior: 'instant' }); } fit.seen = innerHeight;
     if (!scenes[0].on) room.style.minHeight = '';
   }
   function run() {
@@ -54,8 +57,6 @@
   // A name goes to its own act; where the scene doesn't stop, it just plays.
   document.querySelector('.names2').addEventListener('click', function (e) { var b = e.target.closest('button'), s = scenes[3]; if (!b) return; if (!s.on) { s.hand = true; return; } e.stopPropagation(); var i = [].indexOf.call(document.querySelectorAll('.names2 button'), b); to(s, 0.02 + 0.97 * (i + 0.74) / T.acts); }, true);
   addEventListener('scroll', ask, { passive: true }); addEventListener('resize', function () { if (innerWidth !== wide || Math.abs(innerHeight - fit.h) > 140) { fit.h = innerHeight; fit(); } ask(); });
-  function calendar() { if (location.hash !== '#calendar' || !scenes[3].on) return; var s = scenes[3], r = s.el.getBoundingClientRect(); scrollTo({ top: scrollY + r.top + (r.height - innerHeight) * (0.02 + 0.97 * 2.74 / T.acts), behavior: 'instant' }); }
-  addEventListener('hashchange', function () { requestAnimationFrame(calendar); });
-  fit.h = innerHeight; fit(); run(); if (document.fonts) document.fonts.ready.then(function () { fit(); run(); }); addEventListener('load', function () { fit(); run(); requestAnimationFrame(calendar); });
+  fit.h = innerHeight; fit(); run(); if (document.fonts) document.fonts.ready.then(function () { fit(); run(); }); addEventListener('load', function () { fit(); run(); });
   window.QuillScenes = scenes;
 })();

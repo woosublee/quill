@@ -270,7 +270,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12
 
 /* The page's sound comes together as the icon. */
 .gather { --j: 1; position: relative; display: grid; place-items: center; height: 148px; margin-bottom: 18px; } .gather > * { grid-area: 1 / 1; } .gather i { width: 2px; border-radius: 1px; background: var(--ink); opacity: calc((1 - var(--j)) * 3); transform: translateX(calc(var(--x) * (1 - var(--j)) * max(17px, 1.68vw))) scaleY(calc(1 - .35 * var(--j))); animation: speakup 1s calc(var(--x) * 77ms - 9s) ease-in-out infinite alternate; } @keyframes speakup { from { scale: 1 .45; } to { scale: 1 1.1; } } .gather img { border-radius: 20px; opacity: calc((var(--j) - .62) * 4); transform: scale(calc(.5 + .5 * var(--j))); box-shadow: 0 10px 26px rgba(20,22,26,.18); }
-#calendar { scroll-margin-top: 72px; }
+/* An address the first site had. It stands where scrolling has the calendar's act on (scroll.js: the third of six). */
+.pin { position: relative; } #calendar { position: absolute; top: max(0px, calc((100% - 100vh) * .463)); }
 /* With scrolling */
 .room { display: grid; align-content: center; } .room > * { min-width: 0; } @media (max-width: 820px) { .room { align-content: start; } }
 .who-demo.full, .who-demo.full * { transition: none !important; }
