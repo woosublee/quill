@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "names": [
+    { "name": "quill-sync.json", "item": { "kind": "format" } },
+    { "name": "note-6F9619FF-8B86-D011-B42D-00C04FC964FF.json", "item": { "kind": "note", "note": "6F9619FF-8B86-D011-B42D-00C04FC964FF" } },
+    { "name": "audio-6F9619FF-8B86-D011-B42D-00C04FC964FF-0123456789abcdef-2.part", "item": { "kind": "audio", "note": "6F9619FF-8B86-D011-B42D-00C04FC964FF", "key": "0123456789abcdef", "index": 2 } },
+    { "name": "note-6f9619ff-8b86-d011-b42d-00c04fc964ff.json", "item": null },
+    { "name": "note-not-a-uuid.json", "item": null },
+    { "name": "audio-6F9619FF-8B86-D011-B42D-00C04FC964FF-0123456789ABCDEF-2.part", "item": null },
+    { "name": "audio-6F9619FF-8B86-D011-B42D-00C04FC964FF-0123456789abcdef--1.part", "item": null },
+    { "name": "photo.jpg", "item": null }
+  ],
+  "duplicates": {
+    "files": [
+      { "id": "1Zb", "name": "note-6F9619FF-8B86-D011-B42D-00C04FC964FF.json" },
+      { "id": "1Za", "name": "note-6F9619FF-8B86-D011-B42D-00C04FC964FF.json" },
+      { "id": "1Zc", "name": "note-6F9619FF-8B86-D011-B42D-00C04FC964FF.json" },
+      { "id": "2A", "name": "quill-sync.json" },
+      { "id": "3A", "name": "photo.jpg" }
+    ],
+    "kept": { "note-6F9619FF-8B86-D011-B42D-00C04FC964FF.json": "1Za", "quill-sync.json": "2A" },
+    "extra": { "note-6F9619FF-8B86-D011-B42D-00C04FC964FF.json": ["1Zb", "1Zc"] },
+    "unknown": ["3A"]
+  }
+}
