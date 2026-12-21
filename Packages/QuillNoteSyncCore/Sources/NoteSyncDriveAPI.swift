@@ -44,13 +44,17 @@ public enum NoteSyncDriveAPI {
     }
 
     /// Lists only the files of one name, to find a note before writing it.
-    public static func findRequest(name: String) -> URLRequest {
+    /// Read every page, as for `listRequest`: copies left over must all be seen.
+    public static func findRequest(name: String, pageToken: String? = nil) -> URLRequest {
         let escaped = name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
-        return request(base, path: "files", query: [
+        var query = [
             URLQueryItem(name: "spaces", value: NoteSyncDriveLayout.space),
             URLQueryItem(name: "q", value: "name = '\(escaped)' and trashed = false"),
-            URLQueryItem(name: "fields", value: "files(\(fileFields))"),
-        ])
+            URLQueryItem(name: "pageSize", value: String(pageSize)),
+            URLQueryItem(name: "fields", value: "nextPageToken,files(\(fileFields))"),
+        ]
+        if let pageToken { query.append(URLQueryItem(name: "pageToken", value: pageToken)) }
+        return request(base, path: "files", query: query)
     }
 
     public static func downloadRequest(fileID: String) -> URLRequest {

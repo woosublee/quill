@@ -244,6 +244,20 @@ struct NoteSyncRemoteChange: Equatable {
     var purged: [DeletedPipelineHistoryAssets] = []
     /// Records that couldn't be read or applied.
     var skipped = 0
+    /// The notes of those records, so an engine knows which copies it may
+    /// not remove (a second Drive copy that wasn't merged).
+    var skippedNotes: Set<UUID> = []
+    /// What arrived wasn't (all) applied: sync stopped, the store wasn't
+    /// ready, or it couldn't save. An engine that keeps its own position
+    /// reads the same changes again rather than move past them.
+    var notTaken = false
+
+    /// What changed, so "nothing changed" (`== NoteSyncRemoteChange()`)
+    /// still reads true for changes not taken.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.changed == rhs.changed && lhs.purged == rhs.purged
+            && lhs.skipped == rhs.skipped && lhs.skippedNotes == rhs.skippedNotes
+    }
 }
 
 /// Decides what to send and applies what arrives. It knows nothing about
@@ -1212,9 +1226,13 @@ final class NoteSyncCoordinator {
         var change = NoteSyncRemoteChange()
         // After an account change or a deletion elsewhere, nothing that
         // arrives touches local notes.
-        guard !isStopped else { return change }
+        guard !isStopped else {
+            change.notTaken = true
+            return change
+        }
         guard store.isReadyForSync else {
             onNeedsFullRefetch?()
+            change.notTaken = true
             return change
         }
         var needsUpload: [UUID] = []
@@ -1225,6 +1243,7 @@ final class NoteSyncCoordinator {
                   let record = try? NoteSyncPayload.decode(payload),
                   record.noteID == fetched.noteID else {
                 change.skipped += 1
+                change.skippedNotes.insert(fetched.noteID)
                 continue
             }
             do {
@@ -1244,6 +1263,7 @@ final class NoteSyncCoordinator {
                 }
             } catch PipelineHistorySyncError.incompleteRecord, PipelineHistorySyncError.unreadableRecord {
                 change.skipped += 1
+                change.skippedNotes.insert(fetched.noteID)
             } catch {
                 // The store couldn't save it; the record would be lost once
                 // the engine saves its position.
@@ -1252,6 +1272,7 @@ final class NoteSyncCoordinator {
         }
         if needsFullRefetch {
             onNeedsFullRefetch?()
+            change.notTaken = true
             return change
         }
         var audioDeletes: [NoteAudioPartID] = []
@@ -1699,6 +1720,15 @@ final class NoteSyncCoordinator {
         // there, and turning sync on checks them against iCloud.
         store.clearChangeTags(forgettingAudio: false)
         print("[NoteSync] Paused: iCloud account \(signedOut ? "signed out" : "changed")")
+    }
+
+    /// Every syncable note with a change tag, and its tag.
+    func notesWithSyncTags() -> [UUID: Data] {
+        var tags: [UUID: Data] = [:]
+        for id in store.syncableNoteIDs() {
+            if let data = store.syncSystemFields(id: id) { tags[id] = data }
+        }
+        return tags
     }
 
     func handleZoneDeleted() {
