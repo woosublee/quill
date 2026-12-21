@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import Network
 import QuillNoteSyncCore
 
 /// Sends a Drive request: the app's `URLSession`, or a fake Drive in tests.
@@ -26,6 +28,9 @@ protocol NoteSyncDriveEngineSink: AnyObject {
     func handleSendApplied()
     func handleZoneDeleted()
     func handleNetworkChange(isOnline: Bool)
+    /// Every note with a change tag, and the tag: what the store knows was
+    /// synced, so a lost engine state doesn't hide deletions elsewhere.
+    func notesWithSyncTags() -> [UUID: Data]
 }
 
 extension NoteSyncCoordinator: NoteSyncDriveEngineSink {}
@@ -41,6 +46,8 @@ enum NoteSyncDriveError: Error, Equatable {
     case newerFormat(Int)
     /// A reply that isn't what Drive sends.
     case unreadable
+    /// The folder was emptied by Turn Off and Delete on another device.
+    case emptiedElsewhere
 }
 
 /// What the store keeps per note for Drive: the note's file and the
@@ -73,6 +80,28 @@ struct NoteSyncDriveEngineState: Codable, Equatable {
     var pendingAudioDeletes: [String] = []
     /// The folder's format file was read (or written) and is one this reads.
     var formatChecked = false
+    /// That file, so a search that misses it once isn't read as the
+    /// folder being emptied elsewhere.
+    var formatFileID: String?
+    /// Second copies of a note, removed once the merge is saved to the kept
+    /// file, so a device that hasn't read them yet doesn't lose them.
+    var extraCopies: [UUID: [String]] = [:]
+
+    init() {}
+
+    // Every key is optional, so a file from another version still reads.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pageToken = try c.decodeIfPresent(String.self, forKey: .pageToken)
+        noteFiles = try c.decodeIfPresent([String: UUID].self, forKey: .noteFiles) ?? [:]
+        pendingSaves = try c.decodeIfPresent([UUID].self, forKey: .pendingSaves) ?? []
+        pendingDeletes = try c.decodeIfPresent([UUID].self, forKey: .pendingDeletes) ?? []
+        pendingAudioSaves = try c.decodeIfPresent([String].self, forKey: .pendingAudioSaves) ?? []
+        pendingAudioDeletes = try c.decodeIfPresent([String].self, forKey: .pendingAudioDeletes) ?? []
+        formatChecked = try c.decodeIfPresent(Bool.self, forKey: .formatChecked) ?? false
+        formatFileID = try c.decodeIfPresent(String.self, forKey: .formatFileID)
+        extraCopies = try c.decodeIfPresent([UUID: [String]].self, forKey: .extraCopies) ?? [:]
+    }
 
     var pendingCount: Int {
         pendingSaves.count + pendingDeletes.count + pendingAudioSaves.count + pendingAudioDeletes.count
@@ -105,7 +134,17 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
     private var isRunning = false
     private var runAgain = false
     private var waiters: [CheckedContinuation<Bool, Never>] = []
+    /// Bumped by every enqueue, so a send finishing removes only the
+    /// request it sent, never one made while it was in flight.
+    private var saveGenerations: [UUID: Int] = [:]
+    private var deleteGenerations: [UUID: Int] = [:]
+    /// Set while this Mac deletes everything: no run reads the folder.
+    private var isDeletingAll = false
+    /// The coordinator was told this Mac is offline.
+    private var reportedOffline = false
     private var timer: Timer?
+    private var wakeObserver: NSObjectProtocol?
+    private var pathMonitor: NWPathMonitor?
 
     init(
         stateURL: URL,
@@ -138,6 +177,19 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.fetchNow()
+        }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            if path.status == .satisfied { self?.fetchNow() }
+        }
+        monitor.start(queue: DispatchQueue(label: "com.woosublee.quill.note-sync.drive-network"))
+        pathMonitor = monitor
         fetchNow()
     }
 
@@ -161,13 +213,30 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
                 try? FileManager.default.removeItem(at: stateURL)
             }
         }
-        timer?.invalidate()
-        timer = nil
+        let stopObservers = { [self] in
+            timer?.invalidate()
+            timer = nil
+            if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+            wakeObserver = nil
+            pathMonitor?.cancel()
+            pathMonitor = nil
+        }
+        if Thread.isMainThread { stopObservers() } else { DispatchQueue.main.async(execute: stopObservers) }
+        // A caller waiting on a run that won't come is let go.
+        let waiting: [CheckedContinuation<Bool, Never>] = lock.withLock {
+            guard !isRunning else { return [] }
+            defer { waiters = [] }
+            return waiters
+        }
+        for waiter in waiting { waiter.resume(returning: false) }
     }
 
     func enqueueSaves(_ ids: [UUID]) {
         mutate { state in
-            for id in ids where !state.pendingSaves.contains(id) { state.pendingSaves.append(id) }
+            for id in ids {
+                saveGenerations[id, default: 0] += 1
+                if !state.pendingSaves.contains(id) { state.pendingSaves.append(id) }
+            }
             state.pendingDeletes.removeAll { ids.contains($0) }
         }
         fetchNow()
@@ -175,10 +244,29 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
 
     func enqueueDeletes(_ ids: [UUID]) {
         mutate { state in
-            for id in ids where !state.pendingDeletes.contains(id) { state.pendingDeletes.append(id) }
+            for id in ids {
+                deleteGenerations[id, default: 0] += 1
+                if !state.pendingDeletes.contains(id) { state.pendingDeletes.append(id) }
+            }
             state.pendingSaves.removeAll { ids.contains($0) }
         }
         fetchNow()
+    }
+
+    /// Takes the save (or delete) off the queue unless it was asked again
+    /// since `generation` was read.
+    private func finishSave(_ id: UUID, generation: Int) {
+        mutate { state in
+            guard saveGenerations[id, default: 0] == generation else { return }
+            state.pendingSaves.removeAll { $0 == id }
+        }
+    }
+
+    private func finishDelete(_ id: UUID, generation: Int) {
+        mutate { state in
+            guard deleteGenerations[id, default: 0] == generation else { return }
+            state.pendingDeletes.removeAll { $0 == id }
+        }
     }
 
     func cancelDeletes(_ ids: [UUID]) {
@@ -281,18 +369,22 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
         return copies
     }
 
-    /// Deletes every file in the folder, notes first, then the format file
-    /// last, so a device that reads the folder meanwhile never finds audio
-    /// without its notes.
+    /// Deletes every file in the folder. The format file goes first, so
+    /// every device's next run reads the folder as emptied elsewhere (and
+    /// keeps its notes) before any note file is gone; then the notes, then
+    /// their audio. This Mac's own runs wait until it is done.
     func deleteAllFromICloud() async throws -> Bool {
+        lock.withLock { isDeletingAll = true }
+        defer { lock.withLock { isDeletingAll = false } }
         mutate { state in
             state.pendingSaves = []
             state.pendingDeletes = []
             state.pendingAudioSaves = []
             state.pendingAudioDeletes = []
+            state.extraCopies = [:]
         }
         let client = DriveClient(transport: transport, tokens: tokens)
-        let files = try await client.listAll()
+        let files = try await client.listAll().filter { NoteSyncDriveLayout.item(of: $0) != nil }
         let ordered = files.sorted { rank($0) < rank($1) }
         var audioLeft = false
         for file in ordered {
@@ -301,10 +393,11 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
             } catch NoteSyncDriveError.drive(.notFound) {
                 continue
             } catch {
-                if case .audio? = NoteSyncDriveLayout.item(of: file) {
-                    audioLeft = true
-                } else {
-                    throw error
+                switch NoteSyncDriveLayout.item(of: file) {
+                case .audio?: audioLeft = true
+                // Files Quill doesn't write are left alone, as they were.
+                case nil: continue
+                default: throw error
                 }
             }
         }
@@ -312,113 +405,190 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
             state.noteFiles = [:]
             state.pageToken = nil
             state.formatChecked = false
+            state.formatFileID = nil
         }
         return !audioLeft
     }
 
     private func rank(_ file: NoteSyncDriveLayout.File) -> Int {
         switch NoteSyncDriveLayout.item(of: file) {
-        case .note?: 0
-        case .audio?: 1
-        case nil: 2
-        case .format?: 3
+        case .format?: 0
+        case .note?: 1
+        case .audio?: 2
+        case nil: 3
         }
     }
 
     // MARK: - Running
 
-    /// Fetches, then sends what waits. Calls made while one runs are
-    /// folded into one more run after it; each returns when a run that
-    /// started after it finished. False when sync stopped or a fetch failed.
+    /// Fetches, then sends what waits. A call made while a run goes on
+    /// asks for one more pass after it, and returns when that pass is done.
+    /// False when sync stopped, or the last pass couldn't read Drive.
     @discardableResult
     func run() async -> Bool {
-        let startsNow: Bool = lock.withLock {
-            guard !isStopped else { return false }
-            if isRunning {
-                runAgain = true
-                return false
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            // Joining and deciding who leads happen under one lock, as the
+            // leader's decision to finish does, so no caller is left waiting.
+            enum Join { case stopped, waits, leads }
+            let join: Join = lock.withLock {
+                if isStopped { return .stopped }
+                waiters.append(continuation)
+                if isRunning {
+                    runAgain = true
+                    return .waits
+                }
+                isRunning = true
+                return .leads
             }
-            isRunning = true
-            return true
-        }
-        guard startsNow else {
-            if lock.withLock({ isStopped }) { return false }
-            return await withCheckedContinuation { continuation in
-                lock.withLock { waiters.append(continuation) }
+            switch join {
+            case .stopped: continuation.resume(returning: false)
+            case .waits: break
+            case .leads: Task { await self.lead() }
             }
         }
-        var result = false
+    }
+
+    private func lead() async {
         while true {
-            result = await runOnce()
-            let again: Bool = lock.withLock {
-                defer { runAgain = false }
-                return runAgain && !isStopped
+            let result = await runOnce()
+            // Deciding to stop and taking the waiters happen together, so a
+            // caller that joins after this point starts a run of its own.
+            let finished: [CheckedContinuation<Bool, Never>]? = lock.withLock {
+                if runAgain && !isStopped {
+                    runAgain = false
+                    return nil
+                }
+                runAgain = false
+                isRunning = false
+                defer { waiters = [] }
+                return waiters
             }
-            if !again { break }
+            if let finished {
+                for waiter in finished { waiter.resume(returning: result && !lock.withLock({ isStopped })) }
+                return
+            }
         }
-        let waiting: [CheckedContinuation<Bool, Never>] = lock.withLock {
-            isRunning = false
-            defer { waiters = [] }
-            return waiters
-        }
-        for waiter in waiting { waiter.resume(returning: result) }
-        return result
     }
 
     private func runOnce() async -> Bool {
+        guard !lock.withLock({ isStopped || isDeletingAll }) else { return false }
         let client = DriveClient(transport: transport, tokens: tokens)
-        let fetched: Bool
+        // Nothing is read or written until the folder's format is known.
         do {
             try await checkFormat(client)
-            try await fetch(client)
-            fetched = true
-        } catch NoteSyncDriveError.offline {
-            await MainActor.run { sink?.handleNetworkChange(isOnline: false) }
-            return false
-        } catch NoteSyncDriveError.newerFormat {
-            print("[NoteSync] Drive holds a newer format; sync waits for an update")
-            return false
         } catch {
-            print("[NoteSync] Drive fetch failed")
-            fetched = false
+            await report(error)
+            return false
         }
-        guard !lock.withLock({ isStopped }) else { return false }
+        var fetched = true
+        do {
+            try await fetch(client)
+        } catch {
+            await report(error)
+            switch error {
+            case NoteSyncDriveError.offline, NoteSyncDriveError.signedOut, NoteSyncDriveError.emptiedElsewhere:
+                return false
+            default:
+                fetched = false
+            }
+        }
+        guard !lock.withLock({ isStopped || isDeletingAll }) else { return false }
         await send(client)
         let pending = lock.withLock { state.pendingCount }
         await MainActor.run { sink?.handleFetchFinished(pending: pending) }
         return fetched
     }
 
+    /// Tells sync what a failed run means. Getting through again clears an
+    /// offline it was told of.
+    private func report(_ error: Error?) async {
+        switch error {
+        case NoteSyncDriveError.offline?:
+            lock.withLock { reportedOffline = true }
+            await MainActor.run { sink?.handleNetworkChange(isOnline: false) }
+        case NoteSyncDriveError.signedOut?, NoteSyncDriveError.drive(.accountNeedsAttention)?:
+            await MainActor.run { sink?.handleSendFailures([.accountNeedsAttention]) }
+        case NoteSyncDriveError.newerFormat?:
+            print("[NoteSync] Drive holds a newer format; sync waits for an update")
+        case nil:
+            break
+        default:
+            print("[NoteSync] Drive fetch failed")
+        }
+    }
+
+    private func reportOnline() async {
+        let wasOffline: Bool = lock.withLock {
+            defer { reportedOffline = false }
+            return reportedOffline
+        }
+        if wasOffline { await MainActor.run { sink?.handleNetworkChange(isOnline: true) } }
+    }
+
     /// The first run writes the format file, or reads the one there. A
-    /// folder that had one and lost it was emptied by another device.
+    /// folder that had one and lost it was emptied by another device: sync
+    /// pauses and every note stays on this Mac.
     private func checkFormat(_ client: DriveClient) async throws {
-        let checked = lock.withLock { state.formatChecked }
+        let (checked, knownID) = lock.withLock { (state.formatChecked, state.formatFileID) }
+        if checked, let knownID {
+            // Asked by ID, so a search that misses it can't read as a delete.
+            do {
+                _ = try await client.metadata(fileID: knownID)
+                await reportOnline()
+                return
+            } catch NoteSyncDriveError.drive(.notFound) {
+                await MainActor.run { sink?.handleZoneDeleted() }
+                stop(forgetState: true)
+                throw NoteSyncDriveError.emptiedElsewhere
+            }
+        }
         let files = try await client.find(name: NoteSyncDriveLayout.formatFileName)
+        await reportOnline()
         if let file = files.sorted(by: { $0.id < $1.id }).first {
-            if !checked {
-                let content = try await client.download(fileID: file.id)
-                guard let format = NoteSyncDriveLayout.format(of: content) else { throw NoteSyncDriveError.unreadable }
-                guard format <= NoteSyncDriveLayout.format else { throw NoteSyncDriveError.newerFormat(format) }
-                mutate { $0.formatChecked = true }
+            let content = try await client.download(fileID: file.id)
+            guard let format = NoteSyncDriveLayout.format(of: content) else { throw NoteSyncDriveError.unreadable }
+            guard format <= NoteSyncDriveLayout.format else { throw NoteSyncDriveError.newerFormat(format) }
+            mutate { state in
+                state.formatChecked = true
+                state.formatFileID = file.id
             }
             return
         }
         if checked {
-            // Deleted elsewhere (Turn Off and Delete on another device).
-            mutate { state in
-                state = NoteSyncDriveEngineState()
+            // Checked before this version kept the file's ID: one more look,
+            // by listing, before reading it as deleted elsewhere.
+            let everything = try await client.listAll()
+            if let file = everything.first(where: { $0.name == NoteSyncDriveLayout.formatFileName }) {
+                mutate { $0.formatFileID = file.id }
+                return
             }
             await MainActor.run { sink?.handleZoneDeleted() }
             stop(forgetState: true)
-            throw NoteSyncDriveError.unreadable
+            throw NoteSyncDriveError.emptiedElsewhere
         }
-        _ = try await client.create(
+        let created = try await client.create(
             name: NoteSyncDriveLayout.formatFileName,
             appProperties: NoteSyncDriveLayout.formatProperties,
             content: NoteSyncDriveLayout.formatFileContent(),
             contentType: "application/json"
         )
-        mutate { $0.formatChecked = true }
+        mutate { state in
+            state.formatChecked = true
+            state.formatFileID = created.id
+        }
+    }
+
+    /// Before a removal in Drive deletes a note here: the format file is
+    /// still there, so the removal isn't another device emptying the folder.
+    private func confirmFolderKept(_ client: DriveClient) async throws {
+        guard let id = lock.withLock({ state.formatFileID }) else { return }
+        do {
+            _ = try await client.metadata(fileID: id)
+        } catch NoteSyncDriveError.drive(.notFound) {
+            await MainActor.run { sink?.handleZoneDeleted() }
+            stop(forgetState: true)
+            throw NoteSyncDriveError.emptiedElsewhere
+        }
     }
 
     private func fetch(_ client: DriveClient) async throws {
@@ -435,41 +605,44 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
     }
 
     /// Reads the whole folder: the first run, or a token Drive refused.
-    /// Notes this Mac knew that aren't there any more were deleted.
+    /// Notes this Mac synced that aren't there any more were deleted.
     private func fetchEverything(_ client: DriveClient) async throws {
         // Asked first, so a change made while listing is read next time.
         let startToken = try await client.startPageToken()
         let sorted = NoteSyncDriveLayout.sort(try await client.listAll())
         var records: [NoteSyncFetched] = []
         var files: [String: UUID] = [:]
+        var extras: [UUID: [String]] = [:]
         for (item, file) in sorted.kept {
             guard case .note(let id) = item else { continue }
             files[file.id] = id
             if let record = try await fetchNote(client, id: id, file: file) { records.append(record) }
         }
-        // A note written twice at once: the other copies are merged into
-        // the kept one here, and removed once this Mac has saved the merge.
-        var extras: [String] = []
         for (item, group) in sorted.extra {
-            guard case .note(let id) = item else { continue }
+            guard case .note(let id) = item, let kept = sorted.kept[item] else { continue }
             for file in group {
-                if let record = try await fetchNote(client, id: id, file: file, tagWith: sorted.kept[item]) {
-                    records.append(record)
-                }
-                extras.append(file.id)
+                files[file.id] = id
+                if let record = try await fetchNote(client, id: id, file: file, tagWith: kept) { records.append(record) }
+                extras[id, default: []].append(file.id)
             }
         }
-        let known = lock.withLock { state.noteFiles }
-        let present = Set(files.values)
-        let deletions = Array(Set(known.values).subtracting(present))
+        // What this Mac knows was synced: its state, and the store's tags
+        // (in case the state was lost).
+        var known = Set(lock.withLock { state.noteFiles }.values)
+        let tagged = await MainActor.run { sink?.notesWithSyncTags() ?? [:] }
+        for (id, data) in tagged where NoteSyncDriveFileTag.decode(data) != nil { known.insert(id) }
+        let deletions = Array(known.subtracting(files.values))
+        if !deletions.isEmpty { try await confirmFolderKept(client) }
         try await apply(records, deletions: deletions)
-        for id in extras {
-            try? await client.delete(fileID: id)
-        }
         mutate { state in
             state.noteFiles = files
             state.pageToken = startToken
+            for (id, fileIDs) in extras {
+                state.extraCopies[id, default: []] = Array(Set(state.extraCopies[id, default: []] + fileIDs))
+            }
         }
+        // Each merged note is saved to its kept file; the copies go after.
+        if !extras.isEmpty { enqueueSaves(Array(extras.keys)) }
     }
 
     private func fetchChanges(_ client: DriveClient, from token: String) async throws {
@@ -478,6 +651,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
             let page = try await client.changes(pageToken: pageToken)
             var records: [NoteSyncFetched] = []
             var deletions: [UUID] = []
+            var extras: [UUID: [String]] = [:]
             var files = lock.withLock { state.noteFiles }
             for change in page.changes {
                 if change.removed {
@@ -488,22 +662,43 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
                     continue
                 }
                 guard let file = change.file, case .note(let id)? = NoteSyncDriveLayout.item(of: file) else { continue }
-                if let other = files.first(where: { $0.value == id && $0.key != file.id }), other.key < file.id {
-                    // A second copy of a note: merged into the one kept.
-                    let kept = NoteSyncDriveLayout.File(id: other.key, name: file.name)
-                    if let record = try await fetchNote(client, id: id, file: file, tagWith: kept) { records.append(record) }
-                    try? await client.delete(fileID: file.id)
+                let others = files.filter { $0.value == id && $0.key != file.id }.map(\.key)
+                files[file.id] = id
+                guard !others.isEmpty else {
+                    if let record = try await fetchNote(client, id: id, file: file) { records.append(record) }
                     continue
                 }
-                files[file.id] = id
-                if let record = try await fetchNote(client, id: id, file: file) { records.append(record) }
+                // Two copies of one note: the smallest ID is kept, as
+                // `NoteSyncDriveLayout.sort` keeps it, and the rest merge in.
+                let all = (others + [file.id]).sorted()
+                let keptID = all[0]
+                let keptFile = NoteSyncDriveLayout.File(id: keptID, name: file.name)
+                for otherID in all.dropFirst() {
+                    let copy = otherID == file.id ? file : NoteSyncDriveLayout.File(id: otherID, name: file.name)
+                    if let record = try await fetchNote(client, id: id, file: copy, tagWith: keptFile) { records.append(record) }
+                    extras[id, default: []].append(otherID)
+                }
+                if keptID == file.id, let record = try await fetchNote(client, id: id, file: file) {
+                    // Its own tag carries no version, so the save that
+                    // follows reads it again before writing.
+                    records.append(NoteSyncFetched(
+                        noteID: id,
+                        payload: record.payload,
+                        systemFields: NoteSyncDriveFileTag(fileID: keptID, version: nil).encoded()
+                    ))
+                }
             }
+            if !deletions.isEmpty { try await confirmFolderKept(client) }
             try await apply(records, deletions: deletions)
             let next = page.nextPageToken
             mutate { state in
                 state.noteFiles = files
+                for (id, fileIDs) in extras {
+                    state.extraCopies[id, default: []] = Array(Set(state.extraCopies[id, default: []] + fileIDs))
+                }
                 if next == nil, let newToken = page.newStartPageToken { state.pageToken = newToken }
             }
+            if !extras.isEmpty { enqueueSaves(Array(extras.keys)) }
             guard let next else { return }
             pageToken = next
         }
@@ -543,44 +738,49 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
     // MARK: Sending
 
     private func send(_ client: DriveClient) async {
-        let (saves, deletes) = lock.withLock { (state.pendingSaves, state.pendingDeletes) }
+        let (saves, deletes, saveGen, deleteGen) = lock.withLock {
+            (state.pendingSaves, state.pendingDeletes, saveGenerations, deleteGenerations)
+        }
         var failures: [NoteSyncSendFailure] = []
         var wentThrough = false
         var stopSending = false
 
         for id in deletes {
             guard !stopSending else { break }
+            let generation = deleteGen[id, default: 0]
             switch await deleteNote(client, id: id) {
             case .done:
                 wentThrough = true
-                mutate { $0.pendingDeletes.removeAll { $0 == id } }
+                finishDelete(id, generation: generation)
                 await MainActor.run { sink?.handleDeleted(id: id) }
             case .keep(let failure):
                 // Offline or an account to look at: kept and sent again.
                 if let failure { failures.append(failure) }
                 stopSending = true
             case .drop(let failure):
-                mutate { $0.pendingDeletes.removeAll { $0 == id } }
+                finishDelete(id, generation: generation)
                 failures.append(failure)
             case .skip:
-                mutate { $0.pendingDeletes.removeAll { $0 == id } }
+                finishDelete(id, generation: generation)
             }
         }
 
         for id in saves {
             guard !stopSending, !lock.withLock({ isStopped }) else { break }
+            let generation = saveGen[id, default: 0]
             switch await saveNote(client, id: id) {
             case .done:
                 wentThrough = true
-                mutate { $0.pendingSaves.removeAll { $0 == id } }
+                finishSave(id, generation: generation)
+                await removeExtraCopies(client, of: id)
             case .keep(let failure):
                 if let failure { failures.append(failure) }
                 stopSending = true
             case .drop(let failure):
-                mutate { $0.pendingSaves.removeAll { $0 == id } }
+                finishSave(id, generation: generation)
                 failures.append(failure)
             case .skip:
-                mutate { $0.pendingSaves.removeAll { $0 == id } }
+                finishSave(id, generation: generation)
             }
         }
 
@@ -592,6 +792,24 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
             if !sendFailures.isEmpty { sink.handleSendFailures(sendFailures) }
             sink.handleSendApplied()
         }
+    }
+
+    /// The merge is in the kept file now: the other copies can go.
+    private func removeExtraCopies(_ client: DriveClient, of id: UUID) async {
+        let extras = lock.withLock { state.extraCopies[id] ?? [] }
+        guard !extras.isEmpty else { return }
+        var left: [String] = []
+        for fileID in extras {
+            do {
+                try await client.delete(fileID: fileID)
+            } catch NoteSyncDriveError.drive(.notFound) {
+            } catch {
+                left.append(fileID)
+                continue
+            }
+            mutate { _ = $0.noteFiles.removeValue(forKey: fileID) }
+        }
+        mutate { $0.extraCopies[id] = left.isEmpty ? nil : left }
     }
 
     private enum SendOutcome {
@@ -618,12 +836,18 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
                 }
                 mutate { _ = $0.noteFiles.removeValue(forKey: fileID) }
             }
+            mutate { $0.extraCopies[id] = nil }
             return .done
         } catch {
             return outcome(of: error, noteID: id, isDelete: true)
         }
     }
 
+    /// Drive v3 can't make a write conditional on the version, so another
+    /// device's write can land between the version check and the update.
+    /// Nothing is lost: that device still holds its change, reads this
+    /// Mac's file next, merges by field clocks, and sends what it has
+    /// newer, so both converge.
     private func saveNote(_ client: DriveClient, id: UUID) async -> SendOutcome {
         guard let outgoing = await MainActor.run(body: { sink?.outgoing(for: id) }) else {
             // Gone, not settled, or sync stopped: dropped without a word,
@@ -748,6 +972,8 @@ struct DriveClient: Sendable {
                 token = try await tokens.accessToken(forceRefresh: refreshed)
             } catch let error as NoteSyncDriveError {
                 throw error
+            } catch let error as URLError where Self.isOffline(error) {
+                throw NoteSyncDriveError.offline
             } catch {
                 throw NoteSyncDriveError.signedOut
             }

@@ -1701,6 +1701,15 @@ final class NoteSyncCoordinator {
         print("[NoteSync] Paused: iCloud account \(signedOut ? "signed out" : "changed")")
     }
 
+    /// Every syncable note with a change tag, and its tag.
+    func notesWithSyncTags() -> [UUID: Data] {
+        var tags: [UUID: Data] = [:]
+        for id in store.syncableNoteIDs() {
+            if let data = store.syncSystemFields(id: id) { tags[id] = data }
+        }
+        return tags
+    }
+
     func handleZoneDeleted() {
         isFirstUploadRunning = false
         status = .paused(.deletedElsewhere)

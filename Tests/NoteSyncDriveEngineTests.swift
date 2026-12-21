@@ -210,6 +210,7 @@ final class FakeSink: NoteSyncDriveEngineSink {
     func handleSendApplied() {}
     func handleZoneDeleted() { zoneDeleted = true }
     func handleNetworkChange(isOnline: Bool) { offline = !isOnline }
+    func notesWithSyncTags() -> [UUID: Data] { tags }
 }
 
 @main
@@ -264,6 +265,12 @@ struct NoteSyncDriveEngineTests {
         await testFolderEmptiedElsewhere()
         await testStateSurvivesRelaunch()
         await testDeleteAll()
+        await testEditDuringSendIsSent()
+        await testOnlineAgainClearsOffline()
+        await testConcurrentRunsAllReturn()
+        await testRemovalsWhileEmptiedElsewhereKeepNotes()
+        await testLostStateStillSeesDeletions()
+        await testOldStateFileStillReads()
         if failureCount > 0 {
             print("NoteSyncDriveEngineTests: \(failureCount) failure(s)")
             exit(1)
@@ -463,7 +470,111 @@ struct NoteSyncDriveEngineTests {
         await engine.run()
         expect(sink.fetched.count == 2, "both copies go to the merge")
         expect(sink.fetched.allSatisfy { NoteSyncDriveFileTag.decode($0.systemFields)?.fileID == "f001" }, "both tagged with the kept file")
-        expect(drive.files["f001"] != nil && drive.files["f002"] == nil, "the larger ID is removed")
+        expect(drive.files["f002"] != nil, "the copy stays until the merge is saved")
+        // The coordinator merges the kept file's copy and sends again.
+        guard case .serverChanged(a, _, let fields)? = sink.failures.first(where: { if case .serverChanged = $0 { return true }; return false }) else {
+            expect(false, "the save reads the kept file first")
+            return
+        }
+        sink.tags[a] = fields
+        sink.failures = []
+        engine.enqueueSaves([a])
+        await engine.run()
+        expect(drive.files["f001"] != nil && drive.files["f002"] == nil, "the larger ID is removed once the merge is saved")
+        expect(engine.currentState.extraCopies.isEmpty, "nothing left to remove")
+    }
+
+    @MainActor
+    static func testEditDuringSendIsSent() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let a = UUID()
+        sink.notes[a] = record(a, title: "First")
+        engine.enqueueSaves([a])
+        await engine.run()
+        // This fake overwrites a note with what it fetches; the coordinator
+        // merges by clocks instead. Keep the local edits as they are.
+        sink.ignoresFetches = true
+        sink.notes[a] = record(a, title: "Second")
+        drive.beforeUpdate = {
+            // The person edits again while the update is in flight.
+            DispatchQueue.main.sync {
+                sink.notes[a] = record(a, title: "Third")
+                engine.enqueueSaves([a])
+            }
+        }
+        engine.enqueueSaves([a])
+        await engine.run()
+        await engine.run()
+        let file = drive.files.values.first { $0.name == NoteSyncDriveLayout.noteFileName(a) }
+        expect(title(file?.content) == "Third", "an edit made while sending goes up too")
+        expect(engine.currentState.pendingSaves.isEmpty, "then the queue is empty")
+    }
+
+    @MainActor
+    static func testOnlineAgainClearsOffline() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        drive.offline = true
+        await engine.run()
+        expect(sink.offline, "offline reported")
+        drive.offline = false
+        await engine.run()
+        expect(!sink.offline, "online reported once a run gets through")
+    }
+
+    @MainActor
+    static func testConcurrentRunsAllReturn() async {
+        let drive = FakeDrive()
+        let (engine, _) = make(drive)
+        await withTaskGroup(of: Bool.self) { group in
+            for _ in 0..<20 { group.addTask { await engine.run() } }
+            var count = 0
+            for await _ in group { count += 1 }
+            expect(count == 20, "every caller returns")
+        }
+    }
+
+    @MainActor
+    static func testRemovalsWhileEmptiedElsewhereKeepNotes() async {
+        let drive = FakeDrive()
+        let a = UUID()
+        let fileA = drive.put(NoteSyncDriveLayout.noteFileName(a), content: payload(a, title: "A"))
+        let (engine, sink) = make(drive)
+        await engine.run()
+        // Another device's Turn Off and Delete: format first, then notes.
+        for (id, file) in drive.files where file.name == NoteSyncDriveLayout.formatFileName { drive.remove(id) }
+        drive.remove(fileA)
+        await engine.run()
+        expect(sink.zoneDeleted, "read as emptied elsewhere")
+        expect(sink.deletions.isEmpty, "no note deleted here")
+    }
+
+    @MainActor
+    static func testLostStateStillSeesDeletions() async {
+        let drive = FakeDrive()
+        let a = UUID()
+        let fileA = drive.put(NoteSyncDriveLayout.noteFileName(a), content: payload(a, title: "A"))
+        let url = stateURL()
+        let (engine, sink) = make(drive, url: url)
+        await engine.run()
+        engine.stop(forgetState: false)
+        drive.remove(fileA)
+        try! Data("broken".utf8).write(to: url)
+        let (engine2, sink2) = make(drive, url: url)
+        sink2.tags = sink.tags
+        sink2.notes = sink.notes
+        await engine2.run()
+        expect(sink2.deletions == [a], "a note synced before is read as deleted elsewhere")
+    }
+
+    @MainActor
+    static func testOldStateFileStillReads() async {
+        let data = Data("{\"pageToken\":\"5\",\"pendingSaves\":[]}".utf8)
+        let state = try? JSONDecoder().decode(NoteSyncDriveEngineState.self, from: data)
+        expect(state?.pageToken == "5" && state?.noteFiles.isEmpty == true && state?.formatChecked == false, "missing keys take their defaults")
     }
 
     @MainActor
@@ -518,6 +629,9 @@ struct NoteSyncDriveEngineTests {
         expect(complete, "every file deleted")
         expect(drive.files.isEmpty, "folder empty")
         let deletes = drive.requests.filter { $0.hasPrefix("DELETE") }
-        expect(deletes.count == 3, "notes, audio, then the format file")
+        expect(deletes.count == 3, "format, notes, then audio")
+        _ = drive.put("photo.jpg", content: Data("x".utf8))
+        _ = try? await engine.deleteAllFromICloud()
+        expect(drive.files.values.contains { $0.name == "photo.jpg" }, "files Quill doesn't write stay")
     }
 }
