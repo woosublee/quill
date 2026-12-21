@@ -69,6 +69,9 @@ struct NoteSyncDriveLayoutTests {
         expect(NoteSyncDriveLayout.format(of: content) == 1, "format file reads back")
         expect(NoteSyncDriveLayout.format(of: Data("{\"format\":2}".utf8)) == 2, "a later format reads as itself")
         expect(NoteSyncDriveLayout.format(of: Data("nope".utf8)) == nil, "an unreadable format file is nil")
+        expect(NoteSyncDriveLayout.format(of: Data("{\"format\":true}".utf8)) == nil, "a Boolean is not a format")
+        expect(NoteSyncDriveLayout.format(of: Data("{\"format\":1.5}".utf8)) == nil, "a fraction is not a format")
+        expect(NoteSyncDriveLayout.format(of: Data("{\"format\":\"1\"}".utf8)) == nil, "a string is not a format")
     }
 
     static func testDuplicatesMatchFixture() {

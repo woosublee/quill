@@ -74,9 +74,10 @@ public enum NoteSyncDriveLayout {
     }
 
     /// The format a `quill-sync.json` names, or nil when it can't be read.
+    /// Decoded strictly, so `true` or `1.5` is not read as a format.
     public static func format(of content: Data) -> Int? {
-        guard let object = try? JSONSerialization.jsonObject(with: content) as? [String: Any] else { return nil }
-        return object["format"] as? Int
+        struct FormatFile: Decodable { let format: Int }
+        return (try? JSONDecoder().decode(FormatFile.self, from: content))?.format
     }
 
     // MARK: Properties
