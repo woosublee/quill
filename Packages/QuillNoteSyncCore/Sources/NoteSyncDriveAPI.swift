@@ -10,7 +10,7 @@ public enum NoteSyncDriveAPI {
     static let base = URL(string: "https://www.googleapis.com/drive/v3")!
     static let uploadBase = URL(string: "https://www.googleapis.com/upload/drive/v3")!
     /// What a listing returns for each file: enough to tell what it is.
-    static let fileFields = "id,name,appProperties,version"
+    static let fileFields = "id,name,appProperties,version,modifiedTime"
     /// The most files Drive returns in one page of a listing or changes.
     public static let pageSize = 1000
 
@@ -59,6 +59,24 @@ public enum NoteSyncDriveAPI {
 
     public static func downloadRequest(fileID: String) -> URLRequest {
         request(base, path: "files/\(pathComponent(fileID))", query: [URLQueryItem(name: "alt", value: "media")])
+    }
+
+    /// The bytes of `range` only, so a recording part downloads a piece at a
+    /// time and shows how far it got.
+    public static func downloadRequest(fileID: String, range: Range<Int64>) -> URLRequest {
+        var request = downloadRequest(fileID: fileID)
+        request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
+        return request
+    }
+
+    /// How many bytes a piece of a ranged download asks for.
+    public static let downloadPieceSize: Int64 = 4 * 1024 * 1024
+
+    /// The whole file's size from a ranged reply's `Content-Range`
+    /// ("bytes 0-4194303/52428800"), nil when it doesn't say.
+    public static func totalBytes(contentRange: String?) -> Int64? {
+        guard let contentRange, let slash = contentRange.lastIndex(of: "/") else { return nil }
+        return Int64(contentRange[contentRange.index(after: slash)...])
     }
 
     /// The most content a one-request (multipart) upload carries. A note's
@@ -253,6 +271,14 @@ public enum NoteSyncDriveAPI {
         try JSONDecoder().decode(NoteSyncDriveLayout.File.self, from: data)
     }
 
+    /// Drive's RFC 3339 times, with or without fractional seconds.
+    static func readTime(_ text: String) -> Date? {
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = withFraction.date(from: text) { return date }
+        return ISO8601DateFormatter().date(from: text)
+    }
+
     public static func decodeChangeList(_ data: Data) throws -> ChangeList {
         struct Reply: Decodable {
             struct Item: Decodable {
@@ -261,6 +287,7 @@ public enum NoteSyncDriveAPI {
                     let name: String
                     let appProperties: [String: String]?
                     let version: String?
+                    let modifiedTime: String?
                     let trashed: Bool?
                 }
                 let fileId: String
@@ -277,7 +304,13 @@ public enum NoteSyncDriveAPI {
                 let trashed = item.file?.trashed ?? false
                 let removed = (item.removed ?? false) || trashed || item.file == nil
                 let file = removed ? nil : item.file.map {
-                    NoteSyncDriveLayout.File(id: $0.id, name: $0.name, appProperties: $0.appProperties ?? [:], version: $0.version.flatMap { Int64($0) })
+                    NoteSyncDriveLayout.File(
+                        id: $0.id,
+                        name: $0.name,
+                        appProperties: $0.appProperties ?? [:],
+                        version: $0.version.flatMap { Int64($0) },
+                        modifiedTime: $0.modifiedTime.flatMap(readTime)
+                    )
                 }
                 return Change(fileID: item.fileId, removed: removed, file: file)
             },
@@ -366,7 +399,7 @@ public enum NoteSyncDriveAPI {
 }
 
 extension NoteSyncDriveLayout.File: Decodable {
-    private enum CodingKeys: String, CodingKey { case id, name, appProperties, version }
+    private enum CodingKeys: String, CodingKey { case id, name, appProperties, version, modifiedTime }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -375,7 +408,8 @@ extension NoteSyncDriveLayout.File: Decodable {
             name: try container.decode(String.self, forKey: .name),
             appProperties: try container.decodeIfPresent([String: String].self, forKey: .appProperties) ?? [:],
             // Drive writes int64 values as strings.
-            version: try container.decodeIfPresent(String.self, forKey: .version).flatMap { Int64($0) }
+            version: try container.decodeIfPresent(String.self, forKey: .version).flatMap { Int64($0) },
+            modifiedTime: try container.decodeIfPresent(String.self, forKey: .modifiedTime).flatMap(NoteSyncDriveAPI.readTime)
         )
     }
 }

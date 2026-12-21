@@ -68,7 +68,7 @@ struct NoteSyncDriveAPITests {
         expect(query(request)["q"] == "name = 'it\\'s+a\\\\name.json' and trashed = false", "find query escapes quotes and backslashes")
         expect(request.url?.absoluteString.contains("%2B") == true, "a plus in the query is written out")
         expect(query(request)["spaces"] == "appDataFolder", "find stays in the folder")
-        expect(query(request)["fields"] == "nextPageToken,files(id,name,appProperties,version)", "find asks for the next page")
+        expect(query(request)["fields"] == "nextPageToken,files(id,name,appProperties,version,modifiedTime)", "find asks for the next page")
         expect(query(NoteSyncDriveAPI.findRequest(name: "a.json", pageToken: "p2"))["pageToken"] == "p2", "next find page")
     }
 
@@ -81,7 +81,7 @@ struct NoteSyncDriveAPITests {
             boundary: "B"
         )
         expect(request.httpMethod == "POST", "create is a POST")
-        expect(request.url?.absoluteString == "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,appProperties,version", "create URL")
+        expect(request.url?.absoluteString == "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,appProperties,version,modifiedTime", "create URL")
         expect(request.value(forHTTPHeaderField: "Content-Type") == "multipart/related; boundary=B", "create content type")
         let body = String(decoding: request.httpBody!, as: UTF8.self)
         let expected = "--B\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{\"appProperties\":{\"kind\":\"note\"},\"name\":\"note-A.json\",\"parents\":[\"appDataFolder\"]}\r\n--B\r\nContent-Type: application/json\r\n\r\n{}\r\n--B--\r\n"
@@ -154,6 +154,9 @@ struct NoteSyncDriveAPITests {
                     expect(change.file?.name == name, "\(key) file name")
                     expect(change.file?.appProperties == want["appProperties"] as? [String: String], "\(key) properties")
                     expect(change.file?.version == (want["version"] as? Int).map(Int64.init), "\(key) version")
+                    if let time = want["modifiedTime"] as? Double {
+                        expect(abs((change.file?.modifiedTime?.timeIntervalSince1970 ?? 0) - time) < 0.001, "\(key) modified time")
+                    }
                 } else {
                     expect(change.file == nil, "\(key) a removed file carries nothing")
                 }
@@ -169,8 +172,13 @@ struct NoteSyncDriveAPITests {
         expect(try! NoteSyncDriveAPI.decodeStartPageToken(json(["startPageToken": "42"])) == "42", "start page token")
         expect(try! NoteSyncDriveAPI.decodeFile(json(["id": "9", "name": "n"])) == .init(id: "9", name: "n"), "one file")
         expect(try! NoteSyncDriveAPI.decodeFile(json(["id": "9", "name": "n", "version": "17"])).version == 17, "version read from Drive's string")
+        expect(try! NoteSyncDriveAPI.decodeFile(json(["id": "9", "name": "n", "modifiedTime": "2026-12-22T01:02:03Z"])).modifiedTime == Date(timeIntervalSince1970: 1_797_901_323), "a time without fractions")
+        let ranged = NoteSyncDriveAPI.downloadRequest(fileID: "9", range: 4..<10)
+        expect(ranged.value(forHTTPHeaderField: "Range") == "bytes=4-9", "a ranged download asks for those bytes")
+        expect(NoteSyncDriveAPI.totalBytes(contentRange: "bytes 0-4194303/52428800") == 52_428_800, "total size from Content-Range")
+        expect(NoteSyncDriveAPI.totalBytes(contentRange: nil) == nil, "no Content-Range")
         let meta = NoteSyncDriveAPI.metadataRequest(fileID: "9")
-        expect(meta.url?.absoluteString == "https://www.googleapis.com/drive/v3/files/9?fields=id,name,appProperties,version", "metadata request")
+        expect(meta.url?.absoluteString == "https://www.googleapis.com/drive/v3/files/9?fields=id,name,appProperties,version,modifiedTime", "metadata request")
     }
 
     static func name(_ failure: NoteSyncDriveAPI.Failure?) -> String? {

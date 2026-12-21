@@ -29,6 +29,19 @@ final class FakeDrive: NoteSyncDriveTransport, @unchecked Sendable {
     /// Lists at most this many files a page, as Drive pages them.
     var pageLimit: Int?
     private(set) var requests: [String] = []
+    /// Resumable uploads under way: the new file's name, properties, size,
+    /// and the bytes Drive has so far.
+    private var sessions: [String: (name: String, properties: [String: String], total: Int, data: Data)] = [:]
+    /// Goes offline once this many chunks went through (a cut-off upload).
+    var offlineAfterChunks: Int?
+    private var chunks = 0
+    /// Runs before every chunk, with the lock released.
+    var beforeChunk: (() -> Void)?
+    /// Files a search doesn't see yet (just written).
+    var hiddenFromSearch: Set<String> = []
+    /// A ranged download after the first piece answers with the whole file.
+    var wholeFileAfterFirstPiece = false
+    private var pieces = 0
 
     func put(_ name: String, content: Data, properties: [String: String] = [:], id: String? = nil) -> String {
         lock.withLock {
@@ -63,6 +76,14 @@ final class FakeDrive: NoteSyncDriveTransport, @unchecked Sendable {
         try lock.withLock { () throws -> (Data, HTTPURLResponse) in
             if offline { throw URLError(.notConnectedToInternet) }
             let url = request.url!
+            if url.host == "upload.fake" {
+                if let hook = beforeChunk, request.httpBody?.isEmpty == false {
+                    lock.unlock()
+                    hook()
+                    lock.lock()
+                }
+                return try chunk(request, url)
+            }
             let method = request.httpMethod ?? "GET"
             requests.append("\(method) \(url.path)")
             let token = request.value(forHTTPHeaderField: "Authorization") ?? ""
@@ -88,7 +109,7 @@ final class FakeDrive: NoteSyncDriveTransport, @unchecked Sendable {
                 }
                 return reply(200, ["changes": changes, "newStartPageToken": String(log.count)], url)
             case ("GET", "/drive/v3/files"):
-                var list = files.sorted { $0.key < $1.key }
+                var list = files.sorted { $0.key < $1.key }.filter { !hiddenFromSearch.contains($0.value.name) }
                 if let q = query["q"], q.hasPrefix("name = '") {
                     let name = String(q.dropFirst("name = '".count).prefix { $0 != "'" })
                     list = list.filter { $0.value.name == name }
@@ -101,6 +122,17 @@ final class FakeDrive: NoteSyncDriveTransport, @unchecked Sendable {
                 var body: [String: Any] = ["files": page.map { json($0.key, $0.value) }]
                 if start + limit < list.count { body["nextPageToken"] = String(start + limit) }
                 return reply(200, body, url)
+            case ("POST", "/upload/drive/v3/files") where query["uploadType"] == "resumable":
+                if storageFull { return reply(403, ["error": ["errors": [["reason": "storageQuotaExceeded"]]]], url) }
+                let metadata = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+                let session = "s\(sessions.count + 1)"
+                sessions[session] = (
+                    metadata["name"] as! String,
+                    metadata["appProperties"] as? [String: String] ?? [:],
+                    Int(request.value(forHTTPHeaderField: "X-Upload-Content-Length")!)!,
+                    Data()
+                )
+                return (Data(), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Location": "https://upload.fake/\(session)"])!)
             case ("POST", "/upload/drive/v3/files"):
                 if storageFull { return reply(403, ["error": ["errors": [["reason": "storageQuotaExceeded"]]]], url) }
                 if let race = beforeCreate {
@@ -123,7 +155,20 @@ final class FakeDrive: NoteSyncDriveTransport, @unchecked Sendable {
             }
             switch method {
             case "GET" where query["alt"] == "media":
-                return (files[id]!.content, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                let content = files[id]!.content
+                pieces += 1
+                if wholeFileAfterFirstPiece && pieces > 1 {
+                    return (content, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                guard let range = request.value(forHTTPHeaderField: "Range") else {
+                    return (content, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                let bounds = range.dropFirst("bytes=".count).split(separator: "-").map { Int($0)! }
+                let end = min(bounds[1] + 1, content.count)
+                return (
+                    content.subdata(in: bounds[0]..<end),
+                    HTTPURLResponse(url: url, statusCode: 206, httpVersion: nil, headerFields: ["Content-Range": "bytes \(bounds[0])-\(end - 1)/\(content.count)"])!
+                )
             case "GET":
                 return reply(200, json(id, files[id]!), url)
             case "PATCH":
@@ -155,8 +200,36 @@ final class FakeDrive: NoteSyncDriveTransport, @unchecked Sendable {
         }
     }
 
+    /// A chunk of a resumable upload (lock held).
+    private func chunk(_ request: URLRequest, _ url: URL) throws -> (Data, HTTPURLResponse) {
+        let session = String(url.path.dropFirst())
+        guard var upload = sessions[session] else { return reply(404, ["error": ["errors": [["reason": "notFound"]]]], url) }
+        let body = request.httpBody ?? Data()
+        if !body.isEmpty {
+            if let limit = offlineAfterChunks, chunks >= limit { throw URLError(.networkConnectionLost) }
+            chunks += 1
+            let range = request.value(forHTTPHeaderField: "Content-Range")!
+            let start = Int(range.dropFirst("bytes ".count).prefix { $0 != "-" })!
+            precondition(start == upload.data.count, "chunks arrive in order")
+            upload.data.append(body)
+            sessions[session] = upload
+        }
+        requests.append("PUT chunk")
+        guard upload.data.count == upload.total else {
+            return (Data(), HTTPURLResponse(url: url, statusCode: 308, httpVersion: nil, headerFields: upload.data.isEmpty ? [:] : ["Range": "bytes=0-\(upload.data.count - 1)"])!)
+        }
+        sessions[session] = nil
+        let id = newID()
+        files[id] = File(name: upload.name, properties: upload.properties, content: upload.data, version: 1)
+        log.append(id)
+        return reply(200, json(id, files[id]!), url)
+    }
+
     private func json(_ id: String, _ file: File) -> [String: Any] {
-        ["id": id, "name": file.name, "appProperties": file.properties, "version": String(file.version)]
+        [
+            "id": id, "name": file.name, "appProperties": file.properties, "version": String(file.version),
+            "modifiedTime": "2027-01-0\(min(file.version, 9))T00:00:00Z",
+        ]
     }
 
     private func reply(_ status: Int, _ object: Any, _ url: URL) -> (Data, HTTPURLResponse) {
@@ -253,6 +326,14 @@ final class FakeSink: NoteSyncDriveEngineSink {
     func handleZoneDeleted() { zoneDeleted = true }
     func handleNetworkChange(isOnline: Bool) { offline = !isOnline }
     func notesWithSyncTags() -> [UUID: Data] { tags }
+    var audio: [NoteAudioPartID: NoteSyncOutgoingAudio] = [:]
+    var savedParts: [NoteAudioPartID] = []
+    var deletedParts: [NoteAudioPartID] = []
+    var audioFailures: [NoteAudioSendFailure] = []
+    func outgoingAudio(for part: NoteAudioPartID) -> NoteSyncOutgoingAudio? { audio[part] }
+    func handleAudioPartSaved(_ part: NoteAudioPartID) async { savedParts.append(part) }
+    func handleAudioSendFailures(_ failures: [NoteAudioSendFailure]) { audioFailures += failures }
+    func handleAudioPartDeleted(_ part: NoteAudioPartID) { deletedParts.append(part) }
 }
 
 @main
@@ -325,6 +406,18 @@ struct NoteSyncDriveEngineTests {
         await testNotTakenFetchComesAgain()
         await testNotTakenDeletionComesAgain()
         await testSkippedCopyLosesItsApproval()
+        await testAudioPartUploadsInChunks()
+        await testCutOffUploadIsSentAgain()
+        await testPartAlreadyThereIsNotSentAgain()
+        await testOnePartAPass()
+        await testAudioDelete()
+        await testLookUp()
+        await testAllAudioPartsAndTimes()
+        await testFetchAudioPart()
+        await testTextGoesWhileAPartUploads()
+        await testWholeFileAfterAPiece()
+        await testOwnUploadFoundBeforeSearchSeesIt()
+        await testStopMidUploadKeepsThePart()
         if failureCount > 0 {
             print("NoteSyncDriveEngineTests: \(failureCount) failure(s)")
             exit(1)
@@ -383,6 +476,9 @@ struct NoteSyncDriveEngineTests {
         expect(file?.value.properties["kind"] == "note" && file?.value.properties["note"] == a.uuidString, "note properties")
         expect(sink.saved == [a], "saved reported")
         expect(engine.currentState.pendingSaves.isEmpty, "queue emptied")
+        // A pass the enqueue asked for may still run; this fake replaces a
+        // note with what it fetches, so the edit waits for it.
+        await engine.run()
         sink.notes[a] = record(a, title: "Edited")
         engine.enqueueSaves([a])
         await engine.run()
@@ -913,4 +1009,258 @@ struct NoteSyncDriveEngineTests {
         await engine.run()
         expect(drive.files["f002"] != nil, "the copy it couldn't read stays")
     }
+
+    /// A recording of `bytes` bytes, each byte its offset's low bits.
+    static func recording(_ bytes: Int) -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("quill-drive-audio-\(UUID().uuidString).wav")
+        try! Data((0..<bytes).map { UInt8(truncatingIfNeeded: $0 &* 31) }).write(to: url)
+        return url
+    }
+
+    @MainActor
+    static func addAudio(_ sink: FakeSink, bytes: Int, index: Int = 0) -> (NoteAudioPartID, URL) {
+        let url = recording(bytes)
+        let part = NoteAudioPartID(noteID: UUID(), key: "0123456789abcdef", index: index)
+        sink.audio[part] = NoteSyncOutgoingAudio(part: part, fileURL: url, byteCount: Int64(bytes))
+        return (part, url)
+    }
+
+    @MainActor
+    static func testAudioPartUploadsInChunks() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let size = 5 * 1024 * 1024 + 123
+        let (part, url) = addAudio(sink, bytes: size)
+        engine.enqueueAudioSaves([part])
+        await engine.run()
+        await engine.audioSent()
+        let file = drive.files.values.first { $0.name == NoteSyncDriveLayout.audioFileName(part) }
+        expect(file?.content == (try? Data(contentsOf: url)), "the part's bytes go up whole")
+        expect(file?.properties["kind"] == "audio" && file?.properties["index"] == "0" && file?.properties["count"] == "1", "part properties")
+        expect(drive.requests.filter { $0 == "PUT chunk" }.count == 3, "in 2 MiB chunks")
+        expect(sink.savedParts == [part], "saved reported")
+        expect(engine.currentState.pendingAudioSaves.isEmpty, "queue emptied")
+    }
+
+    @MainActor
+    static func testCutOffUploadIsSentAgain() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let (part, url) = addAudio(sink, bytes: 5 * 1024 * 1024)
+        drive.offlineAfterChunks = 1
+        engine.enqueueAudioSaves([part])
+        await engine.run()
+        await engine.audioSent()
+        expect(engine.currentState.pendingAudioSaves == [part.recordName], "kept when cut off")
+        expect(sink.audioFailures.contains { if case .network = $0 { return true }; return false }, "read as offline")
+        expect(!drive.files.values.contains { $0.name == NoteSyncDriveLayout.audioFileName(part) }, "no file from half an upload")
+        drive.offlineAfterChunks = nil
+        await engine.run()
+        await engine.audioSent()
+        let copies = drive.files.values.filter { $0.name == NoteSyncDriveLayout.audioFileName(part) }
+        expect(copies.count == 1 && copies.first?.content == (try? Data(contentsOf: url)), "sent again, once")
+    }
+
+    @MainActor
+    static func testPartAlreadyThereIsNotSentAgain() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let (part, _) = addAudio(sink, bytes: 1000)
+        _ = drive.put(NoteSyncDriveLayout.audioFileName(part), content: Data("there".utf8))
+        engine.enqueueAudioSaves([part])
+        await engine.run()
+        await engine.audioSent()
+        expect(!drive.requests.contains("PUT chunk"), "nothing uploaded")
+        expect(sink.savedParts == [part], "but reported saved")
+    }
+
+    @MainActor
+    static func testOnePartAPass() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let (first, _) = addAudio(sink, bytes: 1000)
+        let (second, _) = addAudio(sink, bytes: 1000)
+        engine.enqueueAudioSaves([first, second])
+        await engine.run()
+        await engine.audioSent()
+        expect(Set(sink.savedParts) == [first, second], "every part goes up, one a pass")
+        expect(engine.currentState.pendingAudioSaves.isEmpty, "queue emptied")
+    }
+
+    @MainActor
+    static func testAudioDelete() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let part = NoteAudioPartID(noteID: UUID(), key: "0123456789abcdef", index: 1)
+        let id = drive.put(NoteSyncDriveLayout.audioFileName(part), content: Data("x".utf8))
+        engine.enqueueAudioDeletes([part])
+        await engine.run()
+        expect(drive.files[id] == nil && sink.deletedParts == [part], "the part is deleted")
+        engine.enqueueAudioDeletes([part])
+        await engine.run()
+        expect(sink.deletedParts == [part, part] && engine.currentState.pendingAudioDeletes.isEmpty, "deleting a missing part is done")
+    }
+
+    @MainActor
+    static func testLookUp() async {
+        let drive = FakeDrive()
+        let (engine, _) = make(drive)
+        let note = UUID()
+        let parts = (0..<30).map { NoteAudioPartID(noteID: note, key: "0123456789abcdef", index: $0) }
+        for part in parts where part.index % 2 == 0 { _ = drive.put(NoteSyncDriveLayout.audioFileName(part), content: Data()) }
+        let few = try? await engine.lookUpAudioParts(Array(parts.prefix(4)))
+        expect(few?.found == [parts[0], parts[2]] && few?.unread.isEmpty == true, "a few parts, by name")
+        let many = try? await engine.lookUpAudioParts(parts)
+        expect(many?.found == Set(parts.filter { $0.index % 2 == 0 }), "many parts, by listing")
+        drive.offline = true
+        let offline = try? await engine.lookUpAudioParts(Array(parts.prefix(2)))
+        expect(offline == nil, "offline throws")
+        drive.offline = false
+    }
+
+    @MainActor
+    static func testAllAudioPartsAndTimes() async {
+        let drive = FakeDrive()
+        let (engine, _) = make(drive)
+        let a = UUID(), b = UUID()
+        let partA = NoteAudioPartID(noteID: a, key: "0123456789abcdef", index: 0)
+        let partB = NoteAudioPartID(noteID: b, key: "0123456789abcdef", index: 0)
+        _ = drive.put(NoteSyncDriveLayout.audioFileName(partA), content: Data())
+        _ = drive.put(NoteSyncDriveLayout.audioFileName(partB), content: Data())
+        _ = drive.put(NoteSyncDriveLayout.noteFileName(a), content: Data())
+        let all = try? await engine.allAudioParts()
+        expect(Set(all?.map(\.part) ?? []) == [partA, partB], "only parts")
+        expect(all?.first?.saved == ISO8601DateFormatter().date(from: "2027-01-01T00:00:00Z"), "saved when Drive says")
+        let ofA = try? await engine.audioParts(ofNotes: [a])
+        expect(ofA == [partA], "one note's parts")
+    }
+
+    @MainActor
+    static func testFetchAudioPart() async {
+        let drive = FakeDrive()
+        let (engine, _) = make(drive)
+        let part = NoteAudioPartID(noteID: UUID(), key: "0123456789abcdef", index: 0)
+        let content = try! Data(contentsOf: recording(9 * 1024 * 1024 + 7))
+        _ = drive.put(NoteSyncDriveLayout.audioFileName(part), content: content)
+        let seen = ProgressLog()
+        let url = try? await engine.fetchAudioPart(part) { seen.add($0) }
+        expect(url.flatMap { try? Data(contentsOf: $0) } == content, "downloaded whole")
+        expect(seen.values.count == 3 && seen.values.last == 1, "progress a piece at a time")
+        if let url { try? FileManager.default.removeItem(at: url) }
+        let other = NoteAudioPartID(noteID: UUID(), key: "0123456789abcdef", index: 0)
+        do {
+            _ = try await engine.fetchAudioPart(other) { _ in }
+            expect(false, "a missing part fails")
+        } catch {
+            expect(error as? NoteAudioFetchError == .missing, "a missing part reads as missing")
+        }
+        drive.offline = true
+        do {
+            _ = try await engine.fetchAudioPart(part) { _ in }
+        } catch {
+            expect(error as? NoteAudioFetchError == .offline, "offline reads as offline")
+        }
+        drive.offline = false
+    }
+}
+
+extension NoteSyncDriveEngineTests {
+    @MainActor
+    static func testTextGoesWhileAPartUploads() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let (part, _) = addAudio(sink, bytes: 3 * 1024 * 1024)
+        let release = DispatchSemaphore(value: 0)
+        let started = DispatchSemaphore(value: 0)
+        var held = false
+        drive.beforeChunk = {
+            guard !held else { return }
+            held = true
+            started.signal()
+            release.wait()
+        }
+        engine.enqueueAudioSaves([part])
+        await engine.run()
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                started.wait()
+                done.resume()
+            }
+        }
+        let a = UUID()
+        sink.notes[a] = record(a, title: "Typed while uploading")
+        engine.enqueueSaves([a])
+        await engine.run()
+        expect(drive.files.values.contains { $0.name == NoteSyncDriveLayout.noteFileName(a) }, "the note goes up during the upload")
+        release.signal()
+        await engine.audioSent()
+        expect(sink.savedParts == [part], "and the part after")
+    }
+
+    @MainActor
+    static func testWholeFileAfterAPiece() async {
+        let drive = FakeDrive()
+        let (engine, _) = make(drive)
+        let part = NoteAudioPartID(noteID: UUID(), key: "0123456789abcdef", index: 0)
+        let content = try! Data(contentsOf: recording(6 * 1024 * 1024))
+        _ = drive.put(NoteSyncDriveLayout.audioFileName(part), content: content)
+        drive.wholeFileAfterFirstPiece = true
+        let url = try? await engine.fetchAudioPart(part) { _ in }
+        expect(url.flatMap { try? Data(contentsOf: $0) } == content, "a whole-file reply replaces the pieces")
+        if let url { try? FileManager.default.removeItem(at: url) }
+    }
+
+    @MainActor
+    static func testOwnUploadFoundBeforeSearchSeesIt() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let (part, _) = addAudio(sink, bytes: 1000)
+        drive.hiddenFromSearch = [NoteSyncDriveLayout.audioFileName(part)]
+        engine.enqueueAudioSaves([part])
+        await engine.run()
+        await engine.audioSent()
+        let lookup = try? await engine.lookUpAudioParts([part])
+        expect(lookup?.found == [part], "found by its ID")
+        engine.enqueueAudioSaves([part])
+        await engine.run()
+        await engine.audioSent()
+        expect(drive.files.values.filter { $0.name == NoteSyncDriveLayout.audioFileName(part) }.count == 1, "never uploaded twice")
+        let many = (1...25).map { NoteAudioPartID(noteID: part.noteID, key: part.key, index: $0) } + [part]
+        let listed = try? await engine.lookUpAudioParts(many)
+        expect(listed?.found == [part], "found by ID beside a listing too")
+    }
+
+    @MainActor
+    static func testStopMidUploadKeepsThePart() async {
+        let drive = FakeDrive()
+        let url = stateURL()
+        let (engine, sink) = make(drive, url: url)
+        await engine.run()
+        let (part, _) = addAudio(sink, bytes: 5 * 1024 * 1024)
+        var stopped = false
+        drive.beforeChunk = {
+            guard !stopped else { return }
+            stopped = true
+            engine.stop(forgetState: false)
+        }
+        engine.enqueueAudioSaves([part])
+        await engine.run()
+        await engine.audioSent()
+        expect(!sink.audioFailures.contains { if case .failed = $0 { return true }; return false }, "a stop isn't a failure")
+        expect(NoteSyncDriveEngine.loadState(from: url).pendingAudioSaves == [part.recordName], "the part stays queued")
+    }
+}
+
+final class ProgressLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var log: [Double] = []
+    var values: [Double] { lock.withLock { log } }
+    func add(_ value: Double) { lock.withLock { log.append(value) } }
 }

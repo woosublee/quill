@@ -31,6 +31,10 @@ protocol NoteSyncDriveEngineSink: AnyObject {
     /// Every note with a change tag, and the tag: what the store knows was
     /// synced, so a lost engine state doesn't hide deletions elsewhere.
     func notesWithSyncTags() -> [UUID: Data]
+    func outgoingAudio(for part: NoteAudioPartID) -> NoteSyncOutgoingAudio?
+    func handleAudioPartSaved(_ part: NoteAudioPartID) async
+    func handleAudioSendFailures(_ failures: [NoteAudioSendFailure])
+    func handleAudioPartDeleted(_ part: NoteAudioPartID)
 }
 
 extension NoteSyncCoordinator: NoteSyncDriveEngineSink {}
@@ -99,6 +103,10 @@ struct NoteSyncDriveEngineState: Codable, Equatable {
     /// failed: runs wait, so the missing file isn't read as another
     /// device's delete, until the delete is done again.
     var deleteAllIncomplete = false
+    /// Parts this Mac uploaded, by record name, with their file: asked by
+    /// ID, which Drive answers at once, where a search may not see a file
+    /// just written.
+    var audioFiles: [String: String] = [:]
 
     init() {}
 
@@ -116,6 +124,7 @@ struct NoteSyncDriveEngineState: Codable, Equatable {
         formatVersion = try c.decodeIfPresent(Int64.self, forKey: .formatVersion)
         extraCopies = try c.decodeIfPresent([UUID: [String]].self, forKey: .extraCopies) ?? [:]
         deleteAllIncomplete = try c.decodeIfPresent(Bool.self, forKey: .deleteAllIncomplete) ?? false
+        audioFiles = try c.decodeIfPresent([String: String].self, forKey: .audioFiles) ?? [:]
     }
 
     var pendingCount: Int {
@@ -134,7 +143,7 @@ struct NoteSyncDriveEngineState: Codable, Equatable {
 /// - The changes feed's page token plays the zone change token; one Drive
 ///   refuses lists the whole folder again.
 /// - Changes to send wait in the engine's own queue, saved with the token.
-final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
+final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @unchecked Sendable {
     static let fetchInterval: TimeInterval = 5 * 60
 
     private let stateURL: URL
@@ -157,6 +166,9 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
     private var isDeletingAll = false
     /// The coordinator was told this Mac is offline.
     private var reportedOffline = false
+    /// Sends recording parts one after another, beside the runs, so text
+    /// never waits behind a long upload.
+    private var audioLane: Task<Void, Never>?
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
     private var pathMonitor: NWPathMonitor?
@@ -221,6 +233,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
     }
 
     func stop(forgetState: Bool) {
+        lock.withLock { audioLane }?.cancel()
         lock.withLock {
             isStopped = true
             if forgetState {
@@ -294,6 +307,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
                 state.pendingAudioSaves.append(name)
             }
         }
+        fetchNow()
     }
 
     func enqueueAudioDeletes(_ parts: [NoteAudioPartID]) {
@@ -302,6 +316,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
                 state.pendingAudioDeletes.append(name)
             }
         }
+        fetchNow()
     }
 
     func pendingAudioSaves() -> [NoteAudioPartID] {
@@ -333,19 +348,112 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
         mutate { $0.pendingAudioDeletes.removeAll { names.contains($0) } }
     }
 
-    // Audio goes through Drive in the next step (#1009 step 2). Until then
-    // the engine isn't reachable from Settings; these say nothing is there.
+    // MARK: - Audio
 
+    /// A few parts are asked for by name; more, by listing the folder once.
+    /// A part whose own search failed is listed as unread (#846); offline
+    /// or an account to look at throws, as it says nothing of any part.
     func lookUpAudioParts(_ parts: [NoteAudioPartID]) async throws -> NoteAudioPartsLookup {
-        NoteAudioPartsLookup(found: [], unread: Set(parts))
+        let client = DriveClient(transport: transport, tokens: tokens)
+        var lookup = NoteAudioPartsLookup()
+        var asked = parts
+        if parts.count > Self.lookupByNameLimit {
+            let names = Set(try await client.listAll().map(\.name))
+            let known = lock.withLock { state.audioFiles }
+            for part in parts where names.contains(NoteSyncDriveLayout.audioFileName(part)) { lookup.found.insert(part) }
+            // A listing may not show a file just written: this Mac's own
+            // uploads are asked for by ID.
+            asked = parts.filter { !lookup.found.contains($0) && known[$0.recordName] != nil }
+        }
+        for part in asked {
+            do {
+                if try await isInDrive(client, part) { lookup.found.insert(part) }
+            } catch let error as NoteSyncDriveError where Self.isAboutEveryRequest(error) {
+                throw error
+            } catch {
+                lookup.unread.insert(part)
+            }
+        }
+        return lookup
+    }
+
+    static let lookupByNameLimit = 20
+
+    /// Offline, signed out, or an account to look at: nothing to do with
+    /// the one file asked about.
+    static func isAboutEveryRequest(_ error: NoteSyncDriveError) -> Bool {
+        switch error {
+        case .offline, .signedOut, .drive(.accountNeedsAttention), .drive(.tokenExpired), .drive(.retryLater): true
+        default: false
+        }
     }
 
     func audioParts(ofNotes ids: Set<UUID>) async throws -> [NoteAudioPartID] {
-        throw NoteSyncDriveError.unreadable
+        try await allAudioParts().map(\.part).filter { ids.contains($0.noteID) }
     }
 
+    /// Every part in the folder, names and times only. A part without a
+    /// time counts as just saved, so a leftover search spares it.
     func allAudioParts() async throws -> [NoteAudioPartInICloud] {
-        throw NoteSyncDriveError.unreadable
+        let client = DriveClient(transport: transport, tokens: tokens)
+        return try await client.listAll().compactMap { file in
+            guard case .audio(let part)? = NoteSyncDriveLayout.item(of: file) else { return nil }
+            return NoteAudioPartInICloud(part: part, saved: file.modifiedTime ?? Date())
+        }
+    }
+
+    /// Where downloaded parts wait, beside the engine's state.
+    private var downloadsDirectory: URL {
+        stateURL.deletingLastPathComponent().appendingPathComponent("downloads", isDirectory: true)
+    }
+
+    /// Downloads one part a piece at a time into a new file under
+    /// `downloads`, reporting how far it got.
+    func fetchAudioPart(_ part: NoteAudioPartID, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        let client = DriveClient(transport: transport, tokens: tokens)
+        let destination = downloadsDirectory.appendingPathComponent("\(part.recordName)-\(UUID().uuidString).fetched")
+        do {
+            let files = try await client.find(name: NoteSyncDriveLayout.audioFileName(part))
+            guard let file = files.min(by: { $0.id < $1.id }) else { throw NoteAudioFetchError.missing }
+            try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: destination.path, contents: nil)
+            let output = try FileHandle(forWritingTo: destination)
+            defer { try? output.close() }
+            var offset: Int64 = 0
+            var total: Int64?
+            repeat {
+                try Task.checkCancellation()
+                let request = NoteSyncDriveAPI.downloadRequest(fileID: file.id, range: offset..<(offset + NoteSyncDriveAPI.downloadPieceSize))
+                let (data, response) = try await client.exchange(request)
+                if response.statusCode == 206 {
+                    try output.write(contentsOf: data)
+                    offset += Int64(data.count)
+                    total = NoteSyncDriveAPI.totalBytes(contentRange: response.value(forHTTPHeaderField: "Content-Range"))
+                } else {
+                    // The whole file came at once: it replaces any piece.
+                    try output.truncate(atOffset: 0)
+                    try output.seek(toOffset: 0)
+                    try output.write(contentsOf: data)
+                    offset = Int64(data.count)
+                    total = offset
+                }
+                guard let total, total > 0, !data.isEmpty || offset >= total else { throw NoteAudioFetchError.failed }
+                progress(min(1, Double(offset) / Double(total)))
+            } while offset < (total ?? 0)
+            return destination
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw Self.fetchError(error)
+        }
+    }
+
+    private static func fetchError(_ error: Error) -> Error {
+        switch error {
+        case is CancellationError, is NoteAudioFetchError: error
+        case NoteSyncDriveError.offline: NoteAudioFetchError.offline
+        case NoteSyncDriveError.drive(.notFound): NoteAudioFetchError.missing
+        default: NoteAudioFetchError.failed
+        }
     }
 
     func audioOfNotesInICloud(_ ids: Set<UUID>, timeLimited: Bool) async throws -> [UUID: NoteAudioInICloud] {
@@ -397,6 +505,8 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
         lock.withLock { isDeletingAll = true }
         defer { lock.withLock { isDeletingAll = false } }
         await waitForRunToEnd()
+        // An upload in flight finishes first, so its file is listed below.
+        await lock.withLock { audioLane }?.value
         let client = DriveClient(transport: transport, tokens: tokens)
         let files = try await client.listAll().filter { NoteSyncDriveLayout.item(of: $0) != nil }
         let formats = files.filter { NoteSyncDriveLayout.item(of: $0) == .format }
@@ -484,13 +594,22 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
         }
     }
 
+    /// Each pass answers the callers that were waiting when it began; one
+    /// who joins during a pass waits for the next. A pass may ask for
+    /// another itself (more audio to send) without holding anyone up.
     private func lead() async {
         while true {
+            let batch: [CheckedContinuation<Bool, Never>] = lock.withLock {
+                defer { waiters = [] }
+                return waiters
+            }
             let result = await runOnce()
+            let stopped = lock.withLock { isStopped }
+            for waiter in batch { waiter.resume(returning: result && !stopped) }
             // Deciding to stop and taking the waiters happen together, so a
             // caller that joins after this point starts a run of its own.
             let finished: [CheckedContinuation<Bool, Never>]? = lock.withLock {
-                if runAgain && !isStopped {
+                if (runAgain || !waiters.isEmpty) && !isStopped {
                     runAgain = false
                     return nil
                 }
@@ -500,7 +619,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
                 return waiters
             }
             if let finished {
-                for waiter in finished { waiter.resume(returning: result && !lock.withLock({ isStopped })) }
+                for waiter in finished { waiter.resume(returning: false) }
                 return
             }
         }
@@ -530,9 +649,61 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
         }
         guard !lock.withLock({ isStopped || isDeletingAll }) else { return false }
         await send(client)
+        startAudioLane()
         let pending = lock.withLock { state.pendingCount }
         await MainActor.run { sink?.handleFetchFinished(pending: pending) }
         return fetched
+    }
+
+    /// Starts sending queued parts unless that is under way already.
+    private func startAudioLane() {
+        lock.withLock {
+            guard audioLane == nil, !isStopped, !isDeletingAll, !state.deleteAllIncomplete,
+                  !state.pendingAudioSaves.isEmpty else { return }
+            audioLane = Task { await self.sendAudio() }
+        }
+    }
+
+    /// One part at a time until the queue is empty, or a part is kept
+    /// (offline, an account to look at), which waits for the next run.
+    private func sendAudio() async {
+        let client = DriveClient(transport: transport, tokens: tokens)
+        while true {
+            // Deciding to stop and leaving the lane happen together, so a
+            // part queued meanwhile starts a lane of its own.
+            let next: String? = lock.withLock {
+                if !isStopped, !isDeletingAll, !Task.isCancelled, let name = state.pendingAudioSaves.first { return name }
+                audioLane = nil
+                return nil
+            }
+            guard let name = next else { return }
+            let outcome = await saveAudioPart(client, name: name)
+            var failures: [NoteAudioSendFailure] = []
+            var keep = false
+            switch outcome {
+            case .done: break
+            case .keep(let failure):
+                if let failure { failures.append(failure) }
+                keep = true
+            case .drop(let failure): failures.append(failure)
+            }
+            let reported = failures
+            let wentThrough = !keep && failures.isEmpty
+            await MainActor.run {
+                guard let sink else { return }
+                if wentThrough { sink.handleChangesWentThrough() }
+                if !reported.isEmpty { sink.handleAudioSendFailures(reported) }
+            }
+            if keep {
+                lock.withLock { audioLane = nil }
+                return
+            }
+        }
+    }
+
+    /// For tests: returns once no part is being sent.
+    func audioSent() async {
+        while let lane = lock.withLock({ audioLane }) { await lane.value }
     }
 
     /// Tells sync what a failed run means. Getting through again clears an
@@ -869,12 +1040,28 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
             }
         }
 
+        // Audio deletes are quick; parts go up in the audio lane after.
+        var audioFailures: [NoteAudioSendFailure] = []
+        let audioDeletes = lock.withLock { state.pendingAudioDeletes }
+        for name in audioDeletes {
+            guard !stopSending, !lock.withLock({ isStopped || isDeletingAll }) else { break }
+            switch await deleteAudioPart(client, name: name) {
+            case .done: wentThrough = true
+            case .keep(let failure):
+                if let failure { audioFailures.append(failure) }
+                stopSending = true
+            case .drop(let failure): audioFailures.append(failure)
+            }
+        }
+
         let sendFailures = failures
+        let sentAudioFailures = audioFailures
         let changed = wentThrough
         await MainActor.run {
             guard let sink else { return }
             if changed { sink.handleChangesWentThrough() }
             if !sendFailures.isEmpty { sink.handleSendFailures(sendFailures) }
+            if !sentAudioFailures.isEmpty { sink.handleAudioSendFailures(sentAudioFailures) }
             sink.handleSendApplied()
         }
     }
@@ -898,6 +1085,104 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
             mutate { _ = $0.noteFiles.removeValue(forKey: fileID) }
         }
         mutate { $0.extraCopies[id] = left.isEmpty ? nil : left }
+    }
+
+    private enum AudioOutcome {
+        case done
+        /// Left in the queue: sent again on the next run.
+        case keep(NoteAudioSendFailure?)
+        /// Taken off the queue; the coordinator retries it if it should.
+        case drop(NoteAudioSendFailure)
+    }
+
+    /// A part's name says which bytes it holds, so one already in Drive is
+    /// never written again. Each upload starts a new resumable session; one
+    /// cut off is sent again whole on the next run.
+    private func saveAudioPart(_ client: DriveClient, name: String) async -> AudioOutcome {
+        guard let part = NoteAudioPartID(recordName: name),
+              let outgoing = await MainActor.run(body: { sink?.outgoingAudio(for: part) }) else {
+            // Stale: the audio is gone, already in Drive, or shorter.
+            mutate { $0.pendingAudioSaves.removeAll { $0 == name } }
+            return .done
+        }
+        do {
+            let fileName = NoteSyncDriveLayout.audioFileName(part)
+            if try await !isInDrive(client, part) {
+                let range = NoteAudioParts.range(index: part.index, bytes: outgoing.byteCount)
+                guard !range.isEmpty else { throw NoteAudioPartsError.pastEnd }
+                let saved = try await client.upload(
+                    name: fileName,
+                    appProperties: NoteSyncDriveLayout.audioProperties(part, count: NoteAudioParts.count(bytes: outgoing.byteCount)),
+                    file: outgoing.fileURL,
+                    range: range
+                )
+                mutate { $0.audioFiles[name] = saved.id }
+            }
+            mutate { $0.pendingAudioSaves.removeAll { $0 == name } }
+            await Task { @MainActor in await self.sink?.handleAudioPartSaved(part) }.value
+            return .done
+        } catch {
+            switch error {
+            case is CancellationError:
+                // Sync stopped mid-upload: not a failure of the part.
+                return .keep(nil)
+            case NoteSyncDriveError.offline, NoteSyncDriveError.drive(.retryLater):
+                return .keep(.network)
+            case NoteSyncDriveError.signedOut, NoteSyncDriveError.drive(.accountNeedsAttention), NoteSyncDriveError.drive(.tokenExpired):
+                return .keep(.accountNeedsAttention)
+            case NoteSyncDriveError.drive(.storageFull):
+                mutate { $0.pendingAudioSaves.removeAll { $0 == name } }
+                return .drop(.quotaExceeded(part))
+            default:
+                mutate { $0.pendingAudioSaves.removeAll { $0 == name } }
+                return .drop(.failed(part))
+            }
+        }
+    }
+
+    /// A part this Mac uploaded is asked for by its file's ID; any other,
+    /// or one whose file is gone, by name.
+    private func isInDrive(_ client: DriveClient, _ part: NoteAudioPartID) async throws -> Bool {
+        if let fileID = lock.withLock({ state.audioFiles[part.recordName] }) {
+            do {
+                _ = try await client.metadata(fileID: fileID)
+                return true
+            } catch NoteSyncDriveError.drive(.notFound) {
+                mutate { $0.audioFiles[part.recordName] = nil }
+            }
+        }
+        return !(try await client.find(name: NoteSyncDriveLayout.audioFileName(part))).isEmpty
+    }
+
+    private func deleteAudioPart(_ client: DriveClient, name: String) async -> AudioOutcome {
+        guard let part = NoteAudioPartID(recordName: name) else {
+            mutate { $0.pendingAudioDeletes.removeAll { $0 == name } }
+            return .done
+        }
+        do {
+            for file in try await client.find(name: NoteSyncDriveLayout.audioFileName(part)) {
+                do {
+                    try await client.delete(fileID: file.id)
+                } catch NoteSyncDriveError.drive(.notFound) {
+                }
+            }
+            mutate { state in
+                state.pendingAudioDeletes.removeAll { $0 == name }
+                state.audioFiles[name] = nil
+            }
+            await MainActor.run { sink?.handleAudioPartDeleted(part) }
+            return .done
+        } catch {
+            switch error {
+            case NoteSyncDriveError.offline, NoteSyncDriveError.drive(.retryLater):
+                return .keep(.network)
+            case NoteSyncDriveError.signedOut, NoteSyncDriveError.drive(.accountNeedsAttention), NoteSyncDriveError.drive(.tokenExpired):
+                return .keep(.accountNeedsAttention)
+            default:
+                mutate { $0.pendingAudioDeletes.removeAll { $0 == name } }
+                return .drop(.deleteFailed(part))
+            }
+        }
     }
 
     private enum SendOutcome {
@@ -1054,6 +1339,12 @@ struct DriveClient: Sendable {
     let tokens: NoteSyncDriveTokenProvider
 
     func call(_ request: URLRequest) async throws -> Data {
+        try await exchange(request).0
+    }
+
+    /// The reply itself, for a header or a status that isn't a failure
+    /// (`accepting`, such as a resumable upload's 308).
+    func exchange(_ request: URLRequest, accepting: Set<Int> = []) async throws -> (Data, HTTPURLResponse) {
         var refreshed = false
         while true {
             let token: String
@@ -1073,9 +1364,10 @@ struct DriveClient: Sendable {
             } catch let error as URLError where Self.isOffline(error) {
                 throw NoteSyncDriveError.offline
             }
+            if accepting.contains(response.statusCode) { return (data, response) }
             switch NoteSyncDriveAPI.failure(status: response.statusCode, body: data) {
             case nil:
-                return data
+                return (data, response)
             case .tokenExpired? where !refreshed:
                 refreshed = true
             case let failure?:
@@ -1143,5 +1435,42 @@ struct DriveClient: Sendable {
 
     func delete(fileID: String) async throws {
         _ = try await call(NoteSyncDriveAPI.deleteRequest(fileID: fileID))
+    }
+
+    /// Sends `range` of `file` as a new Drive file, a chunk at a time,
+    /// through one resumable session.
+    func upload(name: String, appProperties: [String: String], file: URL, range: Range<Int64>) async throws -> NoteSyncDriveLayout.File {
+        let total = Int64(range.count)
+        let start = try NoteSyncDriveAPI.resumableCreateRequest(
+            name: name,
+            appProperties: appProperties,
+            contentType: "application/octet-stream",
+            byteCount: total
+        )
+        let (_, response) = try await exchange(start)
+        guard let session = NoteSyncDriveAPI.resumableSessionURL(from: response) else { throw NoteSyncDriveError.unreadable }
+        let input = try FileHandle(forReadingFrom: file)
+        defer { try? input.close() }
+        var offset: Int64 = 0
+        while true {
+            try Task.checkCancellation()
+            let length = min(Int64(NoteSyncDriveAPI.chunkSize), total - offset)
+            try input.seek(toOffset: UInt64(range.lowerBound + offset))
+            let body = try input.read(upToCount: Int(length)) ?? Data()
+            guard body.count == Int(length) else { throw NoteAudioPartsError.pastEnd }
+            var request = NoteSyncDriveAPI.chunkRequest(sessionURL: session, offset: offset, length: length, total: total)
+            request.httpBody = body
+            let (data, reply) = try await exchange(request, accepting: [308])
+            switch NoteSyncDriveAPI.chunkReply(status: reply.statusCode, range: reply.value(forHTTPHeaderField: "Range"), body: data) {
+            case .finished(let saved)?:
+                return saved
+            case .next(let next)?:
+                // Drive kept less than sent: the rest goes from where it is.
+                guard next > offset || length == 0, next < total else { throw NoteSyncDriveError.unreadable }
+                offset = next
+            case nil:
+                throw NoteSyncDriveError.unreadable
+            }
+        }
     }
 }
