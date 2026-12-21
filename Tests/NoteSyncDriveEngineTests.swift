@@ -213,7 +213,11 @@ final class FakeSink: NoteSyncDriveEngineSink {
     var refuses = false
 
     func handleFetched(_ records: [NoteSyncFetched], deletions: [UUID]) -> NoteSyncRemoteChange {
-        if refuses { return NoteSyncRemoteChange() }
+        if refuses {
+            var change = NoteSyncRemoteChange()
+            change.notTaken = true
+            return change
+        }
         fetched += records
         self.deletions += deletions
         // Taken as the coordinator takes them, without changing the notes.
@@ -319,6 +323,8 @@ struct NoteSyncDriveEngineTests {
         await testFindReadsEveryPage()
         await testDeleteAllStoppedAfterTheFormatWaits()
         await testNotTakenFetchComesAgain()
+        await testNotTakenDeletionComesAgain()
+        await testSkippedCopyLosesItsApproval()
         if failureCount > 0 {
             print("NoteSyncDriveEngineTests: \(failureCount) failure(s)")
             exit(1)
@@ -866,5 +872,45 @@ struct NoteSyncDriveEngineTests {
         sink.refuses = false
         await engine.run()
         expect(engine.currentState.extraCopies[a] == ["f002"], "the copy is marked once taken")
+    }
+
+    @MainActor
+    static func testNotTakenDeletionComesAgain() async {
+        let drive = FakeDrive()
+        let a = UUID()
+        let fileA = drive.put(NoteSyncDriveLayout.noteFileName(a), content: payload(a, title: "A"))
+        let (engine, sink) = make(drive)
+        await engine.run()
+        drive.remove(fileA)
+        sink.refuses = true
+        await engine.run()
+        expect(sink.deletions.isEmpty, "not taken")
+        sink.refuses = false
+        await engine.run()
+        expect(sink.deletions == [a], "the deletion comes again")
+    }
+
+    @MainActor
+    static func testSkippedCopyLosesItsApproval() async {
+        let drive = FakeDrive()
+        let a = UUID()
+        let name = NoteSyncDriveLayout.noteFileName(a)
+        _ = drive.put(name, content: payload(a, title: "One"), id: "f001")
+        _ = drive.put(name, content: payload(a, title: "Two"), id: "f002")
+        let (engine, sink) = make(drive)
+        await engine.run()
+        expect(engine.currentState.extraCopies[a] == ["f002"], "merge approved")
+        // Another device writes what this version can't read into the copy.
+        drive.change("f002", content: Data("newer".utf8))
+        sink.skips = [a]
+        await engine.run()
+        expect(engine.currentState.extraCopies[a] == nil, "the approval goes")
+        // The copy stays unreadable to this version, as the coordinator
+        // keeps skipping it.
+        sink.tags[a] = NoteSyncDriveFileTag(fileID: "f001", version: drive.files["f001"]?.version).encoded()
+        sink.notes[a] = record(a, title: "Here")
+        engine.enqueueSaves([a])
+        await engine.run()
+        expect(drive.files["f002"] != nil, "the copy it couldn't read stays")
     }
 }

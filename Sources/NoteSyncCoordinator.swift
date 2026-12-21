@@ -247,6 +247,17 @@ struct NoteSyncRemoteChange: Equatable {
     /// The notes of those records, so an engine knows which copies it may
     /// not remove (a second Drive copy that wasn't merged).
     var skippedNotes: Set<UUID> = []
+    /// What arrived wasn't (all) applied: sync stopped, the store wasn't
+    /// ready, or it couldn't save. An engine that keeps its own position
+    /// reads the same changes again rather than move past them.
+    var notTaken = false
+
+    /// What changed, so "nothing changed" (`== NoteSyncRemoteChange()`)
+    /// still reads true for changes not taken.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.changed == rhs.changed && lhs.purged == rhs.purged
+            && lhs.skipped == rhs.skipped && lhs.skippedNotes == rhs.skippedNotes
+    }
 }
 
 /// Decides what to send and applies what arrives. It knows nothing about
@@ -1215,9 +1226,13 @@ final class NoteSyncCoordinator {
         var change = NoteSyncRemoteChange()
         // After an account change or a deletion elsewhere, nothing that
         // arrives touches local notes.
-        guard !isStopped else { return change }
+        guard !isStopped else {
+            change.notTaken = true
+            return change
+        }
         guard store.isReadyForSync else {
             onNeedsFullRefetch?()
+            change.notTaken = true
             return change
         }
         var needsUpload: [UUID] = []
@@ -1257,6 +1272,7 @@ final class NoteSyncCoordinator {
         }
         if needsFullRefetch {
             onNeedsFullRefetch?()
+            change.notTaken = true
             return change
         }
         var audioDeletes: [NoteAudioPartID] = []

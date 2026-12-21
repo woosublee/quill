@@ -770,6 +770,9 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
             let next = page.nextPageToken
             mutate { state in
                 state.noteFiles = files
+                // A note skipped now may hold a copy changed since its merge
+                // was approved: none of its copies goes.
+                for id in change.skippedNotes { state.extraCopies[id] = nil }
                 for (id, fileIDs) in merged {
                     state.extraCopies[id, default: []] += fileIDs
                 }
@@ -814,10 +817,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
             if change != NoteSyncRemoteChange() { events.remoteChange(change) }
             return change
         }
-        // Nothing taken, nothing skipped: the records weren't looked at.
-        guard let change, records.isEmpty || !change.changed.isEmpty || change.skipped > 0 else {
-            throw NoteSyncDriveError.notApplied
-        }
+        guard let change, !change.notTaken else { throw NoteSyncDriveError.notApplied }
         return change
     }
 
