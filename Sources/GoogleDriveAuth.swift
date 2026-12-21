@@ -1,0 +1,198 @@
+import Foundation
+import LocalAuthentication
+import QuillNoteSyncCore
+import Security
+
+/// The Google account Drive sync signs in with (woosublee/quill#1008). It
+/// is apart from the calendar's accounts: its own token, asking only for
+/// `drive.appdata`, and its own Keychain item.
+struct GoogleDriveAccount: Codable, Equatable {
+    var token: GoogleCalendarOAuthToken
+    var email: String?
+    /// Drive's stable ID for the person: another one after a sign-in is an
+    /// account change, which clears the notes' Drive change tags.
+    var permissionID: String?
+}
+
+enum GoogleDriveSignInError: Error, Equatable {
+    /// Google gave no refresh token, so sync would stop within the hour.
+    case noRefreshToken
+    /// Drive didn't say who signed in.
+    case noAccount
+}
+
+/// Signing in, refreshing, and signing out. Only the client bundled with
+/// the app is used: `appDataFolder` belongs to the Google Cloud project, so
+/// every Quill app must sign in with that project's clients to share it.
+enum GoogleDriveAuth {
+    static let scopes = [NoteSyncDriveAPI.scope]
+
+    typealias Transport = GoogleCalendarAuthService.Transport
+
+    /// Runs Google's sign-in in the browser, through a loopback address,
+    /// and reads who signed in. Nothing is saved here.
+    static func signIn(
+        clientID: String,
+        clientSecret: String,
+        open: @escaping @MainActor (URL) -> Void,
+        transport: @escaping Transport = defaultTransport
+    ) async throws -> GoogleDriveAccount {
+        let pkce = GoogleCalendarAuthService.makePKCEPair()
+        let state = UUID().uuidString
+        let receiver = try GoogleCalendarAuthService.LoopbackReceiver(state: state)
+        defer { receiver.cancel() }
+        receiver.start()
+        let callbackURL = try await receiver.waitForCallbackURL()
+        let page = GoogleCalendarAuthService.authorizationURL(
+            clientID: clientID,
+            callbackURL: callbackURL,
+            codeChallenge: pkce.challenge,
+            state: state,
+            scopes: scopes
+        )
+        await open(page)
+        let code = try await receiver.waitForCode()
+        let token = try await GoogleCalendarAuthService.exchangeCode(
+            clientID: clientID,
+            clientSecret: clientSecret,
+            code: code,
+            codeVerifier: pkce.verifier,
+            redirectURI: callbackURL.absoluteString,
+            transport: transport
+        )
+        return try await account(for: token, transport: transport)
+    }
+
+    /// The account a new token belongs to.
+    static func account(for token: GoogleCalendarOAuthToken, transport: @escaping Transport) async throws -> GoogleDriveAccount {
+        guard token.refreshToken != nil else { throw GoogleDriveSignInError.noRefreshToken }
+        let request = NoteSyncDriveAPI.authorized(NoteSyncDriveAPI.aboutRequest(), accessToken: token.accessToken)
+        let (data, response) = try await transport(request, nil)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let about = try? NoteSyncDriveAPI.decodeAbout(data),
+              about.permissionID != nil else { throw GoogleDriveSignInError.noAccount }
+        var signedIn = token
+        signedIn.accountEmail = about.email
+        return GoogleDriveAccount(token: signedIn, email: about.email, permissionID: about.permissionID)
+    }
+
+    /// Takes Quill's access away from the account, as Turn Off asks. A
+    /// failure (offline) leaves it to the person's Google settings; the
+    /// token is removed from this Mac either way.
+    static func revoke(_ token: GoogleCalendarOAuthToken, transport: @escaping Transport = defaultTransport) async {
+        var components = URLComponents(string: "https://oauth2.googleapis.com/revoke")!
+        components.queryItems = [URLQueryItem(name: "token", value: token.refreshToken ?? token.accessToken)]
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/revoke")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        _ = try? await transport(request, Data((components.percentEncodedQuery ?? "").utf8))
+    }
+
+    static func defaultTransport(_ request: URLRequest, _ body: Data?) async throws -> (Data, URLResponse) {
+        var request = request
+        request.httpBody = body
+        return try await URLSession.shared.data(for: request)
+    }
+}
+
+/// Where the Drive account's token is kept.
+enum GoogleDriveTokenStore {
+    private static let service = (Bundle.main.bundleIdentifier ?? "com.woosublee.quill") + ".google-drive"
+    private static let account = "account"
+
+    private static func query(allowsAuthenticationUI: Bool) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        if !allowsAuthenticationUI {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            query[kSecUseAuthenticationContext as String] = context
+            query[kSecUseAuthenticationUI as String] = "fail"
+        }
+        return query
+    }
+
+    static func load(allowsAuthenticationUI: Bool = true) -> GoogleDriveAccount? {
+        var query = query(allowsAuthenticationUI: allowsAuthenticationUI)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode(GoogleDriveAccount.self, from: data)
+    }
+
+    static func save(_ account: GoogleDriveAccount) throws {
+        let data = try JSONEncoder().encode(account)
+        let query = query(allowsAuthenticationUI: true)
+        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecSuccess { return }
+        guard status == errSecItemNotFound else { throw GoogleCalendarTokenStore.KeychainError(status: status) }
+        var insert = query
+        insert[kSecValueData as String] = data
+        let added = SecItemAdd(insert as CFDictionary, nil)
+        guard added == errSecSuccess else { throw GoogleCalendarTokenStore.KeychainError(status: added) }
+    }
+
+    /// An item already gone counts as deleted.
+    static func delete() throws {
+        let status = SecItemDelete(query(allowsAuthenticationUI: true) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw GoogleCalendarTokenStore.KeychainError(status: status)
+        }
+    }
+}
+
+/// Gives the Drive engine an access token: the saved one while it is good,
+/// a refreshed one when it is about to expire or Drive refused it. Calls
+/// made while a refresh runs share it.
+actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
+    typealias Refresh = @Sendable (GoogleCalendarOAuthToken) async throws -> GoogleCalendarOAuthToken
+
+    private let load: @Sendable () -> GoogleDriveAccount?
+    private let save: @Sendable (GoogleDriveAccount) throws -> Void
+    private let refresh: Refresh
+    private var refreshing: Task<GoogleCalendarOAuthToken, Error>?
+
+    init(
+        load: @escaping @Sendable () -> GoogleDriveAccount?,
+        save: @escaping @Sendable (GoogleDriveAccount) throws -> Void,
+        refresh: @escaping Refresh
+    ) {
+        self.load = load
+        self.save = save
+        self.refresh = refresh
+    }
+
+    /// The app's: the Keychain item and the bundled client.
+    static func live(clientID: String, clientSecret: String) -> GoogleDriveTokens {
+        GoogleDriveTokens(
+            load: { GoogleDriveTokenStore.load(allowsAuthenticationUI: false) },
+            save: { try GoogleDriveTokenStore.save($0) },
+            refresh: { try await GoogleCalendarAuthService.refreshToken(clientID: clientID, clientSecret: clientSecret, token: $0) }
+        )
+    }
+
+    func accessToken(forceRefresh: Bool) async throws -> String {
+        guard let account = load() else { throw NoteSyncDriveError.signedOut }
+        if !forceRefresh && !account.token.needsRefresh { return account.token.accessToken }
+        if let refreshing { return try await refreshing.value.accessToken }
+        let task = Task { [refresh] in try await refresh(account.token) }
+        refreshing = task
+        defer { refreshing = nil }
+        do {
+            let token = try await task.value
+            var updated = account
+            updated.token = token
+            try? save(updated)
+            return token.accessToken
+        } catch GoogleCalendarAuthService.OAuthError.response("invalid_grant", _) {
+            // Revoked, or the password changed: sign in again.
+            throw NoteSyncDriveError.signedOut
+        } catch GoogleCalendarAuthService.OAuthError.missingRefreshToken {
+            throw NoteSyncDriveError.signedOut
+        }
+    }
+}

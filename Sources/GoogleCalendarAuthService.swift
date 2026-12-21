@@ -73,7 +73,8 @@ struct GoogleCalendarAuthService {
         clientID: String,
         callbackURL: URL,
         codeChallenge: String,
-        state: String
+        state: String,
+        scopes: [String] = scopes
     ) -> URL {
         var components = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
         components.queryItems = [
@@ -95,14 +96,16 @@ struct GoogleCalendarAuthService {
         clientID: String,
         callbackURL: URL,
         codeChallenge: String,
-        state: String
+        state: String,
+        scopes: [String] = scopes
     ) {
         NSWorkspace.shared.open(
             authorizationURL(
                 clientID: clientID,
                 callbackURL: callbackURL,
                 codeChallenge: codeChallenge,
-                state: state
+                state: state,
+                scopes: scopes
             )
         )
     }
@@ -259,7 +262,7 @@ struct GoogleCalendarAuthService {
                       let callbackState = Self.singleValue(named: "state", in: queryItems),
                       callbackState == state,
                       !code.isEmpty else {
-                    sendResponse("400 Bad Request", body: "Google Calendar sign-in failed.", on: connection)
+                    sendResponse("400 Bad Request", body: "Google sign-in failed.", on: connection)
                     complete(.failure(OAuthError.requestFailed))
                     return
                 }

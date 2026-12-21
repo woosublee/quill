@@ -1,0 +1,198 @@
+import Foundation
+import QuillNoteSyncCore
+
+/// Answers token refreshes, counting them, and can refuse them as Google
+/// does for a revoked grant.
+final class FakeRefresher: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var refuses = false
+    var delay: UInt64 = 0
+    var calls: Int { lock.withLock { count } }
+
+    func refresh(_ token: GoogleCalendarOAuthToken) async throws -> GoogleCalendarOAuthToken {
+        lock.withLock { count += 1 }
+        if delay > 0 { try await Task.sleep(nanoseconds: delay) }
+        if refuses { throw GoogleCalendarAuthService.OAuthError.response("invalid_grant", "Token has been expired or revoked.") }
+        return GoogleCalendarOAuthToken(accessToken: "fresh-\(calls)", refreshToken: token.refreshToken, expiresAt: Date().addingTimeInterval(3600), accountEmail: token.accountEmail)
+    }
+}
+
+/// Keeps the account in memory, as the Keychain would.
+final class MemoryAccount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: GoogleDriveAccount?
+    init(_ account: GoogleDriveAccount?) { stored = account }
+    var account: GoogleDriveAccount? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
+@main
+struct GoogleDriveAuthTests {
+    nonisolated(unsafe) static var failureCount = 0
+
+    static func expect(_ condition: Bool, _ message: String) {
+        if !condition {
+            failureCount += 1
+            print("FAIL: \(message)")
+        }
+    }
+
+    static func account(expiresIn: TimeInterval) -> GoogleDriveAccount {
+        GoogleDriveAccount(
+            token: GoogleCalendarOAuthToken(accessToken: "saved", refreshToken: "refresh", expiresAt: Date().addingTimeInterval(expiresIn), accountEmail: "person@example.com"),
+            email: "person@example.com",
+            permissionID: "0123"
+        )
+    }
+
+    static func tokens(_ memory: MemoryAccount, _ refresher: FakeRefresher) -> GoogleDriveTokens {
+        GoogleDriveTokens(
+            load: { memory.account },
+            save: { memory.account = $0 },
+            refresh: { try await refresher.refresh($0) }
+        )
+    }
+
+    static func main() async {
+        await testSavedTokenWhileGood()
+        await testRefreshWhenAboutToExpire()
+        await testForcedRefresh()
+        await testOneRefreshForManyCallers()
+        await testRevokedGrantIsSignedOut()
+        await testNoAccountIsSignedOut()
+        await testAccountReadsWhoSignedIn()
+        await testRevokePostsTheToken()
+        testScopesAndPage()
+        if failureCount > 0 {
+            print("GoogleDriveAuthTests: \(failureCount) failure(s)")
+            exit(1)
+        }
+        print("GoogleDriveAuthTests passed")
+    }
+
+    static func testSavedTokenWhileGood() async {
+        let memory = MemoryAccount(account(expiresIn: 3600))
+        let refresher = FakeRefresher()
+        let token = try? await tokens(memory, refresher).accessToken(forceRefresh: false)
+        expect(token == "saved" && refresher.calls == 0, "a good token is used as it is")
+    }
+
+    static func testRefreshWhenAboutToExpire() async {
+        let memory = MemoryAccount(account(expiresIn: 30))
+        let refresher = FakeRefresher()
+        let token = try? await tokens(memory, refresher).accessToken(forceRefresh: false)
+        expect(token == "fresh-1", "a token about to expire is refreshed")
+        expect(memory.account?.token.accessToken == "fresh-1" && memory.account?.permissionID == "0123", "and saved with the account")
+    }
+
+    static func testForcedRefresh() async {
+        let memory = MemoryAccount(account(expiresIn: 3600))
+        let refresher = FakeRefresher()
+        let token = try? await tokens(memory, refresher).accessToken(forceRefresh: true)
+        expect(token == "fresh-1", "a refused token is refreshed even if it looks good")
+    }
+
+    static func testOneRefreshForManyCallers() async {
+        let memory = MemoryAccount(account(expiresIn: 0))
+        let refresher = FakeRefresher()
+        refresher.delay = 50_000_000
+        let provider = tokens(memory, refresher)
+        await withTaskGroup(of: String?.self) { group in
+            for _ in 0..<5 { group.addTask { try? await provider.accessToken(forceRefresh: false) } }
+            var results: [String?] = []
+            for await result in group { results.append(result) }
+            expect(results.allSatisfy { $0 == "fresh-1" }, "every caller gets the new token")
+        }
+        expect(refresher.calls == 1, "one refresh for callers at once")
+    }
+
+    static func testRevokedGrantIsSignedOut() async {
+        let memory = MemoryAccount(account(expiresIn: 0))
+        let refresher = FakeRefresher()
+        refresher.refuses = true
+        do {
+            _ = try await tokens(memory, refresher).accessToken(forceRefresh: false)
+            expect(false, "a revoked grant fails")
+        } catch {
+            expect(error as? NoteSyncDriveError == .signedOut, "a revoked grant reads as signed out")
+        }
+    }
+
+    static func testNoAccountIsSignedOut() async {
+        do {
+            _ = try await tokens(MemoryAccount(nil), FakeRefresher()).accessToken(forceRefresh: false)
+            expect(false, "no account fails")
+        } catch {
+            expect(error as? NoteSyncDriveError == .signedOut, "no account reads as signed out")
+        }
+    }
+
+    static func reply(_ status: Int, _ object: Any, _ request: URLRequest) -> (Data, URLResponse) {
+        (try! JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+
+    static func testAccountReadsWhoSignedIn() async {
+        let token = GoogleCalendarOAuthToken(accessToken: "new", refreshToken: "refresh", expiresAt: Date().addingTimeInterval(3600), accountEmail: nil)
+        let signedIn = try? await GoogleDriveAuth.account(for: token) { request, _ in
+            expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer new", "about asked with the new token")
+            return reply(200, ["user": ["emailAddress": "person@example.com", "permissionId": "0123"]], request)
+        }
+        expect(signedIn?.email == "person@example.com" && signedIn?.permissionID == "0123", "the account is read")
+        expect(signedIn?.token.accountEmail == "person@example.com", "the token names it too")
+        let noRefresh = GoogleCalendarOAuthToken(accessToken: "new", refreshToken: nil, expiresAt: Date(), accountEmail: nil)
+        do {
+            _ = try await GoogleDriveAuth.account(for: noRefresh) { request, _ in reply(200, [:], request) }
+            expect(false, "no refresh token fails")
+        } catch {
+            expect(error as? GoogleDriveSignInError == .noRefreshToken, "no refresh token")
+        }
+        do {
+            _ = try await GoogleDriveAuth.account(for: token) { request, _ in reply(403, [:], request) }
+            expect(false, "a refused about fails")
+        } catch {
+            expect(error as? GoogleDriveSignInError == .noAccount, "no account read")
+        }
+    }
+
+    static func testRevokePostsTheToken() async {
+        let token = GoogleCalendarOAuthToken(accessToken: "access", refreshToken: "1//refresh", expiresAt: Date(), accountEmail: nil)
+        let seen = MemoryRequest()
+        await GoogleDriveAuth.revoke(token) { request, body in
+            seen.set(request, body)
+            return reply(200, [:], request)
+        }
+        expect(seen.request?.url?.absoluteString == "https://oauth2.googleapis.com/revoke" && seen.request?.httpMethod == "POST", "revoke URL")
+        expect(seen.body.map { String(decoding: $0, as: UTF8.self) } == "token=1//refresh", "the refresh token is revoked")
+    }
+
+    static func testScopesAndPage() {
+        let page = GoogleCalendarAuthService.authorizationURL(
+            clientID: "client",
+            callbackURL: URL(string: "http://127.0.0.1:5000")!,
+            codeChallenge: "challenge",
+            state: "state",
+            scopes: GoogleDriveAuth.scopes
+        )
+        let scope = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "scope" }?.value
+        expect(scope == "https://www.googleapis.com/auth/drive.appdata", "Drive asks for its folder only")
+        let calendar = GoogleCalendarAuthService.authorizationURL(
+            clientID: "client",
+            callbackURL: URL(string: "http://127.0.0.1:5000")!,
+            codeChallenge: "challenge",
+            state: "state"
+        )
+        let calendarScope = URLComponents(url: calendar, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "scope" }?.value
+        expect(calendarScope?.contains("calendar") == true && calendarScope?.contains("drive") == false, "the calendar asks as before")
+    }
+}
+
+final class MemoryRequest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: (URLRequest, Data?)?
+    var request: URLRequest? { lock.withLock { stored?.0 } }
+    var body: Data? { lock.withLock { stored?.1 } }
+    func set(_ request: URLRequest, _ body: Data?) { lock.withLock { stored = (request, body) } }
+}
