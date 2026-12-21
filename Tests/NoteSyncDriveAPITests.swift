@@ -79,7 +79,7 @@ struct NoteSyncDriveAPITests {
             boundary: "B"
         )
         expect(request.httpMethod == "POST", "create is a POST")
-        expect(request.url?.absoluteString == "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,appProperties", "create URL")
+        expect(request.url?.absoluteString == "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,appProperties,version", "create URL")
         expect(request.value(forHTTPHeaderField: "Content-Type") == "multipart/related; boundary=B", "create content type")
         let body = String(decoding: request.httpBody!, as: UTF8.self)
         let expected = "--B\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{\"appProperties\":{\"kind\":\"note\"},\"name\":\"note-A.json\",\"parents\":[\"appDataFolder\"]}\r\n--B\r\nContent-Type: application/json\r\n\r\n{}\r\n--B--\r\n"
@@ -151,6 +151,7 @@ struct NoteSyncDriveAPITests {
                 if let name = want["name"] as? String {
                     expect(change.file?.name == name, "\(key) file name")
                     expect(change.file?.appProperties == want["appProperties"] as? [String: String], "\(key) properties")
+                    expect(change.file?.version == (want["version"] as? Int).map(Int64.init), "\(key) version")
                 } else {
                     expect(change.file == nil, "\(key) a removed file carries nothing")
                 }
@@ -165,6 +166,9 @@ struct NoteSyncDriveAPITests {
         expect(list.files == [.init(id: "1", name: "quill-sync.json"), .init(id: "2", name: "note-x.json", appProperties: ["kind": "note"])], "files")
         expect(try! NoteSyncDriveAPI.decodeStartPageToken(json(["startPageToken": "42"])) == "42", "start page token")
         expect(try! NoteSyncDriveAPI.decodeFile(json(["id": "9", "name": "n"])) == .init(id: "9", name: "n"), "one file")
+        expect(try! NoteSyncDriveAPI.decodeFile(json(["id": "9", "name": "n", "version": "17"])).version == 17, "version read from Drive's string")
+        let meta = NoteSyncDriveAPI.metadataRequest(fileID: "9")
+        expect(meta.url?.absoluteString == "https://www.googleapis.com/drive/v3/files/9?fields=id,name,appProperties,version", "metadata request")
     }
 
     static func name(_ failure: NoteSyncDriveAPI.Failure?) -> String? {

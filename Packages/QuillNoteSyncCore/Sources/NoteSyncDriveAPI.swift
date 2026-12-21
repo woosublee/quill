@@ -10,7 +10,7 @@ public enum NoteSyncDriveAPI {
     static let base = URL(string: "https://www.googleapis.com/drive/v3")!
     static let uploadBase = URL(string: "https://www.googleapis.com/upload/drive/v3")!
     /// What a listing returns for each file: enough to tell what it is.
-    static let fileFields = "id,name,appProperties"
+    static let fileFields = "id,name,appProperties,version"
     /// The most files Drive returns in one page of a listing or changes.
     public static let pageSize = 1000
 
@@ -93,6 +93,11 @@ public enum NoteSyncDriveAPI {
         request.httpBody = body
         request.setValue("multipart/related; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         return request
+    }
+
+    /// Reads one file's name, properties, and version, without its content.
+    public static func metadataRequest(fileID: String) -> URLRequest {
+        request(base, path: "files/\(pathComponent(fileID))", query: [URLQueryItem(name: "fields", value: fileFields)])
     }
 
     /// Replaces a file's content and its properties.
@@ -251,6 +256,7 @@ public enum NoteSyncDriveAPI {
                     let id: String
                     let name: String
                     let appProperties: [String: String]?
+                    let version: String?
                     let trashed: Bool?
                 }
                 let fileId: String
@@ -267,7 +273,7 @@ public enum NoteSyncDriveAPI {
                 let trashed = item.file?.trashed ?? false
                 let removed = (item.removed ?? false) || trashed || item.file == nil
                 let file = removed ? nil : item.file.map {
-                    NoteSyncDriveLayout.File(id: $0.id, name: $0.name, appProperties: $0.appProperties ?? [:])
+                    NoteSyncDriveLayout.File(id: $0.id, name: $0.name, appProperties: $0.appProperties ?? [:], version: $0.version.flatMap { Int64($0) })
                 }
                 return Change(fileID: item.fileId, removed: removed, file: file)
             },
@@ -356,14 +362,16 @@ public enum NoteSyncDriveAPI {
 }
 
 extension NoteSyncDriveLayout.File: Decodable {
-    private enum CodingKeys: String, CodingKey { case id, name, appProperties }
+    private enum CodingKeys: String, CodingKey { case id, name, appProperties, version }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             id: try container.decode(String.self, forKey: .id),
             name: try container.decode(String.self, forKey: .name),
-            appProperties: try container.decodeIfPresent([String: String].self, forKey: .appProperties) ?? [:]
+            appProperties: try container.decodeIfPresent([String: String].self, forKey: .appProperties) ?? [:],
+            // Drive writes int64 values as strings.
+            version: try container.decodeIfPresent(String.self, forKey: .version).flatMap { Int64($0) }
         )
     }
 }

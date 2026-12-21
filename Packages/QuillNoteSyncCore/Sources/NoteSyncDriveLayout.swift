@@ -35,11 +35,15 @@ public enum NoteSyncDriveLayout {
         public let id: String
         public let name: String
         public let appProperties: [String: String]
+        /// Drive's count of the file's changes (it only grows): a writer
+        /// that saw an older one reads the file again before writing.
+        public let version: Int64?
 
-        public init(id: String, name: String, appProperties: [String: String] = [:]) {
+        public init(id: String, name: String, appProperties: [String: String] = [:], version: Int64? = nil) {
             self.id = id
             self.name = name
             self.appProperties = appProperties
+            self.version = version
         }
     }
 

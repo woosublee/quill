@@ -14,7 +14,8 @@
               "note": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
               "schema": "3"
             },
-            "trashed": false
+            "trashed": false,
+            "version": "12"
           }
         },
         {
@@ -47,7 +48,8 @@
             "kind": "note",
             "note": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
             "schema": "3"
-          }
+          },
+          "version": 12
         },
         {
           "fileID": "1Nb",
