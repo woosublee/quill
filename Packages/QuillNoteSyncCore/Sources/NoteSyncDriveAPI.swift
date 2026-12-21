@@ -34,6 +34,8 @@ public enum NoteSyncDriveAPI {
     public static func listRequest(pageToken: String?) -> URLRequest {
         var query = [
             URLQueryItem(name: "spaces", value: NoteSyncDriveLayout.space),
+            // As the changes feed reads a trashed file as removed.
+            URLQueryItem(name: "q", value: "trashed = false"),
             URLQueryItem(name: "pageSize", value: String(pageSize)),
             URLQueryItem(name: "fields", value: "nextPageToken,files(\(fileFields))"),
         ]
@@ -55,7 +57,16 @@ public enum NoteSyncDriveAPI {
         request(base, path: "files/\(pathComponent(fileID))", query: [URLQueryItem(name: "alt", value: "media")])
     }
 
+    /// The most content a one-request (multipart) upload carries. A note's
+    /// file is far smaller; a recording part goes up with a resumable upload.
+    public static let multipartLimit = 5_000_000
+
+    public struct ContentTooLarge: Error, Equatable {
+        public let byteCount: Int
+    }
+
     /// A new file in the folder, its metadata and content in one request.
+    /// Content over `multipartLimit` throws `ContentTooLarge`.
     public static func createRequest(
         name: String,
         appProperties: [String: String],
@@ -63,6 +74,7 @@ public enum NoteSyncDriveAPI {
         contentType: String,
         boundary: String = "quill-\(UUID().uuidString)"
     ) throws -> URLRequest {
+        guard content.count <= multipartLimit else { throw ContentTooLarge(byteCount: content.count) }
         var request = request(uploadBase, path: "files", query: [
             URLQueryItem(name: "uploadType", value: "multipart"),
             URLQueryItem(name: "fields", value: fileFields),
@@ -91,6 +103,7 @@ public enum NoteSyncDriveAPI {
         contentType: String,
         boundary: String = "quill-\(UUID().uuidString)"
     ) throws -> URLRequest {
+        guard content.count <= multipartLimit else { throw ContentTooLarge(byteCount: content.count) }
         var request = request(uploadBase, path: "files/\(pathComponent(fileID))", query: [
             URLQueryItem(name: "uploadType", value: "multipart"),
             URLQueryItem(name: "fields", value: fileFields),
@@ -106,6 +119,78 @@ public enum NoteSyncDriveAPI {
         request.httpBody = body
         request.setValue("multipart/related; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         return request
+    }
+
+    // MARK: Resumable uploads
+
+    /// The most bytes one resumable chunk carries: a multiple of 256 KiB,
+    /// as Drive asks of every chunk but the last.
+    public static let chunkSize = 8 * 256 * 1024
+
+    /// Starts a resumable upload of a new file. The reply's `Location`
+    /// header (`resumableSessionURL(from:)`) is where the chunks go.
+    public static func resumableCreateRequest(
+        name: String,
+        appProperties: [String: String],
+        contentType: String,
+        byteCount: Int64
+    ) throws -> URLRequest {
+        var request = request(uploadBase, path: "files", query: [
+            URLQueryItem(name: "uploadType", value: "resumable"),
+            URLQueryItem(name: "fields", value: fileFields),
+        ])
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(
+            withJSONObject: ["name": name, "parents": [NoteSyncDriveLayout.space], "appProperties": appProperties],
+            options: [.sortedKeys]
+        )
+        request.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        request.setValue(contentType, forHTTPHeaderField: "X-Upload-Content-Type")
+        request.setValue(String(byteCount), forHTTPHeaderField: "X-Upload-Content-Length")
+        return request
+    }
+
+    public static func resumableSessionURL(from response: HTTPURLResponse) -> URL? {
+        (response.value(forHTTPHeaderField: "Location")).flatMap(URL.init(string:))
+    }
+
+    /// The bytes from `offset` to send next, of `total`. The caller reads
+    /// that range of the file (at most `chunkSize`) and sends it as the body.
+    public static func chunkRequest(sessionURL: URL, offset: Int64, length: Int64, total: Int64) -> URLRequest {
+        var request = URLRequest(url: sessionURL)
+        request.httpMethod = "PUT"
+        request.setValue(String(length), forHTTPHeaderField: "Content-Length")
+        if length > 0 {
+            request.setValue("bytes \(offset)-\(offset + length - 1)/\(total)", forHTTPHeaderField: "Content-Range")
+        } else {
+            request.setValue("bytes */\(total)", forHTTPHeaderField: "Content-Range")
+        }
+        return request
+    }
+
+    /// Asks how much of an interrupted upload Drive has.
+    public static func uploadStatusRequest(sessionURL: URL, total: Int64) -> URLRequest {
+        chunkRequest(sessionURL: sessionURL, offset: 0, length: 0, total: total)
+    }
+
+    public enum ChunkReply: Equatable, Sendable {
+        /// Drive has the bytes before this offset; send the rest from here.
+        case next(offset: Int64)
+        /// The upload finished; the file as Drive saved it.
+        case finished(NoteSyncDriveLayout.File)
+    }
+
+    /// Reads a chunk's (or a status request's) reply. Nil for a failure:
+    /// read it with `failure(status:body:)`.
+    public static func chunkReply(status: Int, range: String?, body: Data) -> ChunkReply? {
+        if status == 308 {
+            // "bytes=0-524287": the last byte Drive has. No header: none yet.
+            guard let range, let dash = range.lastIndex(of: "-"),
+                  let last = Int64(range[range.index(after: dash)...]) else { return .next(offset: 0) }
+            return .next(offset: last + 1)
+        }
+        if (200..<300).contains(status), let file = try? decodeFile(body) { return .finished(file) }
+        return nil
     }
 
     public static func deleteRequest(fileID: String) -> URLRequest {
@@ -215,8 +300,12 @@ public enum NoteSyncDriveAPI {
         guard !(200..<300).contains(status) else { return nil }
         let items = Self.errorItems(in: body)
         let reasons = Set(items.compactMap(\.reason))
-        if reasons.contains("storageQuotaExceeded") || reasons.contains("quotaExceeded") { return .storageFull }
-        if reasons.contains("rateLimitExceeded") || reasons.contains("userRateLimitExceeded") || status == 429 || status >= 500 {
+        // Only the person's own storage is "full". `quotaExceeded` and the
+        // rest of `usageLimits` are request limits that pass with time.
+        if reasons.contains("storageQuotaExceeded") { return .storageFull }
+        let isUsageLimit = items.contains { $0.domain == "usageLimits" }
+            || !reasons.isDisjoint(with: ["quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "sharingRateLimitExceeded", "backendError"])
+        if isUsageLimit || status == 429 || status >= 500 {
             return .retryLater
         }
         switch status {
@@ -230,6 +319,7 @@ public enum NoteSyncDriveAPI {
     }
 
     struct ErrorItem: Decodable {
+        let domain: String?
         let reason: String?
         let location: String?
     }
@@ -256,8 +346,12 @@ public enum NoteSyncDriveAPI {
         return URLRequest(url: components.url!)
     }
 
+    static let asciiIDCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+
     static func pathComponent(_ fileID: String) -> String {
-        fileID.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? fileID
+        // ASCII only, so the URL built from it always parses whatever a
+        // reply names (`.alphanumerics` would keep letters like "é").
+        fileID.addingPercentEncoding(withAllowedCharacters: asciiIDCharacters) ?? ""
     }
 }
 

@@ -36,6 +36,8 @@ struct NoteSyncDriveAPITests {
         testCreateBody()
         testUpdateAndDelete()
         testAuthorized()
+        testMultipartLimit()
+        testResumableUpload()
         testChangesMatchFixture()
         testFileList()
         testFailuresMatchFixture()
@@ -54,6 +56,7 @@ struct NoteSyncDriveAPITests {
         expect(changes["spaces"] == "appDataFolder" && changes["pageToken"] == "t-1" && changes["includeRemoved"] == "true", "changes query")
         let list = query(NoteSyncDriveAPI.listRequest(pageToken: nil))
         expect(list["spaces"] == "appDataFolder" && list["pageToken"] == nil, "first list page")
+        expect(list["q"] == "trashed = false", "a listing leaves trashed files out")
         expect(query(NoteSyncDriveAPI.listRequest(pageToken: "p2"))["pageToken"] == "p2", "next list page")
         let download = NoteSyncDriveAPI.downloadRequest(fileID: "1Za")
         expect(download.url?.absoluteString == "https://www.googleapis.com/drive/v3/files/1Za?alt=media", "download URL")
@@ -92,11 +95,44 @@ struct NoteSyncDriveAPITests {
         let delete = NoteSyncDriveAPI.deleteRequest(fileID: "a/b")
         expect(delete.httpMethod == "DELETE", "delete is a DELETE")
         expect(delete.url?.absoluteString == "https://www.googleapis.com/drive/v3/files/a%2Fb", "a file ID is one path component")
+        let odd = NoteSyncDriveAPI.downloadRequest(fileID: "é1 ü")
+        expect(odd.url?.absoluteString == "https://www.googleapis.com/drive/v3/files/%C3%A91%20%C3%BC?alt=media", "a non-ASCII file ID is encoded, not a crash")
     }
 
     static func testAuthorized() {
         let request = NoteSyncDriveAPI.authorized(NoteSyncDriveAPI.startPageTokenRequest(), accessToken: "tok")
         expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer tok", "bearer token")
+    }
+
+    static func testMultipartLimit() {
+        let big = Data(count: NoteSyncDriveAPI.multipartLimit + 1)
+        do {
+            _ = try NoteSyncDriveAPI.createRequest(name: "n", appProperties: [:], content: big, contentType: "x")
+            expect(false, "a create over the limit throws")
+        } catch let error as NoteSyncDriveAPI.ContentTooLarge {
+            expect(error.byteCount == big.count, "the size it refused")
+        } catch { expect(false, "unexpected error") }
+        expect((try? NoteSyncDriveAPI.updateRequest(fileID: "1", appProperties: [:], content: big, contentType: "x")) == nil, "an update over the limit throws")
+        expect((try? NoteSyncDriveAPI.createRequest(name: "n", appProperties: [:], content: Data(count: NoteSyncDriveAPI.multipartLimit), contentType: "x")) != nil, "exactly the limit goes")
+    }
+
+    static func testResumableUpload() {
+        expect(NoteSyncDriveAPI.chunkSize % (256 * 1024) == 0, "chunks are multiples of 256 KiB")
+        let start = try! NoteSyncDriveAPI.resumableCreateRequest(name: "audio-x.part", appProperties: ["kind": "audio"], contentType: "application/octet-stream", byteCount: 50_000_000)
+        expect(start.httpMethod == "POST" && query(start)["uploadType"] == "resumable", "resumable start")
+        expect(start.value(forHTTPHeaderField: "X-Upload-Content-Length") == "50000000", "announced length")
+        expect(String(decoding: start.httpBody!, as: UTF8.self).contains("\"parents\":[\"appDataFolder\"]"), "resumable file goes in the folder")
+        let response = HTTPURLResponse(url: start.url!, statusCode: 200, httpVersion: nil, headerFields: ["Location": "https://www.googleapis.com/upload/drive/v3/files?upload_id=abc"])!
+        let session = NoteSyncDriveAPI.resumableSessionURL(from: response)!
+        expect(session.absoluteString.hasSuffix("upload_id=abc"), "session URL from Location")
+        let chunk = NoteSyncDriveAPI.chunkRequest(sessionURL: session, offset: 2_097_152, length: 2_097_152, total: 5_000_000)
+        expect(chunk.httpMethod == "PUT" && chunk.value(forHTTPHeaderField: "Content-Range") == "bytes 2097152-4194303/5000000", "chunk range")
+        let status = NoteSyncDriveAPI.uploadStatusRequest(sessionURL: session, total: 5_000_000)
+        expect(status.value(forHTTPHeaderField: "Content-Range") == "bytes */5000000", "status asks with an empty range")
+        expect(NoteSyncDriveAPI.chunkReply(status: 308, range: "bytes=0-4194303", body: Data()) == .next(offset: 4_194_304), "next offset from Range")
+        expect(NoteSyncDriveAPI.chunkReply(status: 308, range: nil, body: Data()) == .next(offset: 0), "no Range: start over")
+        expect(NoteSyncDriveAPI.chunkReply(status: 200, range: nil, body: json(["id": "7", "name": "audio-x.part"])) == .finished(.init(id: "7", name: "audio-x.part")), "finished")
+        expect(NoteSyncDriveAPI.chunkReply(status: 503, range: nil, body: Data()) == nil, "a failure is nil")
     }
 
     static func testChangesMatchFixture() {
