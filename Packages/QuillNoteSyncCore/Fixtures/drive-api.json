@@ -1,0 +1,266 @@
+{
+  "changes": {
+    "reply": {
+      "nextPageToken": "page-2",
+      "changes": [
+        {
+          "fileId": "1Na",
+          "removed": false,
+          "file": {
+            "id": "1Na",
+            "name": "note-6F9619FF-8B86-D011-B42D-00C04FC964FF.json",
+            "appProperties": {
+              "kind": "note",
+              "note": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+              "schema": "3"
+            },
+            "trashed": false,
+            "version": "12"
+          }
+        },
+        {
+          "fileId": "1Nb",
+          "removed": true
+        },
+        {
+          "fileId": "1Nc",
+          "removed": false,
+          "file": {
+            "id": "1Nc",
+            "name": "note-0E984725-C51C-4BF4-9960-E1C80E27ABA0.json",
+            "trashed": true
+          }
+        },
+        {
+          "fileId": "1Nd"
+        }
+      ]
+    },
+    "expected": {
+      "nextPageToken": "page-2",
+      "newStartPageToken": null,
+      "changes": [
+        {
+          "fileID": "1Na",
+          "removed": false,
+          "name": "note-6F9619FF-8B86-D011-B42D-00C04FC964FF.json",
+          "appProperties": {
+            "kind": "note",
+            "note": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+            "schema": "3"
+          },
+          "version": 12
+        },
+        {
+          "fileID": "1Nb",
+          "removed": true
+        },
+        {
+          "fileID": "1Nc",
+          "removed": true
+        },
+        {
+          "fileID": "1Nd",
+          "removed": true
+        }
+      ]
+    }
+  },
+  "lastChanges": {
+    "reply": {
+      "newStartPageToken": "token-9",
+      "changes": []
+    },
+    "expected": {
+      "nextPageToken": null,
+      "newStartPageToken": "token-9",
+      "changes": []
+    }
+  },
+  "failures": [
+    {
+      "status": 200,
+      "body": null,
+      "expected": null
+    },
+    {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "errors": [
+            {
+              "domain": "global",
+              "reason": "storageQuotaExceeded"
+            }
+          ]
+        }
+      },
+      "expected": "storageFull"
+    },
+    {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "errors": [
+            {
+              "domain": "usageLimits",
+              "reason": "userRateLimitExceeded"
+            }
+          ]
+        }
+      },
+      "expected": "retryLater"
+    },
+    {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "errors": [
+            {
+              "domain": "usageLimits",
+              "reason": "rateLimitExceeded"
+            }
+          ]
+        }
+      },
+      "expected": "retryLater"
+    },
+    {
+      "status": 429,
+      "body": null,
+      "expected": "retryLater"
+    },
+    {
+      "status": 503,
+      "body": null,
+      "expected": "retryLater"
+    },
+    {
+      "status": 401,
+      "body": {
+        "error": {
+          "code": 401,
+          "errors": [
+            {
+              "reason": "authError",
+              "location": "Authorization"
+            }
+          ]
+        }
+      },
+      "expected": "tokenExpired"
+    },
+    {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "errors": [
+            {
+              "reason": "insufficientPermissions"
+            }
+          ]
+        }
+      },
+      "expected": "accountNeedsAttention"
+    },
+    {
+      "status": 404,
+      "body": {
+        "error": {
+          "code": 404,
+          "errors": [
+            {
+              "reason": "notFound",
+              "location": "fileId"
+            }
+          ]
+        }
+      },
+      "expected": "notFound"
+    },
+    {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": 400,
+          "errors": [
+            {
+              "reason": "invalid",
+              "location": "pageToken"
+            }
+          ]
+        }
+      },
+      "expected": "pageTokenInvalid"
+    },
+    {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": 400,
+          "errors": [
+            {
+              "reason": "invalid",
+              "location": "q"
+            }
+          ]
+        }
+      },
+      "expected": "other:400"
+    },
+    {
+      "status": 409,
+      "body": "not json",
+      "expected": "other:409"
+    },
+    {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "errors": [
+            {
+              "domain": "usageLimits",
+              "reason": "quotaExceeded"
+            }
+          ]
+        }
+      },
+      "expected": "retryLater"
+    },
+    {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "errors": [
+            {
+              "domain": "usageLimits",
+              "reason": "dailyLimitExceeded"
+            }
+          ]
+        }
+      },
+      "expected": "retryLater"
+    },
+    {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "errors": [
+            {
+              "domain": "usageLimits",
+              "reason": "somethingNew"
+            }
+          ]
+        }
+      },
+      "expected": "retryLater"
+    }
+  ]
+}
