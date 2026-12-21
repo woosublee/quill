@@ -22,6 +22,10 @@ final class FakeDrive: NoteSyncDriveTransport, @unchecked Sendable {
     var storageFull = false
     /// Runs once, just before the next update is applied (a race).
     var beforeUpdate: (() -> Void)?
+    /// Runs once, just before the next create is applied.
+    var beforeCreate: (() -> Void)?
+    /// Lists at most this many files a page, as Drive pages them.
+    var pageLimit: Int?
     private(set) var requests: [String] = []
 
     func put(_ name: String, content: Data, properties: [String: String] = [:], id: String? = nil) -> String {
@@ -87,9 +91,22 @@ final class FakeDrive: NoteSyncDriveTransport, @unchecked Sendable {
                     let name = String(q.dropFirst("name = '".count).prefix { $0 != "'" })
                     list = list.filter { $0.value.name == name }
                 }
-                return reply(200, ["files": list.map { json($0.key, $0.value) }], url)
+                guard let limit = pageLimit else {
+                    return reply(200, ["files": list.map { json($0.key, $0.value) }], url)
+                }
+                let start = Int(query["pageToken"] ?? "") ?? 0
+                let page = Array(list.dropFirst(start).prefix(limit))
+                var body: [String: Any] = ["files": page.map { json($0.key, $0.value) }]
+                if start + limit < list.count { body["nextPageToken"] = String(start + limit) }
+                return reply(200, body, url)
             case ("POST", "/upload/drive/v3/files"):
                 if storageFull { return reply(403, ["error": ["errors": [["reason": "storageQuotaExceeded"]]]], url) }
+                if let race = beforeCreate {
+                    beforeCreate = nil
+                    lock.unlock()
+                    race()
+                    lock.lock()
+                }
                 let (metadata, content) = parseMultipart(request)
                 let id = newID()
                 files[id] = File(name: metadata["name"] as! String, properties: metadata["appProperties"] as? [String: String] ?? [:], content: content, version: 1)
@@ -182,19 +199,28 @@ final class FakeSink: NoteSyncDriveEngineSink {
     var offline = false
     /// Records fetches without applying them, to save from a stale copy.
     var ignoresFetches = false
+    /// Notes whose records it can't read, as a newer version's would be.
+    var skips: Set<UUID> = []
 
     func handleFetched(_ records: [NoteSyncFetched], deletions: [UUID]) -> NoteSyncRemoteChange {
         fetched += records
         self.deletions += deletions
         guard !ignoresFetches else { return NoteSyncRemoteChange() }
+        var change = NoteSyncRemoteChange()
         for record in records {
+            if skips.contains(record.noteID) {
+                change.skipped += 1
+                change.skippedNotes.insert(record.noteID)
+                continue
+            }
+            change.changed.append(record.noteID)
             if let note = try? NoteSyncPayload.decode(record.payload!) {
                 notes[record.noteID] = note
                 tags[record.noteID] = record.systemFields
             }
         }
         for id in deletions { notes[id] = nil }
-        return NoteSyncRemoteChange(changed: records.map(\.noteID))
+        return change
     }
     func handleFetchFinished(pending: Int) {}
     func outgoing(for id: UUID) -> NoteSyncOutgoing? {
@@ -271,6 +297,14 @@ struct NoteSyncDriveEngineTests {
         await testRemovalsWhileEmptiedElsewhereKeepNotes()
         await testLostStateStillSeesDeletions()
         await testOldStateFileStillReads()
+        await testDeleteAllWaitsForASend()
+        await testDeleteAllFailureKeepsTheQueue()
+        await testChangedFormatFileIsReadAgain()
+        await testLostStateWithTagsDoesNotWriteAFormat()
+        await testUnmergedCopyStays()
+        await testCopyThatBecameTheOnlyOneStays()
+        await testReplacedInOnePageKeepsTheNote()
+        await testFindReadsEveryPage()
         if failureCount > 0 {
             print("NoteSyncDriveEngineTests: \(failureCount) failure(s)")
             exit(1)
@@ -633,5 +667,148 @@ struct NoteSyncDriveEngineTests {
         _ = drive.put("photo.jpg", content: Data("x".utf8))
         _ = try? await engine.deleteAllFromICloud()
         expect(drive.files.values.contains { $0.name == "photo.jpg" }, "files Quill doesn't write stay")
+    }
+
+    @MainActor
+    static func testDeleteAllWaitsForASend() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let a = UUID()
+        sink.notes[a] = record(a, title: "A")
+        var deleting: Task<Bool, Error>?
+        drive.beforeCreate = {
+            // Turn Off and Delete is pressed while the note goes up.
+            DispatchQueue.main.sync { deleting = Task { try await engine.deleteAllFromICloud() } }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        engine.enqueueSaves([a])
+        await engine.run()
+        let complete = try? await deleting?.value
+        expect(complete == true, "the delete finishes")
+        expect(drive.files.isEmpty, "the note sent meanwhile is deleted too")
+    }
+
+    @MainActor
+    static func testDeleteAllFailureKeepsTheQueue() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let a = UUID(), b = UUID()
+        sink.notes[a] = record(a, title: "A")
+        drive.offline = true
+        engine.enqueueSaves([a])
+        engine.enqueueDeletes([b])
+        await engine.run()
+        let deleted = try? await engine.deleteAllFromICloud()
+        expect(deleted == nil, "the delete fails offline")
+        expect(engine.currentState.pendingSaves == [a] && engine.currentState.pendingDeletes == [b], "the queue is kept")
+        drive.offline = false
+        await engine.run()
+        expect(sink.saved == [a], "and sent once online")
+    }
+
+    @MainActor
+    static func testChangedFormatFileIsReadAgain() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        let formatID = drive.files.first { $0.value.name == NoteSyncDriveLayout.formatFileName }!.key
+        drive.change(formatID, content: Data("{\"format\":2}".utf8))
+        let a = UUID()
+        _ = drive.put(NoteSyncDriveLayout.noteFileName(a), content: payload(a, title: "A"))
+        let ok = await engine.run()
+        expect(!ok && sink.fetched.isEmpty, "a format changed to a newer one stops the run")
+    }
+
+    @MainActor
+    static func testLostStateWithTagsDoesNotWriteAFormat() async {
+        let drive = FakeDrive()
+        let a = UUID()
+        let (engine, sink) = make(drive)
+        sink.notes[a] = record(a, title: "A")
+        sink.tags[a] = NoteSyncDriveFileTag(fileID: "f050", version: 3).encoded()
+        let ok = await engine.run()
+        expect(!ok && sink.zoneDeleted, "read as emptied elsewhere")
+        expect(sink.deletions.isEmpty && sink.notes[a] != nil, "the note stays")
+        expect(drive.files.isEmpty, "no format file written")
+    }
+
+    @MainActor
+    static func testUnmergedCopyStays() async {
+        let drive = FakeDrive()
+        let a = UUID()
+        let name = NoteSyncDriveLayout.noteFileName(a)
+        _ = drive.put(name, content: payload(a, title: "One"), id: "f001")
+        _ = drive.put(name, content: payload(a, title: "Two"), id: "f002")
+        let (engine, sink) = make(drive)
+        sink.skips = [a]
+        await engine.run()
+        expect(engine.currentState.extraCopies.isEmpty, "a copy not merged isn't marked to remove")
+        sink.skips = []
+        sink.notes[a] = record(a, title: "Here")
+        sink.tags[a] = NoteSyncDriveFileTag(fileID: "f001", version: 1).encoded()
+        engine.enqueueSaves([a])
+        await engine.run()
+        expect(drive.files["f002"] != nil, "and it stays in Drive")
+    }
+
+    @MainActor
+    static func testCopyThatBecameTheOnlyOneStays() async {
+        let drive = FakeDrive()
+        let a = UUID()
+        let name = NoteSyncDriveLayout.noteFileName(a)
+        _ = drive.put(name, content: payload(a, title: "One"), id: "f001")
+        _ = drive.put(name, content: payload(a, title: "Two"), id: "f002")
+        let (engine, sink) = make(drive)
+        await engine.run()
+        expect(engine.currentState.extraCopies[a] == ["f002"], "the second copy is marked")
+        // The kept copy goes before the merge is saved.
+        drive.remove("f001")
+        await engine.run()
+        expect(engine.currentState.extraCopies[a] == nil, "the only copy left isn't marked")
+        sink.notes[a] = record(a, title: "Here")
+        sink.tags[a] = NoteSyncDriveFileTag(fileID: "f002", version: drive.files["f002"]?.version).encoded()
+        sink.failures = []
+        engine.enqueueSaves([a])
+        await engine.run()
+        expect(title(drive.files["f002"]?.content) == "Here", "the save goes to it and it stays")
+    }
+
+    @MainActor
+    static func testReplacedInOnePageKeepsTheNote() async {
+        let drive = FakeDrive()
+        let a = UUID()
+        let name = NoteSyncDriveLayout.noteFileName(a)
+        _ = drive.put(name, content: payload(a, title: "One"), id: "f001")
+        let (engine, sink) = make(drive)
+        await engine.run()
+        drive.remove("f001")
+        _ = drive.put(name, content: payload(a, title: "Two"), id: "f002")
+        await engine.run()
+        expect(sink.deletions.isEmpty, "a note whose file was replaced isn't deleted")
+        expect(sink.notes[a].flatMap { try? NoteSyncPayload.encode($0) }.flatMap(title) == "Two", "it holds the new file")
+    }
+
+    @MainActor
+    static func testFindReadsEveryPage() async {
+        let drive = FakeDrive()
+        let (engine, _) = make(drive)
+        await engine.run()
+        let a = UUID()
+        let name = NoteSyncDriveLayout.noteFileName(a)
+        for id in ["f001", "f002", "f003"] { _ = drive.put(name, content: payload(a, title: id), id: id) }
+        drive.pageLimit = 1
+        let copies = try? await engine.noteCopiesInICloud([a])
+        guard case .found(let fetched)? = copies?[a] else {
+            expect(false, "a copy is found")
+            return
+        }
+        expect(NoteSyncDriveFileTag.decode(fetched.systemFields)?.fileID == "f001", "the smallest ID across pages")
+        engine.stop(forgetState: false)
+        let (engine2, _) = make(drive)
+        engine2.enqueueDeletes([a])
+        await engine2.run()
+        expect(!drive.files.values.contains { $0.name == name }, "a delete removes the copies on every page")
     }
 }

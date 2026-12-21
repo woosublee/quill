@@ -68,6 +68,8 @@ struct NoteSyncDriveAPITests {
         expect(query(request)["q"] == "name = 'it\\'s+a\\\\name.json' and trashed = false", "find query escapes quotes and backslashes")
         expect(request.url?.absoluteString.contains("%2B") == true, "a plus in the query is written out")
         expect(query(request)["spaces"] == "appDataFolder", "find stays in the folder")
+        expect(query(request)["fields"] == "nextPageToken,files(id,name,appProperties,version)", "find asks for the next page")
+        expect(query(NoteSyncDriveAPI.findRequest(name: "a.json", pageToken: "p2"))["pageToken"] == "p2", "next find page")
     }
 
     static func testCreateBody() {

@@ -244,6 +244,9 @@ struct NoteSyncRemoteChange: Equatable {
     var purged: [DeletedPipelineHistoryAssets] = []
     /// Records that couldn't be read or applied.
     var skipped = 0
+    /// The notes of those records, so an engine knows which copies it may
+    /// not remove (a second Drive copy that wasn't merged).
+    var skippedNotes: Set<UUID> = []
 }
 
 /// Decides what to send and applies what arrives. It knows nothing about
@@ -1225,6 +1228,7 @@ final class NoteSyncCoordinator {
                   let record = try? NoteSyncPayload.decode(payload),
                   record.noteID == fetched.noteID else {
                 change.skipped += 1
+                change.skippedNotes.insert(fetched.noteID)
                 continue
             }
             do {
@@ -1244,6 +1248,7 @@ final class NoteSyncCoordinator {
                 }
             } catch PipelineHistorySyncError.incompleteRecord, PipelineHistorySyncError.unreadableRecord {
                 change.skipped += 1
+                change.skippedNotes.insert(fetched.noteID)
             } catch {
                 // The store couldn't save it; the record would be lost once
                 // the engine saves its position.
