@@ -182,17 +182,30 @@ actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
         let task = Task { [refresh] in try await refresh(account.token) }
         refreshing = task
         defer { refreshing = nil }
+        let token: GoogleCalendarOAuthToken
         do {
-            let token = try await task.value
-            var updated = account
-            updated.token = token
-            try? save(updated)
-            return token.accessToken
+            token = try await task.value
         } catch GoogleCalendarAuthService.OAuthError.response("invalid_grant", _) {
             // Revoked, or the password changed: sign in again.
             throw NoteSyncDriveError.signedOut
         } catch GoogleCalendarAuthService.OAuthError.missingRefreshToken {
             throw NoteSyncDriveError.signedOut
+        } catch let error as URLError where DriveClient.isOffline(error) {
+            throw error
+        } catch {
+            // Google's token service failing for a moment says nothing of
+            // the account.
+            throw NoteSyncDriveError.drive(.retryLater)
         }
+        // Signed out, or in to another account, while it ran: the old
+        // account isn't written back.
+        guard let current = load(), current.permissionID == account.permissionID,
+              current.token.refreshToken == account.token.refreshToken else {
+            throw NoteSyncDriveError.signedOut
+        }
+        var updated = current
+        updated.token = token
+        try? save(updated)
+        return token.accessToken
     }
 }

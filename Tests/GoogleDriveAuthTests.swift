@@ -7,12 +7,17 @@ final class FakeRefresher: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
     var refuses = false
+    var failsBriefly = false
     var delay: UInt64 = 0
+    /// Runs while the refresh is in flight.
+    var during: (() -> Void)?
     var calls: Int { lock.withLock { count } }
 
     func refresh(_ token: GoogleCalendarOAuthToken) async throws -> GoogleCalendarOAuthToken {
         lock.withLock { count += 1 }
         if delay > 0 { try await Task.sleep(nanoseconds: delay) }
+        during?()
+        if failsBriefly { throw GoogleCalendarAuthService.OAuthError.requestFailed }
         if refuses { throw GoogleCalendarAuthService.OAuthError.response("invalid_grant", "Token has been expired or revoked.") }
         return GoogleCalendarOAuthToken(accessToken: "fresh-\(calls)", refreshToken: token.refreshToken, expiresAt: Date().addingTimeInterval(3600), accountEmail: token.accountEmail)
     }
@@ -63,6 +68,8 @@ struct GoogleDriveAuthTests {
         await testOneRefreshForManyCallers()
         await testRevokedGrantIsSignedOut()
         await testNoAccountIsSignedOut()
+        await testSignOutDuringRefreshStays()
+        await testBriefFailureIsNotSignedOut()
         await testAccountReadsWhoSignedIn()
         await testRevokePostsTheToken()
         testScopesAndPage()
@@ -127,6 +134,36 @@ struct GoogleDriveAuthTests {
             expect(false, "no account fails")
         } catch {
             expect(error as? NoteSyncDriveError == .signedOut, "no account reads as signed out")
+        }
+    }
+
+    static func testSignOutDuringRefreshStays() async {
+        let memory = MemoryAccount(account(expiresIn: 0))
+        let refresher = FakeRefresher()
+        refresher.during = { memory.account = nil }
+        do {
+            _ = try await tokens(memory, refresher).accessToken(forceRefresh: false)
+            expect(false, "a sign-out during the refresh fails it")
+        } catch {
+            expect(error as? NoteSyncDriveError == .signedOut, "read as signed out")
+        }
+        expect(memory.account == nil, "the old account isn't written back")
+        let other = MemoryAccount(account(expiresIn: 0))
+        var otherAccount = account(expiresIn: 3600)
+        otherAccount.permissionID = "9999"
+        refresher.during = { other.account = otherAccount }
+        _ = try? await tokens(other, refresher).accessToken(forceRefresh: false)
+        expect(other.account == otherAccount, "a new sign-in stays")
+    }
+
+    static func testBriefFailureIsNotSignedOut() async {
+        let refresher = FakeRefresher()
+        refresher.failsBriefly = true
+        do {
+            _ = try await tokens(MemoryAccount(account(expiresIn: 0)), refresher).accessToken(forceRefresh: false)
+            expect(false, "a failed refresh fails")
+        } catch {
+            expect(error as? NoteSyncDriveError == .drive(.retryLater), "read as try again later")
         }
     }
 
