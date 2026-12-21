@@ -38,12 +38,16 @@ public enum NoteSyncDriveLayout {
         /// Drive's count of the file's changes (it only grows): a writer
         /// that saw an older one reads the file again before writing.
         public let version: Int64?
+        /// When the file last changed, as Drive saw it: how old a recording
+        /// part is, so a leftover search spares one another device just sent.
+        public let modifiedTime: Date?
 
-        public init(id: String, name: String, appProperties: [String: String] = [:], version: Int64? = nil) {
+        public init(id: String, name: String, appProperties: [String: String] = [:], version: Int64? = nil, modifiedTime: Date? = nil) {
             self.id = id
             self.name = name
             self.appProperties = appProperties
             self.version = version
+            self.modifiedTime = modifiedTime
         }
     }
 
