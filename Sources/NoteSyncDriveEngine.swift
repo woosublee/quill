@@ -48,6 +48,12 @@ enum NoteSyncDriveError: Error, Equatable {
     case unreadable
     /// The folder was emptied by Turn Off and Delete on another device.
     case emptiedElsewhere
+    /// This Mac's Turn Off and Delete stopped after the format file went:
+    /// note files are left, and no run reads or writes until it is done.
+    case deleteIncomplete
+    /// The coordinator didn't take what was fetched (sync stopped, or the
+    /// store wasn't ready): the position isn't saved, so it comes again.
+    case notApplied
 }
 
 /// What the store keeps per note for Drive: the note's file and the
@@ -89,6 +95,10 @@ struct NoteSyncDriveEngineState: Codable, Equatable {
     /// Second copies of a note, removed once the merge is saved to the kept
     /// file, so a device that hasn't read them yet doesn't lose them.
     var extraCopies: [UUID: [String]] = [:]
+    /// This Mac's Turn Off and Delete removed a format file and then
+    /// failed: runs wait, so the missing file isn't read as another
+    /// device's delete, until the delete is done again.
+    var deleteAllIncomplete = false
 
     init() {}
 
@@ -105,6 +115,7 @@ struct NoteSyncDriveEngineState: Codable, Equatable {
         formatFileID = try c.decodeIfPresent(String.self, forKey: .formatFileID)
         formatVersion = try c.decodeIfPresent(Int64.self, forKey: .formatVersion)
         extraCopies = try c.decodeIfPresent([UUID: [String]].self, forKey: .extraCopies) ?? [:]
+        deleteAllIncomplete = try c.decodeIfPresent(Bool.self, forKey: .deleteAllIncomplete) ?? false
     }
 
     var pendingCount: Int {
@@ -375,36 +386,51 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
 
     /// Deletes every file in the folder. A run already going is waited for
     /// first, and no run starts until this is done, so no send can write a
-    /// file after it was listed. The format file goes first: until it is
+    /// file after it was listed. Every format file goes first: until one is
     /// gone nothing is deleted, and a failure leaves sync and its queue as
-    /// they were; once it is gone every device reads the folder as emptied
-    /// elsewhere (and keeps its notes), so the rest is deleted whatever
-    /// fails. False when a file Quill wrote is left in Drive.
+    /// they were. Once one is gone every device reads the folder as emptied
+    /// elsewhere (and keeps its notes); the note files go only when every
+    /// format file is gone, so no device still reading one sees them go as
+    /// deletes. A failure after that throws `deleteIncomplete`, and runs
+    /// wait until the delete is done again. False when audio is left.
     func deleteAllFromICloud() async throws -> Bool {
         lock.withLock { isDeletingAll = true }
         defer { lock.withLock { isDeletingAll = false } }
         await waitForRunToEnd()
         let client = DriveClient(transport: transport, tokens: tokens)
         let files = try await client.listAll().filter { NoteSyncDriveLayout.item(of: $0) != nil }
-        let ordered = files.sorted { rank($0) < rank($1) }
-        var formatGone = false
-        var left = false
-        for file in ordered {
-            let isFormat = NoteSyncDriveLayout.item(of: file) == .format
+        let formats = files.filter { NoteSyncDriveLayout.item(of: $0) == .format }
+        var formatGone = lock.withLock { state.deleteAllIncomplete }
+        for file in formats {
             do {
                 try await client.delete(fileID: file.id)
             } catch NoteSyncDriveError.drive(.notFound) {
             } catch {
-                if isFormat && !formatGone { throw error }
-                left = true
-                continue
+                guard formatGone else { throw error }
+                throw NoteSyncDriveError.deleteIncomplete
             }
-            if isFormat { formatGone = true }
+            if !formatGone {
+                formatGone = true
+                mutate { $0.deleteAllIncomplete = true }
+            }
+        }
+        var audioLeft = false
+        for file in files.filter({ NoteSyncDriveLayout.item(of: $0) != .format }).sorted(by: { rank($0) < rank($1) }) {
+            do {
+                try await client.delete(fileID: file.id)
+            } catch NoteSyncDriveError.drive(.notFound) {
+            } catch {
+                guard case .audio? = NoteSyncDriveLayout.item(of: file) else {
+                    if !formatGone { throw error }
+                    throw NoteSyncDriveError.deleteIncomplete
+                }
+                audioLeft = true
+            }
         }
         mutate { state in
             state = NoteSyncDriveEngineState()
         }
-        return !left
+        return !audioLeft
     }
 
     /// Returns once no run is going. Called with `isDeletingAll` set, so a
@@ -481,7 +507,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
     }
 
     private func runOnce() async -> Bool {
-        guard !lock.withLock({ isStopped || isDeletingAll }) else { return false }
+        guard !lock.withLock({ isStopped || isDeletingAll || state.deleteAllIncomplete }) else { return false }
         let client = DriveClient(transport: transport, tokens: tokens)
         // Nothing is read or written until the folder's format is known.
         do {
@@ -597,6 +623,9 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
         }
     }
 
+    /// Tags are tied to the account they were made with: a Google account
+    /// change clears them (as an iCloud account change does), so a new
+    /// account's empty folder isn't read as one emptied elsewhere.
     private func hasDriveTags() async -> Bool {
         let tags = await MainActor.run { sink?.notesWithSyncTags() ?? [:] }
         return tags.values.contains { NoteSyncDriveFileTag.decode($0) != nil }
@@ -676,8 +705,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
 
     /// The second copies the coordinator merged: one of a note it skipped
     /// (a copy this version can't read) stays in Drive.
-    private static func merged(_ extras: [UUID: [String]], by change: NoteSyncRemoteChange?) -> [UUID: [String]] {
-        guard let change else { return [:] }
+    private static func merged(_ extras: [UUID: [String]], by change: NoteSyncRemoteChange) -> [UUID: [String]] {
         let applied = Set(change.changed).subtracting(change.skippedNotes)
         return extras.filter { applied.contains($0.key) }
     }
@@ -775,16 +803,22 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, @unchecked Sendable {
         return NoteSyncFetched(noteID: id, payload: payload, systemFields: tag.encoded())
     }
 
-    /// What the coordinator made of the records; nil when no one took them.
+    /// What the coordinator made of the records. Throws `notApplied` when
+    /// it didn't look at them.
     @discardableResult
-    private func apply(_ records: [NoteSyncFetched], deletions: [UUID]) async throws -> NoteSyncRemoteChange? {
+    private func apply(_ records: [NoteSyncFetched], deletions: [UUID]) async throws -> NoteSyncRemoteChange {
         guard !records.isEmpty || !deletions.isEmpty else { return NoteSyncRemoteChange() }
         let events = self.events
-        return await MainActor.run {
+        let change: NoteSyncRemoteChange? = await MainActor.run {
             guard let change = sink?.handleFetched(records, deletions: deletions) else { return nil }
             if change != NoteSyncRemoteChange() { events.remoteChange(change) }
             return change
         }
+        // Nothing taken, nothing skipped: the records weren't looked at.
+        guard let change, records.isEmpty || !change.changed.isEmpty || change.skipped > 0 else {
+            throw NoteSyncDriveError.notApplied
+        }
+        return change
     }
 
     // MARK: Sending

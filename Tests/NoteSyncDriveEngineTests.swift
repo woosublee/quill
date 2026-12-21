@@ -24,6 +24,8 @@ final class FakeDrive: NoteSyncDriveTransport, @unchecked Sendable {
     var beforeUpdate: (() -> Void)?
     /// Runs once, just before the next create is applied.
     var beforeCreate: (() -> Void)?
+    /// Runs before every delete is applied.
+    var beforeDelete: (() -> Void)?
     /// Lists at most this many files a page, as Drive pages them.
     var pageLimit: Int?
     private(set) var requests: [String] = []
@@ -138,6 +140,12 @@ final class FakeDrive: NoteSyncDriveTransport, @unchecked Sendable {
                 log.append(id)
                 return reply(200, json(id, files[id]!), url)
             case "DELETE":
+                if let hook = beforeDelete {
+                    lock.unlock()
+                    hook()
+                    lock.lock()
+                    if offline { throw URLError(.notConnectedToInternet) }
+                }
                 files[id] = nil
                 log.append(id)
                 return (Data(), HTTPURLResponse(url: url, statusCode: 204, httpVersion: nil, headerFields: nil)!)
@@ -201,11 +209,15 @@ final class FakeSink: NoteSyncDriveEngineSink {
     var ignoresFetches = false
     /// Notes whose records it can't read, as a newer version's would be.
     var skips: Set<UUID> = []
+    /// Takes nothing, as a store not ready for sync does.
+    var refuses = false
 
     func handleFetched(_ records: [NoteSyncFetched], deletions: [UUID]) -> NoteSyncRemoteChange {
+        if refuses { return NoteSyncRemoteChange() }
         fetched += records
         self.deletions += deletions
-        guard !ignoresFetches else { return NoteSyncRemoteChange() }
+        // Taken as the coordinator takes them, without changing the notes.
+        guard !ignoresFetches else { return NoteSyncRemoteChange(changed: records.map(\.noteID)) }
         var change = NoteSyncRemoteChange()
         for record in records {
             if skips.contains(record.noteID) {
@@ -305,6 +317,8 @@ struct NoteSyncDriveEngineTests {
         await testCopyThatBecameTheOnlyOneStays()
         await testReplacedInOnePageKeepsTheNote()
         await testFindReadsEveryPage()
+        await testDeleteAllStoppedAfterTheFormatWaits()
+        await testNotTakenFetchComesAgain()
         if failureCount > 0 {
             print("NoteSyncDriveEngineTests: \(failureCount) failure(s)")
             exit(1)
@@ -810,5 +824,47 @@ struct NoteSyncDriveEngineTests {
         engine2.enqueueDeletes([a])
         await engine2.run()
         expect(!drive.files.values.contains { $0.name == name }, "a delete removes the copies on every page")
+    }
+
+    @MainActor
+    static func testDeleteAllStoppedAfterTheFormatWaits() async {
+        let drive = FakeDrive()
+        let a = UUID()
+        let fileA = drive.put(NoteSyncDriveLayout.noteFileName(a), content: payload(a, title: "A"))
+        let (engine, sink) = make(drive)
+        await engine.run()
+        // Offline right after the format file is deleted.
+        var deletes = 0
+        drive.beforeDelete = {
+            deletes += 1
+            if deletes == 2 { drive.offline = true }
+        }
+        var failed: Error?
+        do { _ = try await engine.deleteAllFromICloud() } catch { failed = error }
+        expect(failed as? NoteSyncDriveError == .deleteIncomplete, "a note left throws")
+        expect(drive.files[fileA] != nil, "the note file is still there")
+        drive.offline = false
+        drive.beforeDelete = nil
+        let ok = await engine.run()
+        expect(!ok && !sink.zoneDeleted, "runs wait instead of reading it as deleted elsewhere")
+        let complete = try? await engine.deleteAllFromICloud()
+        expect(complete == true && drive.files.isEmpty, "the delete done again finishes")
+        expect(!engine.currentState.deleteAllIncomplete, "and runs go again")
+    }
+
+    @MainActor
+    static func testNotTakenFetchComesAgain() async {
+        let drive = FakeDrive()
+        let a = UUID()
+        let name = NoteSyncDriveLayout.noteFileName(a)
+        _ = drive.put(name, content: payload(a, title: "One"), id: "f001")
+        _ = drive.put(name, content: payload(a, title: "Two"), id: "f002")
+        let (engine, sink) = make(drive)
+        sink.refuses = true
+        let ok = await engine.run()
+        expect(!ok && engine.currentState.pageToken == nil, "the position isn't saved")
+        sink.refuses = false
+        await engine.run()
+        expect(engine.currentState.extraCopies[a] == ["f002"], "the copy is marked once taken")
     }
 }
