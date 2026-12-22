@@ -1,19 +1,18 @@
 import Foundation
-import QuillNoteSyncCore
 
 /// Sends a Drive request: the app's `URLSession`, or a fake Drive in tests.
-protocol NoteSyncDriveTransport: Sendable {
+public protocol NoteSyncDriveTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
 /// Gives the signed-in Google account's access token for `drive.appdata`.
 /// `forceRefresh` asks for a new one after Drive refused the last.
-protocol NoteSyncDriveTokenProvider: Sendable {
+public protocol NoteSyncDriveTokenProvider: Sendable {
     func accessToken(forceRefresh: Bool) async throws -> String
 }
 
 /// A failed Drive request, as the engine reads it.
-enum NoteSyncDriveError: Error, Equatable {
+public enum NoteSyncDriveError: Error, Equatable, Sendable {
     case drive(NoteSyncDriveAPI.Failure)
     /// No connection, or the request timed out.
     case offline
@@ -25,7 +24,7 @@ enum NoteSyncDriveError: Error, Equatable {
     case unreadable
     /// The folder was emptied by Turn Off and Delete on another device.
     case emptiedElsewhere
-    /// This Mac's Turn Off and Delete stopped after the format file went:
+    /// This device's Turn Off and Delete stopped after the format file went:
     /// note files are left, and no run reads or writes until it is done.
     case deleteIncomplete
     /// The coordinator didn't take what was fetched (sync stopped, or the
@@ -35,17 +34,22 @@ enum NoteSyncDriveError: Error, Equatable {
 
 /// One run's Drive requests: the token added, refreshed once when Drive
 /// refuses it, and each reply read into a value or a `NoteSyncDriveError`.
-struct DriveClient: Sendable {
-    let transport: NoteSyncDriveTransport
-    let tokens: NoteSyncDriveTokenProvider
+public struct DriveClient: Sendable {
+    public let transport: NoteSyncDriveTransport
+    public let tokens: NoteSyncDriveTokenProvider
 
-    func call(_ request: URLRequest) async throws -> Data {
+    public init(transport: NoteSyncDriveTransport, tokens: NoteSyncDriveTokenProvider) {
+        self.transport = transport
+        self.tokens = tokens
+    }
+
+    public func call(_ request: URLRequest) async throws -> Data {
         try await exchange(request).0
     }
 
     /// The reply itself, for a header or a status that isn't a failure
     /// (`accepting`, such as a resumable upload's 308).
-    func exchange(_ request: URLRequest, accepting: Set<Int> = []) async throws -> (Data, HTTPURLResponse) {
+    public func exchange(_ request: URLRequest, accepting: Set<Int> = []) async throws -> (Data, HTTPURLResponse) {
         var refreshed = false
         while true {
             let token: String
@@ -77,7 +81,7 @@ struct DriveClient: Sendable {
         }
     }
 
-    static func isOffline(_ error: URLError) -> Bool {
+    public static func isOffline(_ error: URLError) -> Bool {
         [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed]
             .contains(error.code)
     }
@@ -86,15 +90,15 @@ struct DriveClient: Sendable {
         do { return try read(data) } catch { throw NoteSyncDriveError.unreadable }
     }
 
-    func startPageToken() async throws -> String {
+    public func startPageToken() async throws -> String {
         try decode(try await call(NoteSyncDriveAPI.startPageTokenRequest()), NoteSyncDriveAPI.decodeStartPageToken)
     }
 
-    func changes(pageToken: String) async throws -> NoteSyncDriveAPI.ChangeList {
+    public func changes(pageToken: String) async throws -> NoteSyncDriveAPI.ChangeList {
         try decode(try await call(NoteSyncDriveAPI.changesRequest(pageToken: pageToken)), NoteSyncDriveAPI.decodeChangeList)
     }
 
-    func listAll() async throws -> [NoteSyncDriveLayout.File] {
+    public func listAll() async throws -> [NoteSyncDriveLayout.File] {
         var files: [NoteSyncDriveLayout.File] = []
         var pageToken: String?
         repeat {
@@ -105,7 +109,7 @@ struct DriveClient: Sendable {
         return files
     }
 
-    func find(name: String) async throws -> [NoteSyncDriveLayout.File] {
+    public func find(name: String) async throws -> [NoteSyncDriveLayout.File] {
         var files: [NoteSyncDriveLayout.File] = []
         var pageToken: String?
         repeat {
@@ -116,31 +120,31 @@ struct DriveClient: Sendable {
         return files
     }
 
-    func metadata(fileID: String) async throws -> NoteSyncDriveLayout.File {
+    public func metadata(fileID: String) async throws -> NoteSyncDriveLayout.File {
         try decode(try await call(NoteSyncDriveAPI.metadataRequest(fileID: fileID)), NoteSyncDriveAPI.decodeFile)
     }
 
-    func download(fileID: String) async throws -> Data {
+    public func download(fileID: String) async throws -> Data {
         try await call(NoteSyncDriveAPI.downloadRequest(fileID: fileID))
     }
 
-    func create(name: String, appProperties: [String: String], content: Data, contentType: String) async throws -> NoteSyncDriveLayout.File {
+    public func create(name: String, appProperties: [String: String], content: Data, contentType: String) async throws -> NoteSyncDriveLayout.File {
         let request = try NoteSyncDriveAPI.createRequest(name: name, appProperties: appProperties, content: content, contentType: contentType)
         return try decode(try await call(request), NoteSyncDriveAPI.decodeFile)
     }
 
-    func update(fileID: String, appProperties: [String: String], content: Data, contentType: String) async throws -> NoteSyncDriveLayout.File {
+    public func update(fileID: String, appProperties: [String: String], content: Data, contentType: String) async throws -> NoteSyncDriveLayout.File {
         let request = try NoteSyncDriveAPI.updateRequest(fileID: fileID, appProperties: appProperties, content: content, contentType: contentType)
         return try decode(try await call(request), NoteSyncDriveAPI.decodeFile)
     }
 
-    func delete(fileID: String) async throws {
+    public func delete(fileID: String) async throws {
         _ = try await call(NoteSyncDriveAPI.deleteRequest(fileID: fileID))
     }
 
     /// Sends `range` of `file` as a new Drive file, a chunk at a time,
     /// through one resumable session.
-    func upload(name: String, appProperties: [String: String], file: URL, range: Range<Int64>) async throws -> NoteSyncDriveLayout.File {
+    public func upload(name: String, appProperties: [String: String], file: URL, range: Range<Int64>) async throws -> NoteSyncDriveLayout.File {
         let total = Int64(range.count)
         let start = try NoteSyncDriveAPI.resumableCreateRequest(
             name: name,

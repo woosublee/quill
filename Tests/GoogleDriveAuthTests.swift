@@ -80,6 +80,8 @@ struct GoogleDriveAuthTests {
         await testAccountReadsWhoSignedIn()
         await testRevokePostsTheToken()
         testScopesAndPage()
+        testSavedAccountKeepsItsKeys()
+        await testClientWithoutSecretSendsNone()
         if failureCount > 0 {
             print("GoogleDriveAuthTests: \(failureCount) failure(s)")
             exit(1)
@@ -298,6 +300,31 @@ struct GoogleDriveAuthTests {
         )
         let calendarScope = URLComponents(url: calendar, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "scope" }?.value
         expect(calendarScope?.contains("calendar") == true && calendarScope?.contains("drive") == false, "the calendar asks as before")
+    }
+
+    /// The Keychain holds the account as JSON from before the token moved
+    /// to the shared core: it must still read, and write the same keys.
+    static func testSavedAccountKeepsItsKeys() {
+        let saved = #"{"token":{"accessToken":"a","refreshToken":"r","expiresAt":10,"accountEmail":"person@example.com"},"email":"person@example.com","permissionID":"0123"}"#
+        let account = try? JSONDecoder().decode(GoogleDriveAccount.self, from: Data(saved.utf8))
+        expect(account?.token.refreshToken == "r" && account?.permissionID == "0123", "an account saved before still reads")
+        let written = account.flatMap { try? JSONEncoder().encode($0.token) }
+        let keys = written.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }.map { Set($0.keys) }
+        expect(keys == ["accessToken", "refreshToken", "expiresAt", "accountEmail"], "the token keeps its keys")
+    }
+
+    /// The iPhone's iOS client has no secret: a refresh sends none.
+    static func testClientWithoutSecretSendsNone() async {
+        let token = GoogleOAuthToken(accessToken: "old", refreshToken: "1//refresh", expiresAt: Date(), accountEmail: "person@example.com")
+        let seen = MemoryRequest()
+        let refreshed = try? await GoogleOAuth.refreshToken(clientID: "ios-client", clientSecret: "", token: token) { request, body in
+            seen.set(request, body)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (Data(#"{"access_token":"new","expires_in":3600}"#.utf8), response)
+        }
+        let body = seen.body.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        expect(!body.contains("client_secret") && body.contains("client_id=ios-client"), "no secret is sent for a client without one")
+        expect(refreshed?.accessToken == "new" && refreshed?.refreshToken == "1//refresh" && refreshed?.accountEmail == "person@example.com", "the refresh token and email are kept")
     }
 }
 

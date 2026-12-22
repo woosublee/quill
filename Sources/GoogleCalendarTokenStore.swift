@@ -1,17 +1,10 @@
 import Foundation
 import LocalAuthentication
+import QuillNoteSyncCore
 import Security
 
-struct GoogleCalendarOAuthToken: Codable, Equatable {
-    var accessToken: String
-    var refreshToken: String?
-    var expiresAt: Date
-    var accountEmail: String?
-
-    var needsRefresh: Bool {
-        Date().addingTimeInterval(60) >= expiresAt
-    }
-}
+/// The calendar keeps the shared token, saved as the same JSON.
+typealias GoogleCalendarOAuthToken = GoogleOAuthToken
 
 enum GoogleCalendarTokenStore {
     private static let service = (Bundle.main.bundleIdentifier ?? "com.woosublee.quill") + ".google-calendar"
