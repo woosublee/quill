@@ -66,7 +66,8 @@ private struct NoteSyncSettingsCard: View {
 
     private var switchBinding: Binding<Bool> {
         Binding(
-            get: { controller.isEnabled },
+            // On while choosing the place, so turning it off cancels.
+            get: { controller.isEnabled || isChoosingPlace },
             set: { wantsOn in
                 if wantsOn {
                     noteCount = controller.syncableNoteCount
@@ -121,7 +122,7 @@ private struct NoteSyncSettingsCard: View {
                     .toggleStyle(.switch)
                     .labelsHidden()
                     .disabled(controller.unavailableReason != nil || isTurningOff || controller.isTurningOn
-                        || downloadThenDelete.isRunning || signIn != nil)
+                        || downloadThenDelete.isRunning)
                 }
 
                 statusDetail
@@ -569,7 +570,7 @@ private struct NoteSyncSettingsCard: View {
     /// a checkmark on the chosen place, then what goes up and what is
     /// stored (turning on is the consent to it, #530), and one button that
     /// turns it on (signing in to Google first for Drive). Turning the
-    /// switch off cancels.
+    /// switch off cancels, a sign-in under way too.
     @ViewBuilder
     private var choosePlace: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -626,16 +627,11 @@ private struct NoteSyncSettingsCard: View {
 
     static let driveCalendarDisclosure: LocalizedStringKey = "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your Google Drive too, in a folder only Quill can open."
 
-    /// What of the matched calendar events is stored. With a Google
-    /// calendar connected, every field the privacy policy lists for Google
-    /// Calendar data; otherwise the Mac's own calendars' fields.
-    @ViewBuilder
+    /// What of the matched calendar events is stored, for the place
+    /// chosen: every field the privacy policy lists, always, since notes
+    /// matched while a Google calendar was connected keep those fields.
     private var calendarDisclosure: some View {
-        if !appState.googleCalendarAccounts.isEmpty {
-            Text(chosenPlace == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)
-        } else {
-            Text("Calendar events matched to notes (title, times, and each attendee's name, email, and response) are stored too.")
-        }
+        Text(chosenPlace == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)
     }
 
     private func placeChoice(_ destination: NoteSyncDestination, icon: String, title: Text) -> some View {

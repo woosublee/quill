@@ -26102,22 +26102,6 @@
           }
         }
       }
-    },
-    "Calendar events matched to notes (title, times, and each attendee's name, email, and response) are stored too.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Calendar events matched to notes (title, times, and each attendee's name, email, and response) are stored too."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "노트와 맞춘 캘린더 일정(제목, 시간, 참석자별 이름·이메일·응답)도 함께 저장돼요."
-          }
-        }
-      }
     }
   },
   "version": "1.0"
