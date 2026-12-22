@@ -1189,13 +1189,13 @@ struct NoteSyncDriveEngineTests {
             _ = try await engine.fetchAudioPart(other) { _ in }
             expect(false, "a missing part fails")
         } catch {
-            expect(error as? NoteAudioFetchError == .missing, "a missing part reads as missing")
+            expect(error as? NoteAudioPartFetchError == .missing, "a missing part reads as missing")
         }
         drive.offline = true
         do {
             _ = try await engine.fetchAudioPart(part) { _ in }
         } catch {
-            expect(error as? NoteAudioFetchError == .offline, "offline reads as offline")
+            expect(error as? NoteAudioPartFetchError == .offline, "offline reads as offline")
         }
         drive.offline = false
     }

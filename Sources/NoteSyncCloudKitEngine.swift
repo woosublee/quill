@@ -246,7 +246,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     /// Downloads one part, reporting progress, and copies its bytes to a new
     /// file under `Sync/downloads` before CloudKit removes its cached copy.
     func fetchAudioPart(_ part: NoteAudioPartID, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        guard activeEngine() != nil else { throw NoteAudioFetchError.failed }
+        guard activeEngine() != nil else { throw NoteAudioPartFetchError.failed }
         let destination = downloadsDirectory
             .appendingPathComponent("\(part.recordName)-\(UUID().uuidString).fetched")
         let operation = CKFetchRecordsOperation(recordIDs: [NoteAudioCloudRecord.recordID(for: part)])
@@ -258,7 +258,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
             switch result {
             case .success(let record):
                 guard let asset = record[NoteAudioCloudRecord.dataKey] as? CKAsset, let file = asset.fileURL else {
-                    outcome.result = .failure(NoteAudioFetchError.failed)
+                    outcome.result = .failure(NoteAudioPartFetchError.failed)
                     return
                 }
                 do {
@@ -269,7 +269,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
                     try FileManager.default.copyItem(at: file, to: destination)
                     outcome.result = .success(destination)
                 } catch {
-                    outcome.result = .failure(NoteAudioFetchError.failed)
+                    outcome.result = .failure(NoteAudioPartFetchError.failed)
                 }
             case .failure(let error):
                 outcome.result = .failure(Self.fetchError(error))
@@ -311,11 +311,11 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     /// operation's error says (offline fails the whole fetch).
     static func audioFetchResult(part: Result<URL, Error>?, operationError: Error?) -> Result<URL, Error> {
         if let part { return part }
-        guard let operationError else { return .failure(NoteAudioFetchError.failed) }
+        guard let operationError else { return .failure(NoteAudioPartFetchError.failed) }
         return .failure(fetchError(operationError))
     }
 
-    private static func fetchError(_ error: Error) -> NoteAudioFetchError {
+    private static func fetchError(_ error: Error) -> NoteAudioPartFetchError {
         if let error = error as? URLError {
             return [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost]
                 .contains(error.code) ? .offline : .failed
@@ -423,8 +423,8 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         return notes
     }
 
-    func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud] {
-        var notes: [UUID: NoteCopyInICloud] = [:]
+    func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCloudCopy] {
+        var notes: [UUID: NoteCloudCopy] = [:]
         for (id, result) in try await noteRecordsInICloud(ids, timeLimited: true) {
             switch result {
             case .success(let record?):

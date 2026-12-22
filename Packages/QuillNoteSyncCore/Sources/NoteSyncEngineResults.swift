@@ -106,14 +106,14 @@ public enum NoteSyncSendFailure: Equatable, Sendable {
 }
 
 /// A note's record as iCloud holds it now.
-public enum NoteCopyInICloud: Equatable, Sendable {
+public enum NoteCloudCopy: Equatable, Sendable {
     case noNote
     /// This record couldn't be read from iCloud right now.
     case failed
     case found(NoteSyncFetched)
 }
 
-public enum NoteAudioFetchError: Error, Equatable, Sendable {
+public enum NoteAudioPartFetchError: Error, Equatable, Sendable {
     /// iCloud has no such part.
     case missing
     case offline

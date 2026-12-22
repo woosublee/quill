@@ -394,7 +394,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         let destination = downloadsDirectory.appendingPathComponent("\(part.recordName)-\(UUID().uuidString).fetched")
         do {
             let files = try await client.find(name: NoteSyncDriveLayout.audioFileName(part))
-            guard let file = files.min(by: { $0.id < $1.id }) else { throw NoteAudioFetchError.missing }
+            guard let file = files.min(by: { $0.id < $1.id }) else { throw NoteAudioPartFetchError.missing }
             try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: destination.path, contents: nil)
             let output = try FileHandle(forWritingTo: destination)
@@ -417,7 +417,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
                     offset = Int64(data.count)
                     total = offset
                 }
-                guard let total, total > 0, !data.isEmpty || offset >= total else { throw NoteAudioFetchError.failed }
+                guard let total, total > 0, !data.isEmpty || offset >= total else { throw NoteAudioPartFetchError.failed }
                 progress(min(1, Double(offset) / Double(total)))
             } while offset < (total ?? 0)
             return destination
@@ -429,10 +429,10 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
 
     private static func fetchError(_ error: Error) -> Error {
         switch error {
-        case is CancellationError, is NoteAudioFetchError: error
-        case NoteSyncDriveError.offline: NoteAudioFetchError.offline
-        case NoteSyncDriveError.drive(.notFound): NoteAudioFetchError.missing
-        default: NoteAudioFetchError.failed
+        case is CancellationError, is NoteAudioPartFetchError: error
+        case NoteSyncDriveError.offline: NoteAudioPartFetchError.offline
+        case NoteSyncDriveError.drive(.notFound): NoteAudioPartFetchError.missing
+        default: NoteAudioPartFetchError.failed
         }
     }
 
@@ -447,9 +447,9 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         }
     }
 
-    public func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud] {
+    public func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCloudCopy] {
         let client = DriveClient(transport: transport, tokens: tokens)
-        var copies: [UUID: NoteCopyInICloud] = [:]
+        var copies: [UUID: NoteCloudCopy] = [:]
         for id in ids {
             do {
                 let files = try await client.find(name: NoteSyncDriveLayout.noteFileName(id))
