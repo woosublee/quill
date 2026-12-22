@@ -16,7 +16,7 @@ enum ConnectionsChoices {
     }
 
     /// The iCloud sync consent sentence about calendar events, shared by
-    /// setup, New settings, and Settings › iCloud Sync.
+    /// setup, New settings, and Settings › Sync.
     static let iCloudCalendarDisclosure: LocalizedStringKey = "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your private iCloud too."
 
     /// What a connected AI tool receives: the consent text for every

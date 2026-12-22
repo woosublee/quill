@@ -84,8 +84,16 @@ enum NoteSyncDriveSetup {
     /// Forgets the account on this Mac. Its token isn't revoked: Google
     /// revokes the whole grant to the client, which the calendar and
     /// Drive sync on other devices share.
-    static func forgetAccount() {
-        try? GoogleDriveTokenStore.delete()
+    /// False when the Keychain kept it; the next call tries again.
+    @discardableResult
+    static func forgetAccount() -> Bool {
+        do {
+            try GoogleDriveTokenStore.delete()
+            return true
+        } catch {
+            print("[NoteSync] Couldn't remove the Google account from the Keychain")
+            return false
+        }
     }
 
     /// Turn Off and Delete while sync is paused with no engine running.

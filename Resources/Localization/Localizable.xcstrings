@@ -869,18 +869,18 @@
         }
       }
     },
-    "You can turn it on later in Settings › iCloud Sync.": {
+    "You can turn it on later in Settings › Sync.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can turn it on later in Settings › iCloud Sync."
+            "value": "You can turn it on later in Settings › Sync."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "나중에 설정 › iCloud 동기화에서 다시 켤 수 있어요."
+            "value": "나중에 설정 › 동기화에서 다시 켤 수 있어요."
           }
         }
       }

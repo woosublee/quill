@@ -156,6 +156,16 @@ enum GoogleDriveTokenStore {
         guard added == errSecSuccess else { throw GoogleCalendarTokenStore.KeychainError(status: added) }
     }
 
+    /// Writes over the saved account only: false when there is none, so a
+    /// token refreshed while the account was forgotten isn't saved again.
+    static func replace(_ account: GoogleDriveAccount) throws -> Bool {
+        let data = try JSONEncoder().encode(account)
+        let status = SecItemUpdate(query(allowsAuthenticationUI: true) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound { return false }
+        guard status == errSecSuccess else { throw GoogleCalendarTokenStore.KeychainError(status: status) }
+        return true
+    }
+
     /// An item already gone counts as deleted.
     static func delete() throws {
         let status = SecItemDelete(query(allowsAuthenticationUI: true) as CFDictionary)
@@ -172,18 +182,19 @@ actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
     typealias Refresh = @Sendable (GoogleCalendarOAuthToken) async throws -> GoogleCalendarOAuthToken
 
     private let load: @Sendable () -> GoogleDriveAccount?
-    private let save: @Sendable (GoogleDriveAccount) throws -> Void
+    /// Writes over the saved account; false when there is none.
+    private let replace: @Sendable (GoogleDriveAccount) throws -> Bool
     private let refresh: Refresh
     /// The refresh under way, and the account it started for.
     private var refreshing: (id: UUID, account: GoogleDriveAccount, task: Task<GoogleCalendarOAuthToken, Error>)?
 
     init(
         load: @escaping @Sendable () -> GoogleDriveAccount?,
-        save: @escaping @Sendable (GoogleDriveAccount) throws -> Void,
+        replace: @escaping @Sendable (GoogleDriveAccount) throws -> Bool,
         refresh: @escaping Refresh
     ) {
         self.load = load
-        self.save = save
+        self.replace = replace
         self.refresh = refresh
     }
 
@@ -191,7 +202,7 @@ actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
     static func live(clientID: String, clientSecret: String) -> GoogleDriveTokens {
         GoogleDriveTokens(
             load: { GoogleDriveTokenStore.load(allowsAuthenticationUI: false) },
-            save: { try GoogleDriveTokenStore.save($0) },
+            replace: { try GoogleDriveTokenStore.replace($0) },
             refresh: { try await GoogleCalendarAuthService.refreshToken(clientID: clientID, clientSecret: clientSecret, token: $0) }
         )
     }
@@ -204,8 +215,8 @@ actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
             task = refreshing.task
         } else {
             let id = UUID()
-            task = Task { [refresh, load, save] in
-                try await Self.refreshed(account, refresh: refresh, load: load, save: save)
+            task = Task { [refresh, load, replace] in
+                try await Self.refreshed(account, refresh: refresh, load: load, replace: replace)
             }
             refreshing = (id, account, task)
             defer { if refreshing?.id == id { refreshing = nil } }
@@ -228,7 +239,7 @@ actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
         _ account: GoogleDriveAccount,
         refresh: Refresh,
         load: @Sendable () -> GoogleDriveAccount?,
-        save: @Sendable (GoogleDriveAccount) throws -> Void
+        replace: @Sendable (GoogleDriveAccount) throws -> Bool
     ) async throws -> GoogleCalendarOAuthToken {
         let token: GoogleCalendarOAuthToken
         do {
@@ -250,12 +261,15 @@ actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
         guard let current = load(), isSame(current, account) else { throw NoteSyncDriveError.signedOut }
         var updated = current
         updated.token = token
+        let replaced: Bool
         do {
-            try save(updated)
+            replaced = try replace(updated)
         } catch {
             // Not kept, so the next call would refresh again: try later.
             throw NoteSyncDriveError.drive(.retryLater)
         }
+        // Forgotten between the check and the write.
+        guard replaced else { throw NoteSyncDriveError.signedOut }
         return token
     }
 }
