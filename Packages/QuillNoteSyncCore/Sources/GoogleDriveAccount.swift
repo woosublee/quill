@@ -64,6 +64,9 @@ public enum GoogleDriveTokenStore {
 
     private static let service = (Bundle.main.bundleIdentifier ?? "com.woosublee.quill") + ".google-drive"
     private static let account = "account"
+    /// Writes take turns, so a refresh's `replace` can't land between a
+    /// sign-in's save and its check.
+    private static let lock = NSLock()
 
     private static func query(allowsAuthenticationUI: Bool) -> [String: Any] {
         var query: [String: Any] = [
@@ -80,16 +83,30 @@ public enum GoogleDriveTokenStore {
         return query
     }
 
-    public static func load(allowsAuthenticationUI: Bool = true) -> GoogleDriveAccount? {
+    /// The saved account; nil when there is none (or it doesn't read). A
+    /// Keychain that can't be read right now (an iPhone not yet unlocked
+    /// since it started) throws, so sync tries again rather than ask the
+    /// person to sign in.
+    public static func read(allowsAuthenticationUI: Bool = true) throws -> GoogleDriveAccount? {
         var query = query(allowsAuthenticationUI: allowsAuthenticationUI)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw KeychainError(status: status) }
+        guard let data = result as? Data else { return nil }
         return try? JSONDecoder().decode(GoogleDriveAccount.self, from: data)
     }
 
+    /// The saved account, any failure read as none: for what the screen shows.
+    public static func load(allowsAuthenticationUI: Bool = true) -> GoogleDriveAccount? {
+        (try? read(allowsAuthenticationUI: allowsAuthenticationUI)) ?? nil
+    }
+
     public static func save(_ account: GoogleDriveAccount) throws {
+        lock.lock()
+        defer { lock.unlock() }
         let data = try JSONEncoder().encode(account)
         let query = query(allowsAuthenticationUI: true)
         let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -106,9 +123,15 @@ public enum GoogleDriveTokenStore {
         guard added == errSecSuccess else { throw KeychainError(status: added) }
     }
 
-    /// Writes over the saved account only: false when there is none, so a
-    /// token refreshed while the account was forgotten isn't saved again.
-    public static func replace(_ account: GoogleDriveAccount) throws -> Bool {
+    /// Writes over the saved account only while it is still `expected`:
+    /// false when there is none, so a token refreshed while the account was
+    /// forgotten isn't saved again, and false when another sign-in replaced
+    /// it, which stays.
+    public static func replace(_ account: GoogleDriveAccount, ifStill expected: GoogleDriveAccount) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let current = try read(allowsAuthenticationUI: false),
+              GoogleDriveTokens.isSame(current, expected) else { return false }
         let data = try JSONEncoder().encode(account)
         let status = SecItemUpdate(query(allowsAuthenticationUI: true) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if status == errSecItemNotFound { return false }
@@ -118,6 +141,8 @@ public enum GoogleDriveTokenStore {
 
     /// An item already gone counts as deleted.
     public static func delete() throws {
+        lock.lock()
+        defer { lock.unlock() }
         let status = SecItemDelete(query(allowsAuthenticationUI: true) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw KeychainError(status: status)
@@ -131,16 +156,18 @@ public enum GoogleDriveTokenStore {
 public actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
     public typealias Refresh = @Sendable (GoogleOAuthToken) async throws -> GoogleOAuthToken
 
-    private let load: @Sendable () -> GoogleDriveAccount?
-    /// Writes over the saved account; false when there is none.
-    private let replace: @Sendable (GoogleDriveAccount) throws -> Bool
+    /// The saved account; throws when it can't be read right now.
+    private let load: @Sendable () throws -> GoogleDriveAccount?
+    /// Writes the second account over the saved one while it is still the
+    /// first; false when it isn't (forgotten, or another sign-in).
+    private let replace: @Sendable (_ expected: GoogleDriveAccount, _ updated: GoogleDriveAccount) throws -> Bool
     private let refresh: Refresh
     /// The refresh under way, and the account it started for.
     private var refreshing: (id: UUID, account: GoogleDriveAccount, task: Task<GoogleOAuthToken, Error>)?
 
     public init(
-        load: @escaping @Sendable () -> GoogleDriveAccount?,
-        replace: @escaping @Sendable (GoogleDriveAccount) throws -> Bool,
+        load: @escaping @Sendable () throws -> GoogleDriveAccount?,
+        replace: @escaping @Sendable (_ expected: GoogleDriveAccount, _ updated: GoogleDriveAccount) throws -> Bool,
         refresh: @escaping Refresh
     ) {
         self.load = load
@@ -152,14 +179,14 @@ public actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
     /// secret: pass an empty one.
     public static func live(clientID: String, clientSecret: String) -> GoogleDriveTokens {
         GoogleDriveTokens(
-            load: { GoogleDriveTokenStore.load(allowsAuthenticationUI: false) },
-            replace: { try GoogleDriveTokenStore.replace($0) },
+            load: { try GoogleDriveTokenStore.read(allowsAuthenticationUI: false) },
+            replace: { try GoogleDriveTokenStore.replace($1, ifStill: $0) },
             refresh: { try await GoogleOAuth.refreshToken(clientID: clientID, clientSecret: clientSecret, token: $0) }
         )
     }
 
     public func accessToken(forceRefresh: Bool) async throws -> String {
-        guard let account = load() else { throw NoteSyncDriveError.signedOut }
+        guard let account = try Self.loaded(load) else { throw NoteSyncDriveError.signedOut }
         if !forceRefresh && !account.token.needsRefresh { return account.token.accessToken }
         let task: Task<GoogleOAuthToken, Error>
         if let refreshing, Self.isSame(refreshing.account, account) {
@@ -176,11 +203,16 @@ public actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
         let token = try await task.value
         // Every caller checks the account again: one signed out, or in to
         // another account, while it waited gets no token of the old one.
-        guard let current = load(), Self.isSame(current, account) else { throw NoteSyncDriveError.signedOut }
+        guard let current = try Self.loaded(load), Self.isSame(current, account) else { throw NoteSyncDriveError.signedOut }
         return token.accessToken
     }
 
-    private static func isSame(_ a: GoogleDriveAccount, _ b: GoogleDriveAccount) -> Bool {
+    /// A Keychain that can't be read now says nothing of the account.
+    private static func loaded(_ load: @Sendable () throws -> GoogleDriveAccount?) throws -> GoogleDriveAccount? {
+        do { return try load() } catch { throw NoteSyncDriveError.drive(.retryLater) }
+    }
+
+    static func isSame(_ a: GoogleDriveAccount, _ b: GoogleDriveAccount) -> Bool {
         a.permissionID == b.permissionID && a.token.refreshToken == b.token.refreshToken
     }
 
@@ -189,8 +221,8 @@ public actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
     private static func refreshed(
         _ account: GoogleDriveAccount,
         refresh: Refresh,
-        load: @Sendable () -> GoogleDriveAccount?,
-        replace: @Sendable (GoogleDriveAccount) throws -> Bool
+        load: @Sendable () throws -> GoogleDriveAccount?,
+        replace: @Sendable (_ expected: GoogleDriveAccount, _ updated: GoogleDriveAccount) throws -> Bool
     ) async throws -> GoogleOAuthToken {
         let token: GoogleOAuthToken
         do {
@@ -209,17 +241,18 @@ public actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
         }
         // Signed out, or in to another account, while it ran: the old
         // account isn't written back.
-        guard let current = load(), isSame(current, account) else { throw NoteSyncDriveError.signedOut }
+        guard let current = try loaded(load), isSame(current, account) else { throw NoteSyncDriveError.signedOut }
         var updated = current
         updated.token = token
         let replaced: Bool
         do {
-            replaced = try replace(updated)
+            replaced = try replace(current, updated)
         } catch {
             // Not kept, so the next call would refresh again: try later.
             throw NoteSyncDriveError.drive(.retryLater)
         }
-        // Forgotten between the check and the write.
+        // Forgotten, or another account signed in, between the check and
+        // the write.
         guard replaced else { throw NoteSyncDriveError.signedOut }
         return token
     }

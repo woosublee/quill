@@ -56,8 +56,8 @@ struct GoogleDriveAuthTests {
     static func tokens(_ memory: MemoryAccount, _ refresher: FakeRefresher) -> GoogleDriveTokens {
         GoogleDriveTokens(
             load: { memory.account },
-            replace: { account in
-                guard memory.account != nil else { return false }
+            replace: { expected, account in
+                guard memory.account == expected else { return false }
                 memory.account = account
                 return true
             },
@@ -81,6 +81,8 @@ struct GoogleDriveAuthTests {
         await testRevokePostsTheToken()
         testScopesAndPage()
         testSavedAccountKeepsItsKeys()
+        await testUnreadableKeychainIsTryLater()
+        await testSignInDuringTheWriteStays()
         await testClientWithoutSecretSendsNone()
         if failureCount > 0 {
             print("GoogleDriveAuthTests: \(failureCount) failure(s)")
@@ -211,7 +213,7 @@ struct GoogleDriveAuthTests {
         let memory = MemoryAccount(account(expiresIn: 0))
         let provider = GoogleDriveTokens(
             load: { memory.account },
-            replace: { _ in throw GoogleCalendarTokenStore.KeychainError(status: -25299) },
+            replace: { _, _ in throw GoogleCalendarTokenStore.KeychainError(status: -25299) },
             refresh: { try await FakeRefresher().refresh($0) }
         )
         do {
@@ -229,7 +231,7 @@ struct GoogleDriveAuthTests {
         let memory = MemoryAccount(account(expiresIn: 0))
         let provider = GoogleDriveTokens(
             load: { memory.account },
-            replace: { _ in
+            replace: { _, _ in
                 memory.account = nil
                 return false
             },
@@ -242,6 +244,46 @@ struct GoogleDriveAuthTests {
             expect(error as? NoteSyncDriveError == .signedOut, "read as signed out")
         }
         expect(memory.account == nil, "nothing saved again")
+    }
+
+    /// A Keychain that can't be read right now (before the first unlock)
+    /// isn't a sign-out.
+    static func testUnreadableKeychainIsTryLater() async {
+        let provider = GoogleDriveTokens(
+            load: { throw GoogleDriveTokenStore.KeychainError(status: -25308) },
+            replace: { _, _ in true },
+            refresh: { try await FakeRefresher().refresh($0) }
+        )
+        do {
+            _ = try await provider.accessToken(forceRefresh: false)
+            expect(false, "an unreadable Keychain gives no token")
+        } catch {
+            expect(error as? NoteSyncDriveError == .drive(.retryLater), "read as try again later, not signed out")
+        }
+    }
+
+    /// Another account signed in after the refresh checked the saved one:
+    /// the refresh doesn't write the old account over it.
+    static func testSignInDuringTheWriteStays() async {
+        let old = account(expiresIn: 0)
+        var other = account(expiresIn: 3600)
+        other.permissionID = "4567"
+        other.token.refreshToken = "other-refresh"
+        let memory = MemoryAccount(other)
+        let provider = GoogleDriveTokens(
+            // The check still sees the old account, as it would just before
+            // the sign-in's save.
+            load: { old },
+            replace: { expected, account in
+                guard memory.account == expected else { return false }
+                memory.account = account
+                return true
+            },
+            refresh: { try await FakeRefresher().refresh($0) }
+        )
+        let token = try? await provider.accessToken(forceRefresh: false)
+        expect(token == nil, "the old account gets no token")
+        expect(memory.account == other, "the new sign-in stays")
     }
 
     static func reply(_ status: Int, _ object: Any, _ request: URLRequest) -> (Data, URLResponse) {
