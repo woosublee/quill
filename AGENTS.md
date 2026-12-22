@@ -100,9 +100,14 @@ otherwise.
   with a token refreshed once when Drive refuses it (`DriveClient`), Google
   OAuth with PKCE (`GoogleOAuth`, whose token the Mac's calendar keeps too),
   the Drive account and its Keychain item (`GoogleDriveAccount`,
-  `GoogleDriveTokenStore`), and the token refresh (`GoogleDriveTokens`).
-  Each app runs Google's page and its own redirect; the Mac's engine and
-  loopback sign-in stay in `Sources/`.
+  `GoogleDriveTokenStore`), the token refresh (`GoogleDriveTokens`), and
+  the Drive engine itself (`NoteSyncDriveEngine`: the folder's format
+  file, the changes feed, second copies, sends, recordings, and Turn Off
+  and Delete), with what an engine reports and answers
+  (`NoteSyncEngineResults.swift`). Each app gives the engine a sink for
+  its coordinator and its wakeups (`NoteSyncDriveEngine+Mac.swift` on the
+  Mac), and runs Google's page and its own redirect; the Mac's loopback
+  sign-in stays in `Sources/`.
 - `Packages/QuillAITextCore/`: AI text rules shared with the iPhone app:
   spoken- and output-language checks, protected atoms, text chunking, the
   post-processing prompt policy, vocabulary parsing, the instruction-execution

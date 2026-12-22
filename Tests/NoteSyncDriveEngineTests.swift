@@ -285,7 +285,12 @@ final class FakeSink: NoteSyncDriveEngineSink {
     /// Takes nothing, as a store not ready for sync does.
     var refuses = false
 
-    func handleFetched(_ records: [NoteSyncFetched], deletions: [UUID]) -> NoteSyncRemoteChange {
+    func handleFetched(_ records: [NoteSyncFetched], deletions: [UUID]) -> NoteSyncDriveApplied {
+        let change = take(records, deletions: deletions)
+        return NoteSyncDriveApplied(changed: change.changed, skippedNotes: change.skippedNotes, notTaken: change.notTaken)
+    }
+
+    private func take(_ records: [NoteSyncFetched], deletions: [UUID]) -> NoteSyncRemoteChange {
         if refuses {
             var change = NoteSyncRemoteChange()
             change.notTaken = true
@@ -365,15 +370,29 @@ struct NoteSyncDriveEngineTests {
     }
 
     @MainActor
-    static func make(_ drive: FakeDrive, url: URL = stateURL()) -> (NoteSyncDriveEngine, FakeSink) {
-        let engine = NoteSyncDriveEngine(stateURL: url, events: NoteSyncEngineEvents(remoteChange: { _ in }), transport: drive, tokens: FakeTokens(drive: drive))
+    static func make(_ drive: FakeDrive, url: URL = stateURL(), attachesSink: Bool = true) -> (NoteSyncDriveEngine, FakeSink) {
+        let engine = NoteSyncDriveEngine(stateURL: url, transport: drive, tokens: FakeTokens(drive: drive))
         let sink = FakeSink()
-        engine.attach(sink: sink)
+        if attachesSink { engine.attach(sink: sink) }
         return (engine, sink)
+    }
+
+    /// The Mac's adapter before the coordinator is attached (or after it
+    /// went): nothing is taken, so the engine reads the same changes again,
+    /// and the controller hears of no change.
+    @MainActor
+    static func testMacSinkWithoutCoordinatorTakesNothing() async {
+        var heard = 0
+        let sink = NoteSyncDriveCoordinatorSink(events: NoteSyncEngineEvents(remoteChange: { _ in heard += 1 }))
+        let id = UUID()
+        let applied = sink.handleFetched([NoteSyncFetched(noteID: id, payload: payload(id, title: "A"), systemFields: Data())], deletions: [])
+        expect(applied.notTaken && heard == 0, "no coordinator takes nothing")
+        expect(sink.outgoing(for: id) == nil && sink.notesWithSyncTags().isEmpty, "no coordinator has nothing to send")
     }
 
     static func main() async {
         await testFirstRunWritesFormatAndReadsNotes()
+        await testMacSinkWithoutCoordinatorTakesNothing()
         await testChangesAfterFirstRun()
         await testSaveCreatesThenUpdates()
         await testConflictReportsServerCopy()
@@ -922,7 +941,8 @@ struct NoteSyncDriveEngineTests {
         }
         expect(NoteSyncDriveFileTag.decode(fetched.systemFields)?.fileID == "f001", "the smallest ID across pages")
         engine.stop(forgetState: false)
-        let (engine2, _) = make(drive)
+        // No coordinator takes the copies, so only the delete is sent.
+        let (engine2, _) = make(drive, attachesSink: false)
         engine2.enqueueDeletes([a])
         await engine2.run()
         expect(!drive.files.values.contains { $0.name == name }, "a delete removes the copies on every page")

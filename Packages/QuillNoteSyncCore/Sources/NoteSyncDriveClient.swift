@@ -5,6 +5,17 @@ public protocol NoteSyncDriveTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
+/// Sends Drive requests with the shared session.
+public struct NoteSyncDriveURLSession: NoteSyncDriveTransport {
+    public init() {}
+
+    public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http)
+    }
+}
+
 /// Gives the signed-in Google account's access token for `drive.appdata`.
 /// `forceRefresh` asks for a new one after Drive refused the last.
 public protocol NoteSyncDriveTokenProvider: Sendable {

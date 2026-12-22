@@ -77,12 +77,6 @@ extension NoteAudioAvailability {
     }
 }
 
-enum NoteAudioFetchError: Error {
-    /// iCloud has no such part.
-    case missing
-    case offline
-    case failed
-}
 
 /// Downloads one audio part from iCloud. The CloudKit engine provides it;
 /// tests use a fake.

@@ -16,15 +16,6 @@ enum NoteSyncDestinationPreference {
     }
 }
 
-/// Sends Drive requests with the shared session.
-struct NoteSyncDriveURLSession: NoteSyncDriveTransport {
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        return (data, http)
-    }
-}
-
 /// What the sync controller needs from Google Drive, beside the engine:
 /// the account, sign-in and sign-out, and deletes made with no engine.
 enum NoteSyncDriveSetup {
@@ -47,7 +38,14 @@ enum NoteSyncDriveSetup {
     }
 
     static func engine(stateURL: URL, events: NoteSyncEngineEvents) -> NoteSyncDriveEngine {
-        NoteSyncDriveEngine(stateURL: stateURL, events: events, transport: NoteSyncDriveURLSession(), tokens: tokens())
+        let engine = NoteSyncDriveEngine(
+            stateURL: stateURL,
+            transport: NoteSyncDriveURLSession(),
+            tokens: tokens(),
+            wakeups: NoteSyncDriveMacWakeups()
+        )
+        engine.attach(sink: NoteSyncDriveCoordinatorSink(events: events))
+        return engine
     }
 
     /// The signed-in account, as the controller tells accounts apart. The

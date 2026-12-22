@@ -24,14 +24,6 @@ protocol NoteSyncEngineHandle: NoteSyncEngineClient {
     func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud]
 }
 
-/// A note's record as iCloud holds it now.
-enum NoteCopyInICloud {
-    case noNote
-    /// This record couldn't be read from iCloud right now.
-    case failed
-    case found(NoteSyncFetched)
-}
-
 /// What a check of iCloud found for an expired Recently Deleted note
 /// (#562).
 enum RecentlyDeletedICloudCheck: Equatable {
