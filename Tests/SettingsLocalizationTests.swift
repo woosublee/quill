@@ -372,7 +372,7 @@ struct SettingsLocalizationTests {
         let orderedTabs = SettingsTab.orderedCases
         let calendarIndex = orderedTabs.firstIndex(of: .calendar)!
         assert(orderedTabs[calendarIndex + 1] == .sync, "the iCloud Sync tab comes right after Calendar")
-        assert(SettingsTab.sync.title == "iCloud Sync" && SettingsTab.sync.icon == "icloud")
+        assert(SettingsTab.sync.title == "Sync" && SettingsTab.sync.icon == "arrow.triangle.2.circlepath")
         // #528: AI Tools comes right after iCloud Sync.
         assert(orderedTabs[calendarIndex + 2] == .aiTools)
         assert(SettingsTab.aiTools.title == "AI Tools" && SettingsTab.aiTools.icon == "link")

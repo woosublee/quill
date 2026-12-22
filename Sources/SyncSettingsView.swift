@@ -3,8 +3,9 @@ import SwiftUI
 import QuillDesignTokens
 import QuillNoteSyncCore
 
-/// Settings › iCloud Sync: one switch, the sync status, and what stays on
-/// this Mac. Turning sync on asks first, with the number of notes to upload.
+/// Settings › Sync: one switch, the sync status, and what stays on this
+/// Mac. Turning sync on asks where (iCloud or Google Drive, #1007), with
+/// the number of notes to upload.
 struct SyncSettingsView: View {
     @EnvironmentObject var appState: AppState
 
@@ -31,7 +32,6 @@ private struct NoteSyncSettingsCard: View {
     @EnvironmentObject var appState: AppState
     @ObservedObject var controller: NoteSyncController
     @ObservedObject var downloadThenDelete: NoteAudioDownloadThenDelete
-    @State private var isConfirmingTurnOn = false
     @State private var isConfirmingTurnOff = false
     @State private var isTurningOff = false
     @State private var turnOffFailed = false
@@ -44,6 +44,14 @@ private struct NoteSyncSettingsCard: View {
     @State private var audioOnlyInICloud: [NoteAudioOnlyInICloud]? = []
     @State private var isAskingAboutRecordings = false
     @AppStorage(NoteAudioOffload.isOnKey) private var optimizesStorage = false
+    /// Where sync goes while on; the last choice while off.
+    @AppStorage(NoteSyncDestinationPreference.key) private var destinationRaw = NoteSyncDestination.iCloud.rawValue
+    /// The switch was flipped on: the card asks where.
+    @State private var isChoosingPlace = false
+    @State private var chosenPlace: NoteSyncDestination = .iCloud
+    /// Google's sign-in is open in the browser.
+    @State private var signIn: Task<Void, Never>?
+    @State private var signInFailed = false
 
     private var switchBinding: Binding<Bool> {
         Binding(
@@ -52,7 +60,10 @@ private struct NoteSyncSettingsCard: View {
                 if wantsOn {
                     noteCount = controller.syncableNoteCount
                     audioBytes = controller.uploadAudioByteCount
-                    isConfirmingTurnOn = true
+                    chosenPlace = place
+                    isChoosingPlace = true
+                } else if isChoosingPlace {
+                    cancelChoosing()
                 } else {
                     audioOnlyInICloud = controller.recordingsOnlyInICloud
                     isConfirmingTurnOff = true
@@ -63,7 +74,7 @@ private struct NoteSyncSettingsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SettingsCard("iCloud Sync", icon: "icloud") {
+            SettingsCard("Sync", icon: "arrow.triangle.2.circlepath") {
                 HStack(alignment: .center, spacing: 12) {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -93,36 +104,43 @@ private struct NoteSyncSettingsCard: View {
                         .accessibilityLabel(Text("Sync Now"))
                     }
                     Toggle(isOn: switchBinding) {
-                        Text("Sync this Mac's notes with iCloud")
+                        Text("Sync this Mac's notes")
                     }
                     .toggleStyle(.switch)
                     .labelsHidden()
                     .disabled(controller.unavailableReason != nil || isTurningOff || controller.isTurningOn
-                        || downloadThenDelete.isRunning)
+                        || downloadThenDelete.isRunning || signIn != nil)
                 }
 
                 statusDetail
 
+                if controller.isEnabled {
+                    placeRow
+                }
+
+                if isChoosingPlace, !controller.isEnabled {
+                    choosePlace
+                }
+
                 downloadThenDeleteRow
 
-                // What goes to iCloud is said once, when turning on.
-                if !controller.isEnabled, controller.unavailableReason == nil {
-                    Text("Keeps your notes the same on your devices with this iCloud account.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    // Turning the switch on is the consent to this (#530).
-                    Text(ConnectionsChoices.iCloudCalendarDisclosure)
+                // What goes where is said once, when turning on.
+                if !controller.isEnabled, !isChoosingPlace, controller.unavailableReason == nil {
+                    Text("Keeps your notes the same on your devices. Choose iCloud or Google Drive when you turn it on.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if controller.audioLeftOnlyInOtherAccounts {
-                        Text("Some audio is still in another iCloud account. Quill deletes it when you sign in to that account again.")
+                        (usesDrive
+                            ? Text("Some audio is still in another Google account. Quill deletes it when you sign in to that account again.")
+                            : Text("Some audio is still in another iCloud account. Quill deletes it when you sign in to that account again."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     } else if controller.audioLeftInICloud {
-                        Text("Some audio couldn't be deleted from iCloud yet. Quill tries again when it opens and when you open this page.")
+                        (usesDrive
+                            ? Text("Some audio couldn't be deleted from Google Drive yet. Quill tries again when it opens and when you open this page.")
+                            : Text("Some audio couldn't be deleted from iCloud yet. Quill tries again when it opens and when you open this page."))
                             .font(.caption)
                             .foregroundStyle(QuillColor.issueWarning)
                             .fixedSize(horizontal: false, vertical: true)
@@ -141,27 +159,26 @@ private struct NoteSyncSettingsCard: View {
         .task {
             // Audio a Turn Off and Delete left in iCloud is deleted again.
             await controller.deleteLeftoverAudio()
+            await signOutOfDriveIfDone()
         }
-        .alert("Turn on iCloud sync?", isPresented: $isConfirmingTurnOn) {
-            Button("Cancel", role: .cancel) {}
-            Button("Turn On and Upload") {
-                Task { @MainActor in
-                    turnOnFailure = await controller.turnOn()
-                }
-            }
+        .onDisappear { cancelChoosing() }
+        .alert("Couldn't sign in to Google", isPresented: $signInFailed) {
+            Button("OK", role: .cancel) {}
         } message: {
-            Text(turnOnMessage) + audioSizeText + Text("\n\n") + Text("Screenshots, window titles, selected text, and AI instructions aren't uploaded. You can keep using Quill while it uploads.")
+            Text("Check your internet connection and try again. Sync is still off.")
         }
-        .confirmationDialog("Turn off iCloud sync?", isPresented: $isConfirmingTurnOff, titleVisibility: .visible) {
+        .confirmationDialog(usesDrive ? "Turn off Google Drive sync?" : "Turn off iCloud sync?", isPresented: $isConfirmingTurnOff, titleVisibility: .visible) {
             Button("Turn Off Sync") {
                 turnOff(deleteFromICloud: false)
             }
-            Button("Turn Off and Delete from iCloud", role: .destructive) {
+            Button(usesDrive ? "Turn Off and Delete from Google Drive" : "Turn Off and Delete from iCloud", role: .destructive) {
                 deleteFromICloudPressed()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Notes on this Mac stay. Turn Off Sync keeps notes in iCloud for your other devices. Turn Off and Delete from iCloud deletes all Quill data in iCloud: sync stops on every device, and each device keeps its notes.") + audioOnlyInICloudText
+            (usesDrive
+                ? Text("Notes on this Mac stay. Turn Off Sync keeps notes in Google Drive for your other devices. Turn Off and Delete from Google Drive deletes all Quill data in Google Drive: sync stops on every device, and each device keeps its notes.")
+                : Text("Notes on this Mac stay. Turn Off Sync keeps notes in iCloud for your other devices. Turn Off and Delete from iCloud deletes all Quill data in iCloud: sync stops on every device, and each device keeps its notes.")) + audioOnlyInICloudText
         }
         .alert(recordingsOnlyInICloudTitle, isPresented: $isAskingAboutRecordings) {
             Button(localizedCatalogString(NoteAudioICloudDeleteCopy.downloadThenDeleteKey)) {
@@ -195,10 +212,12 @@ private struct NoteSyncSettingsCard: View {
         // notice left while Settings was closed shows here.
         .onAppear { followUp(downloadThenDelete.notice) }
         .onChange(of: downloadThenDelete.notice) { followUp($0) }
-        .alert("Couldn't turn on iCloud sync", isPresented: isShowingTurnOnFailure) {
+        .alert(usesDrive ? "Couldn't turn on Google Drive sync" : "Couldn't turn on iCloud sync", isPresented: isShowingTurnOnFailure) {
             Button("OK", role: .cancel) {}
         } message: {
             switch turnOnFailure {
+            case .signedOut? where usesDrive:
+                Text("Sign in to Google again, then try again.")
             case .signedOut?:
                 Text("Check your iCloud account in System Settings, then try again.")
             case .notReady?:
@@ -207,16 +226,24 @@ private struct NoteSyncSettingsCard: View {
                 Text("Check your internet connection and try again. Sync is still off.")
             }
         }
-        .alert("Couldn't delete from iCloud", isPresented: $turnOffFailed) {
+        .alert(usesDrive ? "Couldn't delete from Google Drive" : "Couldn't delete from iCloud", isPresented: $turnOffFailed) {
             Button("OK", role: .cancel) {}
         } message: {
             switch controller.turnOffFailure {
+            case .accountUnknown where usesDrive:
+                Text("Quill couldn't confirm which Google account sync used, so nothing was deleted. Try again after sync runs again. Sync is still on.")
             case .accountUnknown:
                 Text("Quill couldn't confirm which iCloud account sync used, so nothing was deleted. Try again after sync runs again. Sync is still on.")
+            case .anotherAccount where usesDrive:
+                Text("Another Google account is signed in, so nothing was deleted from the account sync used. Sync is off.")
             case .anotherAccount:
                 Text("Another iCloud account is signed in, so nothing was deleted from the account sync used. Sync is off.")
+            case .syncStopped where usesDrive:
+                Text("Sync stopped before the delete finished, so some notes may still be in Google Drive. Sync is off.")
             case .syncStopped:
                 Text("Sync stopped before the delete finished, so some notes may still be in iCloud. Sync is off.")
+            case .alreadyTurnedOff where usesDrive:
+                Text("Sync was already turning off, so nothing was deleted from Google Drive. Sync is off.")
             case .alreadyTurnedOff:
                 Text("Sync was already turning off, so nothing was deleted from iCloud. Sync is off.")
             case .unreachable, nil:
@@ -237,8 +264,8 @@ private struct NoteSyncSettingsCard: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(controller.isEnabled ? .primary : .secondary)
                 Text(localizedCatalogString(controller.isEnabled
-                    ? NoteAudioOffloadCopy.detailKey
-                    : NoteAudioOffloadCopy.needsSyncKey))
+                    ? (usesDrive ? Self.driveOffloadDetailKey : NoteAudioOffloadCopy.detailKey)
+                    : Self.offloadNeedsSyncKey))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -292,7 +319,7 @@ private struct NoteSyncSettingsCard: View {
             HStack(alignment: .center, spacing: 12) {
                 ProgressView()
                     .controlSize(.small)
-                    .accessibilityLabel(Text("Turn Off and Delete from iCloud"))
+                    .accessibilityLabel(usesDrive ? Text("Turn Off and Delete from Google Drive") : Text("Turn Off and Delete from iCloud"))
                 Spacer(minLength: 0)
                 Button("Cancel") {
                     downloadThenDelete.cancel()
@@ -303,7 +330,7 @@ private struct NoteSyncSettingsCard: View {
         case .deleting:
             ProgressView()
                 .controlSize(.small)
-                .accessibilityLabel(Text("Turn Off and Delete from iCloud"))
+                .accessibilityLabel(usesDrive ? Text("Turn Off and Delete from Google Drive") : Text("Turn Off and Delete from iCloud"))
         }
     }
 
@@ -397,20 +424,169 @@ private struct NoteSyncSettingsCard: View {
     }
 
     private var title: some View {
-        Text("Sync this Mac's notes with iCloud")
+        Text("Sync this Mac's notes")
             .font(.body.weight(.semibold))
     }
 
-    private var turnOnMessage: LocalizedStringKey {
-        noteCount == 1
-            ? "Upload 1 note from this Mac to iCloud. Notes from your other devices download too, and the lists merge into one."
-            : "Upload \(noteCount) notes from this Mac to iCloud. Notes from your other devices download too, and the lists merge into one."
+    static let driveOffloadDetailKey = "Recordings you haven't used for a week are removed from this device and kept in Google Drive. You can download them again."
+    static let offloadNeedsSyncKey = "Turn on sync to use this."
+
+    /// Where sync goes: the place it runs in, or was last chosen.
+    private var place: NoteSyncDestination {
+        NoteSyncDestination(rawValue: destinationRaw) ?? .iCloud
     }
 
-    private var audioSizeText: Text {
-        guard audioBytes > 0 else { return Text("") }
+    private var usesDrive: Bool { place == .googleDrive }
+
+    /// While on: the place, and for Google Drive the account.
+    private var placeRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: usesDrive ? "externaldrive" : "icloud")
+                    .foregroundStyle(.secondary)
+                if usesDrive {
+                    Text("Google Drive")
+                        .font(.callout.weight(.medium))
+                    if let email = NoteSyncDriveSetup.signedInEmail {
+                        Text(verbatim: "· \(email)")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("iCloud")
+                        .font(.callout.weight(.medium))
+                    Text("· this Mac's iCloud account")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text("To use another place, turn sync off and on again, choosing it.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The switch was flipped on: where to sync, what goes up, and the
+    /// button that turns it on (signing in to Google first for Drive).
+    @ViewBuilder
+    private var choosePlace: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Where should notes sync?")
+                .font(.callout.weight(.semibold))
+            VStack(alignment: .leading, spacing: 8) {
+                placeChoice(.iCloud, title: Text("iCloud"), detail: Text("Saved in your Apple account's iCloud."))
+                placeChoice(.googleDrive, title: Text("Google Drive"), detail: Text("Saved in your Google account's Drive."))
+            }
+            .disabled(signIn != nil)
+            (turnOnSummary + Text(" ") + Text("Other devices need to choose the same place for their notes to match."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Screenshots, window titles, selected text, and AI instructions aren't uploaded. You can keep using Quill while it uploads.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            // Choosing a place and turning on is the consent to this (#530).
+            Text(chosenPlace == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                if signIn != nil {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Finish signing in to Google in your browser.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Button("Cancel") { cancelChoosing() }
+                Button(chosenPlace == .googleDrive ? "Sign in with Google and Turn On" : "Turn On and Upload") {
+                    turnOn(chosenPlace)
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(signIn != nil || (chosenPlace == .googleDrive && !NoteSyncDriveSetup.isConfigured))
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+    }
+
+    static let driveCalendarDisclosure: LocalizedStringKey = "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your Google Drive too, in a folder only Quill can open."
+
+    private func placeChoice(_ destination: NoteSyncDestination, title: Text, detail: Text) -> some View {
+        Button {
+            chosenPlace = destination
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: chosenPlace == destination ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(chosenPlace == destination ? Color.accentColor : .secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    title.font(.body)
+                    detail.font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosenPlace == destination ? .isSelected : [])
+    }
+
+    private var turnOnSummary: Text {
+        let notes = noteCount == 1
+            ? Text("1 note from this Mac will upload.")
+            : Text("\(noteCount) notes from this Mac will upload.")
+        guard audioBytes > 0 else { return notes }
         let size = ByteCountFormatter.string(fromByteCount: audioBytes, countStyle: .file)
-        return Text(" ") + Text("This includes \(size) of audio.")
+        return notes + Text(" ") + Text("This includes \(size) of audio.")
+    }
+
+    private func cancelChoosing() {
+        signIn?.cancel()
+        signIn = nil
+        isChoosingPlace = false
+    }
+
+    /// iCloud turns on at once; Google Drive signs in first. The place is
+    /// kept before turning on, which reads it to pick the engine.
+    private func turnOn(_ destination: NoteSyncDestination) {
+        let previous = destinationRaw
+        if destination == .iCloud {
+            destinationRaw = destination.rawValue
+            isChoosingPlace = false
+            Task { @MainActor in
+                turnOnFailure = await controller.turnOn()
+                if turnOnFailure != nil { destinationRaw = previous }
+            }
+            return
+        }
+        signIn = Task { @MainActor in
+            do {
+                _ = try await NoteSyncDriveSetup.signIn()
+            } catch {
+                signIn = nil
+                if !(error is CancellationError) && !Task.isCancelled { signInFailed = true }
+                return
+            }
+            signIn = nil
+            guard isChoosingPlace else { return }
+            isChoosingPlace = false
+            destinationRaw = destination.rawValue
+            turnOnFailure = await controller.turnOn()
+            if turnOnFailure != nil {
+                destinationRaw = previous
+                await NoteSyncDriveSetup.signOut()
+            }
+        }
+    }
+
+    /// After sync is off, Quill's access to Google goes, unless audio is
+    /// still left in Drive to delete with it.
+    private func signOutOfDriveIfDone() async {
+        guard usesDrive, !controller.isEnabled, !controller.isTurningOn, !controller.audioLeftInICloud,
+              signIn == nil, !isChoosingPlace, NoteSyncDriveSetup.accountID() != nil else { return }
+        await NoteSyncDriveSetup.signOut()
     }
 
     private var audioOnlyInICloudText: Text {
@@ -474,6 +650,7 @@ private struct NoteSyncSettingsCard: View {
             let succeeded = await controller.turnOff(deleteFromICloud: deleteFromICloud)
             isTurningOff = false
             if !succeeded { turnOffFailed = true }
+            await signOutOfDriveIfDone()
         }
     }
 
@@ -499,7 +676,7 @@ private struct NoteSyncSettingsCard: View {
         case .off:
             EmptyView()
         case .starting:
-            Text("Checking iCloud…")
+            (usesDrive ? Text("Checking Google Drive…") : Text("Checking iCloud…"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         case .uploading(let done, let total):
@@ -522,23 +699,23 @@ private struct NoteSyncSettingsCard: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         case .paused(.quotaExceeded):
-            Text("iCloud storage is full, so uploads are paused")
+            (usesDrive ? Text("Google Drive storage is full, so uploads are paused") : Text("iCloud storage is full, so uploads are paused"))
                 .font(.caption)
                 .foregroundStyle(QuillColor.issueWarning)
         case .paused(.accountNeedsAttention):
-            Text("iCloud account needs attention")
+            (usesDrive ? Text("Google account needs attention") : Text("iCloud account needs attention"))
                 .font(.caption)
                 .foregroundStyle(QuillColor.issueWarning)
         case .paused(.accountChanged):
-            Text("Sync stopped because the iCloud account changed")
+            (usesDrive ? Text("Sync stopped because the Google account changed") : Text("Sync stopped because the iCloud account changed"))
                 .font(.caption)
                 .foregroundStyle(QuillColor.issueWarning)
         case .paused(.signedOut):
-            Text("Sync stopped because you signed out of iCloud")
+            (usesDrive ? Text("Sync stopped because you signed out of Google") : Text("Sync stopped because you signed out of iCloud"))
                 .font(.caption)
                 .foregroundStyle(QuillColor.issueWarning)
         case .paused(.deletedElsewhere):
-            Text("iCloud data was deleted from another device, so sync stopped")
+            (usesDrive ? Text("Google Drive data was deleted from another device, so sync stopped") : Text("iCloud data was deleted from another device, so sync stopped"))
                 .font(.caption)
                 .foregroundStyle(QuillColor.issueWarning)
         case .paused(.notesFailed(let count, _)):
@@ -573,13 +750,20 @@ private struct NoteSyncSettingsCard: View {
                 Text("Some notes are still only on this Mac. Uploading continues when there's space.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Button("Manage iCloud Storage…") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings?iCloud") {
+                Button(usesDrive ? "Manage Google Storage…" : "Manage iCloud Storage…") {
+                    let address = usesDrive
+                        ? "https://one.google.com/storage"
+                        : "x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings?iCloud"
+                    if let url = URL(string: address) {
                         NSWorkspace.shared.open(url)
                     }
                 }
                 .buttonStyle(.link)
                 .font(.caption)
+            case .paused(.accountNeedsAttention) where usesDrive:
+                Text("Google refused Quill's access. Turn sync off and on again, signing in to Google, to continue.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             case .paused(.accountNeedsAttention):
                 Text("Check the Apple Account notice in System Settings to continue syncing.")
                     .font(.caption)
@@ -596,7 +780,7 @@ private struct NoteSyncSettingsCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             case .paused(.signedOut):
-                Text("Your notes weren't deleted. Sign in to iCloud, then turn sync on again.")
+                (usesDrive ? Text("Your notes weren't deleted. Turn sync on again and sign in to Google.") : Text("Your notes weren't deleted. Sign in to iCloud, then turn sync on again."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             case .paused(.deletedElsewhere):

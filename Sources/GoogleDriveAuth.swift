@@ -41,8 +41,27 @@ enum GoogleDriveAuth {
         let state = UUID().uuidString
         let receiver = try GoogleCalendarAuthService.LoopbackReceiver(state: state)
         defer { receiver.cancel() }
+        // Cancel in Settings stops the wait for the browser.
+        return try await withTaskCancellationHandler {
+            try await signIn(receiver: receiver, pkce: pkce, state: state, clientID: clientID, clientSecret: clientSecret, open: open, transport: transport)
+        } onCancel: {
+            receiver.cancel()
+        }
+    }
+
+    private static func signIn(
+        receiver: GoogleCalendarAuthService.LoopbackReceiver,
+        pkce: GoogleCalendarAuthService.PKCEPair,
+        state: String,
+        clientID: String,
+        clientSecret: String,
+        open: @escaping @MainActor (URL) -> Void,
+        transport: @escaping Transport
+    ) async throws -> GoogleDriveAccount {
+        try Task.checkCancellation()
         receiver.start()
         let callbackURL = try await receiver.waitForCallbackURL()
+        try Task.checkCancellation()
         let page = GoogleCalendarAuthService.authorizationURL(
             clientID: clientID,
             callbackURL: callbackURL,
@@ -51,6 +70,7 @@ enum GoogleDriveAuth {
             scopes: scopes
         )
         await open(page)
+        try Task.checkCancellation()
         let code = try await receiver.waitForCode()
         let token = try await GoogleCalendarAuthService.exchangeCode(
             clientID: clientID,

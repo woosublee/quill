@@ -25042,6 +25042,646 @@
           }
         }
       }
+    },
+    "Sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화"
+          }
+        }
+      }
+    },
+    "Sync this Mac's notes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync this Mac's notes"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 Mac의 노트 동기화"
+          }
+        }
+      }
+    },
+    "Keeps your notes the same on your devices. Choose iCloud or Google Drive when you turn it on.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeps your notes the same on your devices. Choose iCloud or Google Drive when you turn it on."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기들의 노트를 같게 맞춰요. 켤 때 iCloud와 Google Drive 중에서 골라요."
+          }
+        }
+      }
+    },
+    "Where should notes sync?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where should notes sync?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "어디로 동기화할까요?"
+          }
+        }
+      }
+    },
+    "iCloud": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud"
+          }
+        }
+      }
+    },
+    "Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive"
+          }
+        }
+      }
+    },
+    "Saved in your Apple account's iCloud.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved in your Apple account's iCloud."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 Apple 계정의 iCloud에 저장해요."
+          }
+        }
+      }
+    },
+    "Saved in your Google account's Drive.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved in your Google account's Drive."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 Google 계정의 Drive에 저장해요."
+          }
+        }
+      }
+    },
+    "1 note from this Mac will upload.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 note from this Mac will upload."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 Mac의 노트 1개가 올라가요."
+          }
+        }
+      }
+    },
+    "%lld notes from this Mac will upload.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld notes from this Mac will upload."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 Mac의 노트 %lld개가 올라가요."
+          }
+        }
+      }
+    },
+    "Other devices need to choose the same place for their notes to match.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other devices need to choose the same place for their notes to match."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기도 같은 곳을 골라야 노트가 같이 맞춰져요."
+          }
+        }
+      }
+    },
+    "Finish signing in to Google in your browser.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish signing in to Google in your browser."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "브라우저에서 Google 로그인을 마쳐 주세요."
+          }
+        }
+      }
+    },
+    "Sign in with Google and Turn On": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with Google and Turn On"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google로 로그인하고 켜기"
+          }
+        }
+      }
+    },
+    "· this Mac's iCloud account": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· this Mac's iCloud account"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· 이 Mac의 iCloud 계정"
+          }
+        }
+      }
+    },
+    "To use another place, turn sync off and on again, choosing it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To use another place, turn sync off and on again, choosing it."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 곳으로 바꾸려면 껐다가 다시 켜면서 고르면 돼요."
+          }
+        }
+      }
+    },
+    "Couldn't sign in to Google": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't sign in to Google"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google에 로그인하지 못했어요"
+          }
+        }
+      }
+    },
+    "Some audio is still in another Google account. Quill deletes it when you sign in to that account again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some audio is still in another Google account. Quill deletes it when you sign in to that account again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 오디오가 아직 다른 Google 계정에 있어요. 그 계정으로 다시 로그인하면 Quill이 지워요."
+          }
+        }
+      }
+    },
+    "Some audio couldn't be deleted from Google Drive yet. Quill tries again when it opens and when you open this page.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some audio couldn't be deleted from Google Drive yet. Quill tries again when it opens and when you open this page."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 오디오를 아직 Google Drive에서 지우지 못했어요. Quill을 열 때와 이 화면을 열 때 다시 시도해요."
+          }
+        }
+      }
+    },
+    "Turn off Google Drive sync?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off Google Drive sync?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive 동기화를 끌까요?"
+          }
+        }
+      }
+    },
+    "Turn Off and Delete from Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn Off and Delete from Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "끄고 Google Drive에서도 지우기"
+          }
+        }
+      }
+    },
+    "Notes on this Mac stay. Turn Off Sync keeps notes in Google Drive for your other devices. Turn Off and Delete from Google Drive deletes all Quill data in Google Drive: sync stops on every device, and each device keeps its notes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes on this Mac stay. Turn Off Sync keeps notes in Google Drive for your other devices. Turn Off and Delete from Google Drive deletes all Quill data in Google Drive: sync stops on every device, and each device keeps its notes."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 Mac의 노트는 그대로 남아요. 동기화 끄기는 다른 기기를 위해 Google Drive의 노트를 남겨 둬요. 끄고 Google Drive에서도 지우기는 Google Drive의 Quill 데이터를 모두 지워요. 모든 기기에서 동기화가 멈추고, 각 기기의 노트는 남아요."
+          }
+        }
+      }
+    },
+    "Couldn't turn on Google Drive sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't turn on Google Drive sync"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive 동기화를 켜지 못했어요"
+          }
+        }
+      }
+    },
+    "Sign in to Google again, then try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to Google again, then try again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google에 다시 로그인한 뒤 다시 시도해 주세요."
+          }
+        }
+      }
+    },
+    "Couldn't delete from Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't delete from Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에서 지우지 못했어요"
+          }
+        }
+      }
+    },
+    "Quill couldn't confirm which Google account sync used, so nothing was deleted. Try again after sync runs again. Sync is still on.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill couldn't confirm which Google account sync used, so nothing was deleted. Try again after sync runs again. Sync is still on."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화에 쓴 Google 계정을 확인하지 못해서 아무것도 지우지 않았어요. 동기화가 다시 실행된 뒤 다시 시도해 주세요. 동기화는 아직 켜져 있어요."
+          }
+        }
+      }
+    },
+    "Another Google account is signed in, so nothing was deleted from the account sync used. Sync is off.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another Google account is signed in, so nothing was deleted from the account sync used. Sync is off."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 Google 계정으로 로그인되어 있어서 동기화에 쓴 계정에서는 아무것도 지우지 않았어요. 동기화는 꺼졌어요."
+          }
+        }
+      }
+    },
+    "Sync stopped before the delete finished, so some notes may still be in Google Drive. Sync is off.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync stopped before the delete finished, so some notes may still be in Google Drive. Sync is off."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지우기가 끝나기 전에 동기화가 멈춰서 일부 노트가 Google Drive에 남아 있을 수 있어요. 동기화는 꺼졌어요."
+          }
+        }
+      }
+    },
+    "Sync was already turning off, so nothing was deleted from Google Drive. Sync is off.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync was already turning off, so nothing was deleted from Google Drive. Sync is off."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화가 이미 꺼지는 중이라 Google Drive에서 아무것도 지우지 않았어요. 동기화는 꺼졌어요."
+          }
+        }
+      }
+    },
+    "Recordings you haven't used for a week are removed from this device and kept in Google Drive. You can download them again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recordings you haven't used for a week are removed from this device and kept in Google Drive. You can download them again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일주일 동안 쓰지 않은 녹음은 이 기기에서 지우고 Google Drive에만 둬요. 필요하면 다시 받을 수 있어요."
+          }
+        }
+      }
+    },
+    "Turn on sync to use this.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on sync to use this."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화를 켜면 쓸 수 있어요."
+          }
+        }
+      }
+    },
+    "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your Google Drive too, in a folder only Quill can open.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your Google Drive too, in a folder only Quill can open."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트에 연결된 캘린더 일정(제목, 시간, 캘린더·일정 ID(Google 캘린더 ID는 이메일 주소일 수 있음), 캘린더 계정 이메일, 참석자별 이름·이메일·응답, 선택 참석·본인 여부)도 본인 Google Drive의 Quill만 열 수 있는 폴더에 함께 저장돼요."
+          }
+        }
+      }
+    },
+    "Checking Google Drive…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking Google Drive…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive 확인 중…"
+          }
+        }
+      }
+    },
+    "Google Drive storage is full, so uploads are paused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive storage is full, so uploads are paused"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive 저장 공간이 부족해서 올리기를 멈췄어요"
+          }
+        }
+      }
+    },
+    "Google account needs attention": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google account needs attention"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 계정 확인 필요"
+          }
+        }
+      }
+    },
+    "Sync stopped because the Google account changed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync stopped because the Google account changed"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 계정이 바뀌어서 동기화를 멈췄어요"
+          }
+        }
+      }
+    },
+    "Sync stopped because you signed out of Google": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync stopped because you signed out of Google"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google에서 로그아웃해서 동기화를 멈췄어요"
+          }
+        }
+      }
+    },
+    "Google Drive data was deleted from another device, so sync stopped": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive data was deleted from another device, so sync stopped"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기에서 Google Drive 데이터를 지워서 동기화를 멈췄어요"
+          }
+        }
+      }
+    },
+    "Your notes weren't deleted. Turn sync on again and sign in to Google.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your notes weren't deleted. Turn sync on again and sign in to Google."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트는 지우지 않았어요. 동기화를 다시 켜고 Google에 로그인해 주세요."
+          }
+        }
+      }
+    },
+    "Manage Google Storage…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Google Storage…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 저장 공간 관리…"
+          }
+        }
+      }
+    },
+    "Google refused Quill's access. Turn sync off and on again, signing in to Google, to continue.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google refused Quill's access. Turn sync off and on again, signing in to Google, to continue."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google이 Quill의 접근을 거부했어요. 계속하려면 동기화를 껐다가 다시 켜면서 Google에 로그인해 주세요."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
