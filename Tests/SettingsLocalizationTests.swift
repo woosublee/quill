@@ -300,6 +300,11 @@ struct SettingsLocalizationTests {
         let bundle = try compiledLocalizationBundle()
         let expected: [String: String] = [
             "iCloud Sync": "iCloud 동기화",
+            "Sync": "동기화",
+            "Where should notes sync?": "어디로 동기화할까요?",
+            "Sign in with Google and Turn On": "Google로 로그인하고 켜기",
+            "Turn Off and Delete from Google Drive": "끄고 Google Drive에서도 지우기",
+            "Google Drive storage is full, so uploads are paused": "Google Drive 저장 공간이 부족해서 올리기를 멈췄어요",
             "Sync this Mac's notes with iCloud": "이 Mac의 노트를 iCloud로 동기화",
             "Keeps your notes the same on your devices with this iCloud account.": "같은 iCloud 계정의 다른 기기와 노트를 맞춰요.",
             "Sync Now": "지금 동기화",
@@ -456,7 +461,7 @@ struct SettingsLocalizationTests {
         assert(view.contains("TimelineView(.periodic(from: .now, by: 30))"))
         // Turning on waits for iCloud and says so when it can't be reached.
         assert(view.contains("turnOnFailure = await controller.turnOn()"))
-        assert(view.contains(".alert(\"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
+        assert(view.contains(".alert(usesDrive ? \"Couldn't turn on Google Drive sync\" : \"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
         // The switch already says off, and the status sits beside the title,
         // dropping below it only when the line is too narrow.
         assert(view.contains("case .off:\n            EmptyView()"))
@@ -464,10 +469,14 @@ struct SettingsLocalizationTests {
         // On, the card is the status line and Sync Now; what goes to iCloud
         // is said once, when turning on. Off, one line says what it does.
         assert(!view.contains("Screenshots and window details stay on this Mac."))
-        assert(view.contains("Text(\"Keeps your notes the same on your devices with this iCloud account.\")"))
+        assert(view.contains("Text(\"Keeps your notes the same on your devices. Choose iCloud or Google Drive when you turn it on.\")"))
+        // Turning on asks where (#1007): iCloud turns on at once, Google
+        // Drive signs in first; the place picks the engine.
+        assert(view.contains("Text(\"Where should notes sync?\")"))
+        assert(view.contains("Button(chosenPlace == .googleDrive ? \"Sign in with Google and Turn On\" : \"Turn On and Upload\")"))
         assert(view.contains("await controller.syncNow()"))
         assert(view.contains(".help(\"Sync Now\")"))
-        assert(view.contains("Button(\"Turn Off and Delete from iCloud\", role: .destructive) {\n                deleteFromICloudPressed()"))
+        assert(view.contains("Button(usesDrive ? \"Turn Off and Delete from Google Drive\" : \"Turn Off and Delete from iCloud\", role: .destructive) {\n                deleteFromICloudPressed()"))
         // Recordings only in iCloud: a second prompt offers to download them
         // first (the default), or to delete without them, as before.
         assert(view.contains("NoteAudioICloudDeleteCopy.downloadThenDeleteKey"))
@@ -497,8 +506,8 @@ struct SettingsLocalizationTests {
         assert(view.contains("Button(\"Turn Off Sync\") {\n                turnOff(deleteFromICloud: false)"))
         // The confirmations say how much audio goes up, and what deleting
         // from iCloud would lose.
-        assert(view.contains("Text(turnOnMessage) + audioSizeText + Text(\"\\n\\n\")"))
-        assert(view.contains("each device keeps its notes.\") + audioOnlyInICloudText"))
+        assert(view.contains("(turnOnSummary + Text(\" \") + Text(\"Other devices need to choose the same place for their notes to match.\"))"))
+        assert(view.contains("each device keeps its notes.\")) + audioOnlyInICloudText"))
         let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
         assert(settings.contains("case .sync:\n                    SyncSettingsView()"))
     }
