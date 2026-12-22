@@ -69,7 +69,7 @@ struct NoteSyncDriveAPITests {
         expect(request.url?.absoluteString == "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,permissionId)", "about URL")
         let account = try? NoteSyncDriveAPI.decodeAbout(json(["user": ["emailAddress": "person@example.com", "permissionId": "0123"]]))
         expect(account == .init(email: "person@example.com", permissionID: "0123"), "about reply")
-        expect((try? NoteSyncDriveAPI.decodeAbout(json([:])))?.email == nil, "no user")
+        expect((try? NoteSyncDriveAPI.decodeAbout(json([:]))) == .init(email: nil, permissionID: nil), "no user decodes as nobody")
     }
 
     static func testFindEscapesTheName() {

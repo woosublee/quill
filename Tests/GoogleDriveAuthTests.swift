@@ -70,6 +70,8 @@ struct GoogleDriveAuthTests {
         await testNoAccountIsSignedOut()
         await testSignOutDuringRefreshStays()
         await testBriefFailureIsNotSignedOut()
+        await testJoinedCallersShareTheResult()
+        await testFailedSaveIsTryLater()
         await testAccountReadsWhoSignedIn()
         await testRevokePostsTheToken()
         testScopesAndPage()
@@ -165,6 +167,53 @@ struct GoogleDriveAuthTests {
         } catch {
             expect(error as? NoteSyncDriveError == .drive(.retryLater), "read as try again later")
         }
+    }
+
+    static func testJoinedCallersShareTheResult() async {
+        let refresher = FakeRefresher()
+        refresher.failsBriefly = true
+        refresher.delay = 50_000_000
+        let provider = tokens(MemoryAccount(account(expiresIn: 0)), refresher)
+        let errors = await withTaskGroup(of: NoteSyncDriveError?.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    do { _ = try await provider.accessToken(forceRefresh: false); return nil } catch { return error as? NoteSyncDriveError }
+                }
+            }
+            var all: [NoteSyncDriveError?] = []
+            for await error in group { all.append(error) }
+            return all
+        }
+        expect(errors.allSatisfy { $0 == .drive(.retryLater) }, "every caller reads a brief failure alike")
+        expect(refresher.calls == 1, "one refresh")
+        let memory = MemoryAccount(account(expiresIn: 0))
+        let signingOut = FakeRefresher()
+        signingOut.delay = 50_000_000
+        signingOut.during = { memory.account = nil }
+        let shared = tokens(memory, signingOut)
+        let results = await withTaskGroup(of: String?.self) { group in
+            for _ in 0..<3 { group.addTask { try? await shared.accessToken(forceRefresh: false) } }
+            var all: [String?] = []
+            for await result in group { all.append(result) }
+            return all
+        }
+        expect(results.allSatisfy { $0 == nil }, "no caller gets a token after a sign-out")
+    }
+
+    static func testFailedSaveIsTryLater() async {
+        let memory = MemoryAccount(account(expiresIn: 0))
+        let provider = GoogleDriveTokens(
+            load: { memory.account },
+            save: { _ in throw GoogleCalendarTokenStore.KeychainError(status: -25299) },
+            refresh: { try await FakeRefresher().refresh($0) }
+        )
+        do {
+            _ = try await provider.accessToken(forceRefresh: false)
+            expect(false, "an unsaved refresh fails")
+        } catch {
+            expect(error as? NoteSyncDriveError == .drive(.retryLater), "read as try again later")
+        }
+        expect(memory.account?.token.accessToken == "saved", "the account stays as it was")
     }
 
     static func reply(_ status: Int, _ object: Any, _ request: URLRequest) -> (Data, URLResponse) {

@@ -154,7 +154,8 @@ actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
     private let load: @Sendable () -> GoogleDriveAccount?
     private let save: @Sendable (GoogleDriveAccount) throws -> Void
     private let refresh: Refresh
-    private var refreshing: Task<GoogleCalendarOAuthToken, Error>?
+    /// The refresh under way, and the account it started for.
+    private var refreshing: (id: UUID, account: GoogleDriveAccount, task: Task<GoogleCalendarOAuthToken, Error>)?
 
     init(
         load: @escaping @Sendable () -> GoogleDriveAccount?,
@@ -178,20 +179,47 @@ actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
     func accessToken(forceRefresh: Bool) async throws -> String {
         guard let account = load() else { throw NoteSyncDriveError.signedOut }
         if !forceRefresh && !account.token.needsRefresh { return account.token.accessToken }
-        if let refreshing { return try await refreshing.value.accessToken }
-        let task = Task { [refresh] in try await refresh(account.token) }
-        refreshing = task
-        defer { refreshing = nil }
+        let task: Task<GoogleCalendarOAuthToken, Error>
+        if let refreshing, Self.isSame(refreshing.account, account) {
+            task = refreshing.task
+        } else {
+            let id = UUID()
+            task = Task { [refresh, load, save] in
+                try await Self.refreshed(account, refresh: refresh, load: load, save: save)
+            }
+            refreshing = (id, account, task)
+            defer { if refreshing?.id == id { refreshing = nil } }
+            _ = try? await task.value
+        }
+        let token = try await task.value
+        // Every caller checks the account again: one signed out, or in to
+        // another account, while it waited gets no token of the old one.
+        guard let current = load(), Self.isSame(current, account) else { throw NoteSyncDriveError.signedOut }
+        return token.accessToken
+    }
+
+    private static func isSame(_ a: GoogleDriveAccount, _ b: GoogleDriveAccount) -> Bool {
+        a.permissionID == b.permissionID && a.token.refreshToken == b.token.refreshToken
+    }
+
+    /// One refresh, its errors read for every caller alike, saved only to
+    /// the account it started for.
+    private static func refreshed(
+        _ account: GoogleDriveAccount,
+        refresh: Refresh,
+        load: @Sendable () -> GoogleDriveAccount?,
+        save: @Sendable (GoogleDriveAccount) throws -> Void
+    ) async throws -> GoogleCalendarOAuthToken {
         let token: GoogleCalendarOAuthToken
         do {
-            token = try await task.value
+            token = try await refresh(account.token)
         } catch GoogleCalendarAuthService.OAuthError.response("invalid_grant", _) {
             // Revoked, or the password changed: sign in again.
             throw NoteSyncDriveError.signedOut
         } catch GoogleCalendarAuthService.OAuthError.missingRefreshToken {
             throw NoteSyncDriveError.signedOut
         } catch let error as URLError where DriveClient.isOffline(error) {
-            throw error
+            throw NoteSyncDriveError.offline
         } catch {
             // Google's token service failing for a moment says nothing of
             // the account.
@@ -199,13 +227,15 @@ actor GoogleDriveTokens: NoteSyncDriveTokenProvider {
         }
         // Signed out, or in to another account, while it ran: the old
         // account isn't written back.
-        guard let current = load(), current.permissionID == account.permissionID,
-              current.token.refreshToken == account.token.refreshToken else {
-            throw NoteSyncDriveError.signedOut
-        }
+        guard let current = load(), isSame(current, account) else { throw NoteSyncDriveError.signedOut }
         var updated = current
         updated.token = token
-        try? save(updated)
-        return token.accessToken
+        do {
+            try save(updated)
+        } catch {
+            // Not kept, so the next call would refresh again: try later.
+            throw NoteSyncDriveError.drive(.retryLater)
+        }
+        return token
     }
 }
