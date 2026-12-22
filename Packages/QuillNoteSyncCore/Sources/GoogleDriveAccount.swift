@@ -57,6 +57,10 @@ public enum GoogleDriveTokenStore {
     public struct KeychainError: LocalizedError, Equatable {
         public let status: OSStatus
 
+        public init(status: OSStatus) {
+            self.status = status
+        }
+
         public var errorDescription: String? {
             "Keychain error \(status)"
         }
