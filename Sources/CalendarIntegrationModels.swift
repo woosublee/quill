@@ -142,10 +142,11 @@ enum GoogleCalendarFetchFailure: Equatable {
     /// works.
     static func of(_ error: Error, isOnline: () -> Bool) -> GoogleCalendarFetchFailure {
         if error is CancellationError { return .cancelled }
-        // The token couldn't be read from the Keychain right now (after
-        // wake, while locked): like offline, cached events stand in and it
-        // is tried again soon, with no reconnect notice (#1021).
-        if error is GoogleCalendarTransientFailure { return .offline }
+        // The token couldn't be read from the Keychain right now (locked
+        // after wake): this attempt is skipped as if cancelled. Cached
+        // events stand in, nothing is shown, and the next timed refresh
+        // tries again (#1021).
+        if error is GoogleCalendarTransientFailure { return .cancelled }
         if let urlError = error as? URLError {
             switch urlError.code {
             case .cancelled:

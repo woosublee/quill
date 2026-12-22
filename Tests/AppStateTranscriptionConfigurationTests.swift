@@ -3792,7 +3792,7 @@ struct AppStateTranscriptionConfigurationTests {
             AppState.googleCalendarTokenLoader = originalTokenLoader
         }
         AppState.googleCalendarTokenLoader = { _, _ in
-            throw GoogleCalendarTokenStore.KeychainError(status: -25308)
+            throw GoogleCalendarTokenStore.Locked(status: -25308)
         }
 
         let appState = makeAppState()
@@ -3800,7 +3800,11 @@ struct AppStateTranscriptionConfigurationTests {
 
         assert(!appState.googleCalendarAccounts.isEmpty)
         assert(appState.googleCalendarAccounts[0].health.status != .needsReconnect, "an unreadable Keychain isn't a reason to reconnect")
-        assert(GoogleCalendarFetchFailure.of(GoogleCalendarTokenStore.KeychainError(status: -25308), isOnline: { true }) == .offline)
+        assert(GoogleCalendarFetchFailure.of(GoogleCalendarTokenStore.Locked(status: -25308), isOnline: { true }) == .cancelled)
+        assert(appState.googleCalendarAccounts[0].health.status != .offline, "a locked Keychain isn't the network")
+        // Only a locked Keychain passes; a save failure is still a failure.
+        assert(GoogleCalendarTokenStore.isLockedStatus(-25308) && !GoogleCalendarTokenStore.isLockedStatus(-128))
+        assert(GoogleCalendarFetchFailure.of(GoogleCalendarTokenStore.KeychainError(status: -25299), isOnline: { true }) == .failed)
     }
 
     private static func testGoogleCalendarRefreshMarksNeedsReconnectWhenRefreshTokenIsMissing() async {
