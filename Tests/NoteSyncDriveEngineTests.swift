@@ -370,10 +370,10 @@ struct NoteSyncDriveEngineTests {
     }
 
     @MainActor
-    static func make(_ drive: FakeDrive, url: URL = stateURL(), attachesSink: Bool = true) -> (NoteSyncDriveEngine, FakeSink) {
+    static func make(_ drive: FakeDrive, url: URL = stateURL()) -> (NoteSyncDriveEngine, FakeSink) {
         let engine = NoteSyncDriveEngine(stateURL: url, transport: drive, tokens: FakeTokens(drive: drive))
         let sink = FakeSink()
-        if attachesSink { engine.attach(sink: sink) }
+        engine.attach(sink: sink)
         return (engine, sink)
     }
 
@@ -390,9 +390,22 @@ struct NoteSyncDriveEngineTests {
         expect(sink.outgoing(for: id) == nil && sink.notesWithSyncTags().isEmpty, "no coordinator has nothing to send")
     }
 
+    /// A sink is held weakly, so a coordinator used as one and holding its
+    /// engine isn't kept alive by it; an owned adapter is kept.
+    @MainActor
+    static func testSinkIsHeldWeaklyUnlessOwned() {
+        let drive = FakeDrive()
+        let engine = NoteSyncDriveEngine(stateURL: stateURL(), transport: drive, tokens: FakeTokens(drive: drive))
+        engine.attach(sink: FakeSink())
+        expect(engine.sink == nil, "a sink nothing else holds is let go")
+        engine.attach(sink: NoteSyncDriveCoordinatorSink(events: NoteSyncEngineEvents(remoteChange: { _ in })), owned: true)
+        expect(engine.sink is NoteSyncDriveCoordinatorSink, "an owned adapter is kept")
+    }
+
     static func main() async {
         await testFirstRunWritesFormatAndReadsNotes()
         await testMacSinkWithoutCoordinatorTakesNothing()
+        await testSinkIsHeldWeaklyUnlessOwned()
         await testChangesAfterFirstRun()
         await testSaveCreatesThenUpdates()
         await testConflictReportsServerCopy()
@@ -941,8 +954,7 @@ struct NoteSyncDriveEngineTests {
         }
         expect(NoteSyncDriveFileTag.decode(fetched.systemFields)?.fileID == "f001", "the smallest ID across pages")
         engine.stop(forgetState: false)
-        // No coordinator takes the copies, so only the delete is sent.
-        let (engine2, _) = make(drive, attachesSink: false)
+        let (engine2, _) = make(drive)
         engine2.enqueueDeletes([a])
         await engine2.run()
         expect(!drive.files.values.contains { $0.name == name }, "a delete removes the copies on every page")

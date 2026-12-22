@@ -142,9 +142,10 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
     private let stateURL: URL
     private let transport: NoteSyncDriveTransport
     private let tokens: NoteSyncDriveTokenProvider
-    /// Kept strongly: a sink must not hold the engine strongly back (the
-    /// Mac's adapter holds its coordinator weakly). Under `lock`.
-    private var attachedSink: NoteSyncDriveEngineSink?
+    /// Held weakly, as a coordinator holds its engine. Under `lock`.
+    private weak var attachedSink: NoteSyncDriveEngineSink?
+    /// An adapter the engine owns, which holds its coordinator weakly.
+    private var ownedSink: NoteSyncDriveEngineSink?
 
     private let lock = NSLock()
     private var state: NoteSyncDriveEngineState
@@ -178,8 +179,15 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         state = Self.loadState(from: stateURL)
     }
 
-    public func attach(sink: NoteSyncDriveEngineSink) {
-        lock.withLock { attachedSink = sink }
+    /// The engine holds `sink` weakly, unless `owned`: then it keeps it,
+    /// for an adapter that nothing else holds and that holds its
+    /// coordinator weakly (never the coordinator itself, which holds the
+    /// engine).
+    public func attach(sink: NoteSyncDriveEngineSink, owned: Bool = false) {
+        lock.withLock {
+            attachedSink = sink
+            ownedSink = owned ? sink : nil
+        }
     }
 
     public var sink: NoteSyncDriveEngineSink? {

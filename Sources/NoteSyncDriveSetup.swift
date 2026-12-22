@@ -44,7 +44,7 @@ enum NoteSyncDriveSetup {
             tokens: tokens(),
             wakeups: NoteSyncDriveMacWakeups()
         )
-        engine.attach(sink: NoteSyncDriveCoordinatorSink(events: events))
+        engine.attach(sink: NoteSyncDriveCoordinatorSink(events: events), owned: true)
         return engine
     }
 

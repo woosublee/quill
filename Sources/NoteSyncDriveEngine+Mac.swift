@@ -7,8 +7,15 @@ import QuillNoteSyncCore
 /// stands where `NoteSyncCloudKitEngine` does for the controller and the
 /// audio downloader.
 extension NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching {
+    /// The adapter is given when the engine is made
+    /// (`NoteSyncDriveSetup.engine`); without it nothing would sync.
     func attach(_ coordinator: NoteSyncCoordinator) {
-        (sink as? NoteSyncDriveCoordinatorSink)?.attach(coordinator)
+        guard let adapter = sink as? NoteSyncDriveCoordinatorSink else {
+            assertionFailure("A Drive engine made without its coordinator adapter")
+            print("[NoteSync] Drive engine has no coordinator adapter")
+            return
+        }
+        adapter.attach(coordinator)
     }
 }
 
