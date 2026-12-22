@@ -21,15 +21,7 @@ protocol NoteSyncEngineHandle: NoteSyncEngineClient {
     func stop(forgetState: Bool)
     /// Each of these notes' records in iCloud, read right now. A stalled
     /// request gives up rather than wait for CloudKit's long default.
-    func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud]
-}
-
-/// A note's record as iCloud holds it now.
-enum NoteCopyInICloud {
-    case noNote
-    /// This record couldn't be read from iCloud right now.
-    case failed
-    case found(NoteSyncFetched)
+    func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCloudCopy]
 }
 
 /// What a check of iCloud found for an expired Recently Deleted note
@@ -143,7 +135,7 @@ final class NoteSyncController: ObservableObject {
     /// the result, and every note while no engine runs, are unknown.
     func checkRecentlyDeletedInICloud(_ ids: Set<UUID>) async -> [UUID: RecentlyDeletedICloudCheck] {
         guard isEnabled, let engine, !isDeletingFromICloud, turnOffInProgress == nil else { return [:] }
-        let copies: [UUID: NoteCopyInICloud]
+        let copies: [UUID: NoteCloudCopy]
         do {
             copies = try await engine.noteCopiesInICloud(ids)
         } catch {
@@ -229,7 +221,7 @@ final class NoteSyncController: ObservableObject {
                 parts: parts, serverNotes: [:], device: device, deletingHere: coordinator.noteDeletesOwed
             )
         }
-        let copies: [UUID: NoteCopyInICloud]
+        let copies: [UUID: NoteCloudCopy]
         do {
             copies = try await engine.noteCopiesInICloud(toRead)
         } catch {

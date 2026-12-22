@@ -285,7 +285,12 @@ final class FakeSink: NoteSyncDriveEngineSink {
     /// Takes nothing, as a store not ready for sync does.
     var refuses = false
 
-    func handleFetched(_ records: [NoteSyncFetched], deletions: [UUID]) -> NoteSyncRemoteChange {
+    func handleFetched(_ records: [NoteSyncFetched], deletions: [UUID]) -> NoteSyncDriveApplied {
+        let change = take(records, deletions: deletions)
+        return NoteSyncDriveApplied(changed: change.changed, skippedNotes: change.skippedNotes, notTaken: change.notTaken)
+    }
+
+    private func take(_ records: [NoteSyncFetched], deletions: [UUID]) -> NoteSyncRemoteChange {
         if refuses {
             var change = NoteSyncRemoteChange()
             change.notTaken = true
@@ -325,7 +330,8 @@ final class FakeSink: NoteSyncDriveEngineSink {
     func handleSendApplied() {}
     func handleZoneDeleted() { zoneDeleted = true }
     func handleNetworkChange(isOnline: Bool) { offline = !isOnline }
-    func notesWithSyncTags() -> [UUID: Data] { tags }
+    var tagsUnreadable = false
+    func notesWithSyncTags() -> [UUID: Data]? { tagsUnreadable ? nil : tags }
     var audio: [NoteAudioPartID: NoteSyncOutgoingAudio] = [:]
     var savedParts: [NoteAudioPartID] = []
     var deletedParts: [NoteAudioPartID] = []
@@ -366,14 +372,84 @@ struct NoteSyncDriveEngineTests {
 
     @MainActor
     static func make(_ drive: FakeDrive, url: URL = stateURL()) -> (NoteSyncDriveEngine, FakeSink) {
-        let engine = NoteSyncDriveEngine(stateURL: url, events: NoteSyncEngineEvents(remoteChange: { _ in }), transport: drive, tokens: FakeTokens(drive: drive))
+        let engine = NoteSyncDriveEngine(stateURL: url, transport: drive, tokens: FakeTokens(drive: drive))
         let sink = FakeSink()
         engine.attach(sink: sink)
         return (engine, sink)
     }
 
+    /// The Mac's adapter before the coordinator is attached (or after it
+    /// went): nothing is taken, so the engine reads the same changes again,
+    /// and the controller hears of no change.
+    @MainActor
+    static func testMacSinkWithoutCoordinatorTakesNothing() async {
+        var heard = 0
+        let sink = NoteSyncDriveCoordinatorSink(events: NoteSyncEngineEvents(remoteChange: { _ in heard += 1 }))
+        let id = UUID()
+        let applied = sink.handleFetched([NoteSyncFetched(noteID: id, payload: payload(id, title: "A"), systemFields: Data())], deletions: [])
+        expect(applied.notTaken && heard == 0, "no coordinator takes nothing")
+        expect(sink.outgoing(for: id) == nil && sink.notesWithSyncTags() == nil, "no coordinator has nothing to send")
+    }
+
+    /// A sink is held weakly, so a coordinator used as one and holding its
+    /// engine isn't kept alive by it; an owned adapter is kept.
+    @MainActor
+    static func testSinkIsHeldWeaklyUnlessOwned() {
+        let drive = FakeDrive()
+        let engine = NoteSyncDriveEngine(stateURL: stateURL(), transport: drive, tokens: FakeTokens(drive: drive))
+        engine.attach(sink: FakeSink())
+        expect(engine.sink == nil, "a sink nothing else holds is let go")
+        engine.attach(sink: NoteSyncDriveCoordinatorSink(events: NoteSyncEngineEvents(remoteChange: { _ in })), owned: true)
+        expect(engine.sink is NoteSyncDriveCoordinatorSink, "an owned adapter is kept")
+    }
+
+    /// A store whose tags can't be read says nothing of whether this device
+    /// synced before: no format file is written into the folder.
+    @MainActor
+    static func testUnreadableStoreWritesNoFormat() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        sink.tagsUnreadable = true
+        let ok = await engine.run()
+        expect(!ok && drive.files.isEmpty, "an unreadable store writes nothing")
+    }
+
+    /// Once everything is deleted, no run writes a new format file before
+    /// the caller stops the engine.
+    @MainActor
+    static func testNoRunAfterDeleteAll() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        _ = try? await engine.deleteAllFromICloud()
+        let a = UUID()
+        sink.notes[a] = record(a, title: "A")
+        engine.enqueueSaves([a])
+        let ran = await engine.run()
+        expect(!ran && drive.files.isEmpty, "the emptied folder stays empty")
+    }
+
+    /// A restart from nothing reads the whole folder again without
+    /// stopping the engine.
+    @MainActor
+    static func testForgetStateReadsEverythingAgain() async {
+        let drive = FakeDrive()
+        let (engine, _) = make(drive)
+        await engine.run()
+        expect(engine.currentState.pageToken != nil, "a position after the first run")
+        engine.forgetState()
+        expect(engine.currentState.pageToken == nil && !engine.currentState.formatChecked, "everything forgotten")
+        let ok = await engine.run()
+        expect(ok && engine.currentState.formatChecked, "and read again")
+    }
+
     static func main() async {
         await testFirstRunWritesFormatAndReadsNotes()
+        await testMacSinkWithoutCoordinatorTakesNothing()
+        await testSinkIsHeldWeaklyUnlessOwned()
+        await testUnreadableStoreWritesNoFormat()
+        await testNoRunAfterDeleteAll()
+        await testForgetStateReadsEverythingAgain()
         await testChangesAfterFirstRun()
         await testSaveCreatesThenUpdates()
         await testConflictReportsServerCopy()
@@ -1157,13 +1233,13 @@ struct NoteSyncDriveEngineTests {
             _ = try await engine.fetchAudioPart(other) { _ in }
             expect(false, "a missing part fails")
         } catch {
-            expect(error as? NoteAudioFetchError == .missing, "a missing part reads as missing")
+            expect(error as? NoteAudioPartFetchError == .missing, "a missing part reads as missing")
         }
         drive.offline = true
         do {
             _ = try await engine.fetchAudioPart(part) { _ in }
         } catch {
-            expect(error as? NoteAudioFetchError == .offline, "offline reads as offline")
+            expect(error as? NoteAudioPartFetchError == .offline, "offline reads as offline")
         }
         drive.offline = false
     }

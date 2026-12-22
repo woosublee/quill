@@ -77,12 +77,6 @@ extension NoteAudioAvailability {
     }
 }
 
-enum NoteAudioFetchError: Error {
-    /// iCloud has no such part.
-    case missing
-    case offline
-    case failed
-}
 
 /// Downloads one audio part from iCloud. The CloudKit engine provides it;
 /// tests use a fake.
@@ -274,7 +268,7 @@ final class NoteAudioDownloader: ObservableObject {
                 // A stopped download didn't fail; whatever it hit after the
                 // stop (sync gone, its file removed) isn't the audio's fault.
                 guard !Task.isCancelled, isCurrent(noteID, token) else { return nil }
-                if case NoteAudioFetchError.offline = error {
+                if case NoteAudioPartFetchError.offline = error {
                     failures[noteID] = Failure(reason: .offline, sha256: manifest.sha256)
                 } else {
                     print("[NoteSync] Couldn't download audio")
@@ -282,7 +276,7 @@ final class NoteAudioDownloader: ObservableObject {
                     // A delete took the parts (the note was deleted, maybe
                     // came back): a sync brings what changed, and the
                     // note's marker is checked.
-                    if case NoteAudioFetchError.missing = error { onMissingPart(noteID) }
+                    if case NoteAudioPartFetchError.missing = error { onMissingPart(noteID) }
                 }
                 return nil
             }

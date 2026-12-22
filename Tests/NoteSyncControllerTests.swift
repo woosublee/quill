@@ -256,12 +256,12 @@ struct NoteSyncControllerTests {
         var whileDeleting: (@MainActor () async -> Void)?
         var deleteError: Error?
         /// iCloud's copy of each note, and every set of notes asked for.
-        var copies: [UUID: NoteCopyInICloud] = [:]
+        var copies: [UUID: NoteCloudCopy] = [:]
         var copiesError: Error?
         var copyRequests: [Set<UUID>] = []
         /// Runs while iCloud is being asked for notes, before it answers.
         var whileReadingNotes: (@MainActor () async -> Void)?
-        func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud] {
+        func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCloudCopy] {
             copyRequests.append(ids)
             await whileReadingNotes?()
             if let copiesError { throw copiesError }
@@ -1568,7 +1568,7 @@ struct NoteSyncControllerTests {
         return NoteSyncRecord(noteID: id, fields: fields, clock: NoteFieldClock(stamps: [:]), deletedAt: deletedAt)
     }
 
-    static func found(_ record: NoteSyncRecord) throws -> NoteCopyInICloud {
+    static func found(_ record: NoteSyncRecord) throws -> NoteCloudCopy {
         .found(NoteSyncFetched(noteID: record.noteID, payload: try NoteSyncPayload.encode(record), systemFields: Data()))
     }
 

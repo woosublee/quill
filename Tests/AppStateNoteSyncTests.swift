@@ -150,10 +150,10 @@ struct AppStateNoteSyncTests {
         func deleteAllFromICloud() async throws -> Bool { true }
         func stop(forgetState: Bool) {}
         /// What iCloud answers for each note; unlisted notes get no answer.
-        var copies: [UUID: NoteCopyInICloud] = [:]
+        var copies: [UUID: NoteCloudCopy] = [:]
         var copiesError: Error?
         var copyChecks = 0
-        func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud] {
+        func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCloudCopy] {
             copyChecks += 1
             if let copiesError { throw copiesError }
             return Dictionary(uniqueKeysWithValues: ids.compactMap { id in copies[id].map { (id, $0) } })
@@ -275,9 +275,9 @@ struct AppStateNoteSyncTests {
     /// the download must say offline, not a plain failure.
     @available(macOS 14.0, *)
     static func testAudioFetchErrorsSayOffline() {
-        func reason(_ part: Result<URL, Error>?, _ operationError: Error?) -> NoteAudioFetchError? {
+        func reason(_ part: Result<URL, Error>?, _ operationError: Error?) -> NoteAudioPartFetchError? {
             guard case .failure(let error) = NoteSyncCloudKitEngine.audioFetchResult(part: part, operationError: operationError) else { return nil }
-            return error as? NoteAudioFetchError
+            return error as? NoteAudioPartFetchError
         }
         let offline = CKError(.networkUnavailable)
         precondition(reason(nil, offline) == .offline, "no part result: the operation's error decides")
@@ -285,7 +285,7 @@ struct AppStateNoteSyncTests {
         let id = CKRecord.ID(recordName: "synthetic")
         let partial = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: CKError(.networkFailure)]])
         precondition(reason(nil, partial) == .offline, "a partial failure is read through to the part's error")
-        precondition(reason(.failure(NoteAudioFetchError.missing), partial) == .missing, "the part's own result wins")
+        precondition(reason(.failure(NoteAudioPartFetchError.missing), partial) == .missing, "the part's own result wins")
         precondition(reason(nil, nil) == .failed, "no result at all is a plain failure")
         precondition(reason(nil, CKError(.unknownItem)) == .missing)
         for busy in [CKError.Code.requestRateLimited, .zoneBusy, .serviceUnavailable] {
@@ -388,7 +388,7 @@ struct AppStateNoteSyncTests {
 
     /// iCloud's copy of a note, as another device saved it just now.
     /// `savedAt`: when that device changed it (now by default).
-    static func iCloudCopy(of id: UUID, deletedAt: Date?, savedAt: Date = Date().addingTimeInterval(60)) throws -> NoteCopyInICloud {
+    static func iCloudCopy(of id: UUID, deletedAt: Date?, savedAt: Date = Date().addingTimeInterval(60)) throws -> NoteCloudCopy {
         let item = PipelineHistoryItem(
             id: id,
             timestamp: t0,
@@ -599,10 +599,10 @@ struct AppStateNoteSyncTests {
         func fetchAudioPart(_ part: NoteAudioPartID, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
             switch mode {
             case .offline:
-                throw NoteAudioFetchError.offline
+                throw NoteAudioPartFetchError.offline
             case .waitForCancel:
                 try await Task.sleep(for: .seconds(30))
-                throw NoteAudioFetchError.failed
+                throw NoteAudioPartFetchError.failed
             case .serve(let data):
                 let url = dir.appendingPathComponent("served-\(UUID().uuidString)")
                 try data.write(to: url)
@@ -1697,7 +1697,7 @@ struct AppStateNoteSyncTests {
 
     /// iCloud's copy of `note` with its recording marked, as another device
     /// saved it just now.
-    static func markedICloudCopy(of note: PipelineHistoryItem, _ manifest: NoteAudioManifest) throws -> NoteCopyInICloud {
+    static func markedICloudCopy(of note: PipelineHistoryItem, _ manifest: NoteAudioManifest) throws -> NoteCloudCopy {
         var record = NoteSyncRecord(item: note)
         record.clock = NoteFieldClock.uniform(Date().addingTimeInterval(60)).roundedToMilliseconds()
         record.fields[NoteSyncField.audioManifest.rawValue] = .data(manifest.encoded())

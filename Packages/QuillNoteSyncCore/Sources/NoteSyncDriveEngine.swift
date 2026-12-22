@@ -1,45 +1,71 @@
-import AppKit
 import Foundation
-import Network
-import QuillNoteSyncCore
 
-/// What the engine tells sync. `NoteSyncCoordinator` is it in the app;
-/// tests use a fake.
+/// What the engine tells sync: each app's coordinator (the Mac's through an adapter
+/// that also reports remote changes), the iPhone's coordinator, or a fake
+/// in tests. Called on the main actor, one call at a time per run.
 @MainActor
-protocol NoteSyncDriveEngineSink: AnyObject {
-    func handleFetched(_ records: [NoteSyncFetched], deletions: [UUID]) -> NoteSyncRemoteChange
-    func handleFetchFinished(pending: Int)
-    func outgoing(for id: UUID) -> NoteSyncOutgoing?
-    func handleSaved(id: UUID, systemFields: Data)
-    func handleDeleted(id: UUID)
-    func handleSendFailures(_ failures: [NoteSyncSendFailure])
-    func handleChangesWentThrough()
-    func handleSendApplied()
-    func handleZoneDeleted()
-    func handleNetworkChange(isOnline: Bool)
+public protocol NoteSyncDriveEngineSink: AnyObject, Sendable {
+    /// Applies what arrived. `notTaken` makes the engine read it again.
+    func handleFetched(_ records: [NoteSyncFetched], deletions: [UUID]) async -> NoteSyncDriveApplied
+    func handleFetchFinished(pending: Int) async
+    func outgoing(for id: UUID) async -> NoteSyncOutgoing?
+    func handleSaved(id: UUID, systemFields: Data) async
+    func handleDeleted(id: UUID) async
+    func handleSendFailures(_ failures: [NoteSyncSendFailure]) async
+    func handleChangesWentThrough() async
+    func handleSendApplied() async
+    func handleZoneDeleted() async
+    func handleNetworkChange(isOnline: Bool) async
     /// Every note with a change tag, and the tag: what the store knows was
-    /// synced, so a lost engine state doesn't hide deletions elsewhere.
-    func notesWithSyncTags() -> [UUID: Data]
-    func outgoingAudio(for part: NoteAudioPartID) -> NoteSyncOutgoingAudio?
+    /// synced, so a lost engine state doesn't hide deletions elsewhere. Nil
+    /// when the store can't be read: the run stops rather than guess.
+    func notesWithSyncTags() async -> [UUID: Data]?
+    func outgoingAudio(for part: NoteAudioPartID) async -> NoteSyncOutgoingAudio?
     func handleAudioPartSaved(_ part: NoteAudioPartID) async
-    func handleAudioSendFailures(_ failures: [NoteAudioSendFailure])
-    func handleAudioPartDeleted(_ part: NoteAudioPartID)
+    func handleAudioSendFailures(_ failures: [NoteAudioSendFailure]) async
+    func handleAudioPartDeleted(_ part: NoteAudioPartID) async
 }
 
-extension NoteSyncCoordinator: NoteSyncDriveEngineSink {}
+/// What the coordinator made of fetched records, as far as the engine
+/// needs: which notes changed, which it skipped (their second copies
+/// stay), and whether it took them at all.
+public struct NoteSyncDriveApplied: Equatable, Sendable {
+    public var changed: [UUID]
+    public var skippedNotes: Set<UUID>
+    public var notTaken: Bool
+
+    public init(changed: [UUID] = [], skippedNotes: Set<UUID> = [], notTaken: Bool = false) {
+        self.changed = changed
+        self.skippedNotes = skippedNotes
+        self.notTaken = notTaken
+    }
+}
+
+/// When the engine runs on its own besides being asked: each app's timer,
+/// network, and wake or foreground signals. `start` is called on the main
+/// thread; `stop` too.
+public protocol NoteSyncDriveWakeups: AnyObject {
+    func start(_ fire: @escaping @Sendable () -> Void)
+    func stop()
+}
 
 /// What the store keeps per note for Drive: the note's file and the
-/// version this Mac last saw of it. Opaque to the coordinator, as
+/// version this device last saw of it. Opaque to the coordinator, as
 /// CloudKit's system fields are.
-struct NoteSyncDriveFileTag: Codable, Equatable {
-    let fileID: String
-    let version: Int64?
+public struct NoteSyncDriveFileTag: Codable, Equatable, Sendable {
+    public let fileID: String
+    public let version: Int64?
 
-    func encoded() -> Data {
+    public init(fileID: String, version: Int64?) {
+        self.fileID = fileID
+        self.version = version
+    }
+
+    public func encoded() -> Data {
         (try? JSONEncoder().encode(self)) ?? Data()
     }
 
-    static func decode(_ data: Data?) -> NoteSyncDriveFileTag? {
+    public static func decode(_ data: Data?) -> NoteSyncDriveFileTag? {
         guard let data else { return nil }
         return try? JSONDecoder().decode(NoteSyncDriveFileTag.self, from: data)
     }
@@ -47,39 +73,39 @@ struct NoteSyncDriveFileTag: Codable, Equatable {
 
 /// The engine's saved state: where the changes feed is, the files it
 /// knows, and the changes still to send.
-struct NoteSyncDriveEngineState: Codable, Equatable {
-    var pageToken: String?
-    /// Every note file this Mac knows of, so a removal in the changes feed
+public struct NoteSyncDriveEngineState: Codable, Equatable, Sendable {
+    public var pageToken: String?
+    /// Every note file this device knows of, so a removal in the changes feed
     /// (which names only the file) can be read as a note's.
-    var noteFiles: [String: UUID] = [:]
-    var pendingSaves: [UUID] = []
-    var pendingDeletes: [UUID] = []
-    var pendingAudioSaves: [String] = []
-    var pendingAudioDeletes: [String] = []
+    public var noteFiles: [String: UUID] = [:]
+    public var pendingSaves: [UUID] = []
+    public var pendingDeletes: [UUID] = []
+    public var pendingAudioSaves: [String] = []
+    public var pendingAudioDeletes: [String] = []
     /// The folder's format file was read (or written) and is one this reads.
-    var formatChecked = false
+    public var formatChecked = false
     /// That file, so a search that misses it once isn't read as the
     /// folder being emptied elsewhere.
-    var formatFileID: String?
+    public var formatFileID: String?
     /// That file's version when it was read, so a change to it (another
     /// device writing a newer format) is read again before going on.
-    var formatVersion: Int64?
+    public var formatVersion: Int64?
     /// Second copies of a note, removed once the merge is saved to the kept
     /// file, so a device that hasn't read them yet doesn't lose them.
-    var extraCopies: [UUID: [String]] = [:]
-    /// This Mac's Turn Off and Delete removed a format file and then
+    public var extraCopies: [UUID: [String]] = [:]
+    /// This device's Turn Off and Delete removed a format file and then
     /// failed: runs wait, so the missing file isn't read as another
     /// device's delete, until the delete is done again.
-    var deleteAllIncomplete = false
-    /// Parts this Mac uploaded, by record name, with their file: asked by
+    public var deleteAllIncomplete = false
+    /// Parts this device uploaded, by record name, with their file: asked by
     /// ID, which Drive answers at once, where a search may not see a file
     /// just written.
-    var audioFiles: [String: String] = [:]
+    public var audioFiles: [String: String] = [:]
 
-    init() {}
+    public init() {}
 
     // Every key is optional, so a file from another version still reads.
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         pageToken = try c.decodeIfPresent(String.self, forKey: .pageToken)
         noteFiles = try c.decodeIfPresent([String: UUID].self, forKey: .noteFiles) ?? [:]
@@ -95,7 +121,7 @@ struct NoteSyncDriveEngineState: Codable, Equatable {
         audioFiles = try c.decodeIfPresent([String: String].self, forKey: .audioFiles) ?? [:]
     }
 
-    var pendingCount: Int {
+    public var pendingCount: Int {
         pendingSaves.count + pendingDeletes.count + pendingAudioSaves.count + pendingAudioDeletes.count
     }
 }
@@ -111,14 +137,16 @@ struct NoteSyncDriveEngineState: Codable, Equatable {
 /// - The changes feed's page token plays the zone change token; one Drive
 ///   refuses lists the whole folder again.
 /// - Changes to send wait in the engine's own queue, saved with the token.
-final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @unchecked Sendable {
-    static let fetchInterval: TimeInterval = 5 * 60
+public final class NoteSyncDriveEngine: @unchecked Sendable {
+    public static let fetchInterval: TimeInterval = 5 * 60
 
     private let stateURL: URL
-    private let events: NoteSyncEngineEvents
     private let transport: NoteSyncDriveTransport
     private let tokens: NoteSyncDriveTokenProvider
-    @MainActor private weak var sink: NoteSyncDriveEngineSink?
+    /// Held weakly, as a coordinator holds its engine. Under `lock`.
+    private weak var attachedSink: NoteSyncDriveEngineSink?
+    /// An adapter the engine owns, which holds its coordinator weakly.
+    private var ownedSink: NoteSyncDriveEngineSink?
 
     private let lock = NSLock()
     private var state: NoteSyncDriveEngineState
@@ -130,77 +158,72 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     /// request it sent, never one made while it was in flight.
     private var saveGenerations: [UUID: Int] = [:]
     private var deleteGenerations: [UUID: Int] = [:]
-    /// Set while this Mac deletes everything: no run reads the folder.
+    /// Set while this device deletes everything: no run reads the folder.
     private var isDeletingAll = false
-    /// The coordinator was told this Mac is offline.
+    /// The coordinator was told this device is offline.
     private var reportedOffline = false
     /// Sends recording parts one after another, beside the runs, so text
     /// never waits behind a long upload.
     private var audioLane: Task<Void, Never>?
-    private var timer: Timer?
-    private var wakeObserver: NSObjectProtocol?
-    private var pathMonitor: NWPathMonitor?
+    private let wakeups: NoteSyncDriveWakeups?
 
-    init(
+    public init(
         stateURL: URL,
-        events: NoteSyncEngineEvents,
         transport: NoteSyncDriveTransport,
-        tokens: NoteSyncDriveTokenProvider
+        tokens: NoteSyncDriveTokenProvider,
+        wakeups: NoteSyncDriveWakeups? = nil
     ) {
         self.stateURL = stateURL
-        self.events = events
         self.transport = transport
         self.tokens = tokens
+        self.wakeups = wakeups
         state = Self.loadState(from: stateURL)
     }
 
-    // MARK: - NoteSyncEngineHandle
-
-    func attach(_ coordinator: NoteSyncCoordinator) {
-        MainActor.assumeIsolated { sink = coordinator }
+    /// Attach once, before `start`: the changes feed's position belongs to
+    /// the store behind this sink, so a store of its own gets an engine of
+    /// its own (as each app makes a new engine for every start).
+    ///
+    /// The engine holds `sink` weakly, unless `owned`: then it keeps it,
+    /// for an adapter that nothing else holds and that holds its
+    /// coordinator weakly (never the coordinator itself, which holds the
+    /// engine).
+    public func attach(sink: NoteSyncDriveEngineSink, owned: Bool = false) {
+        lock.withLock {
+            attachedSink = sink
+            ownedSink = owned ? sink : nil
+        }
     }
 
-    @MainActor
-    func attach(sink: NoteSyncDriveEngineSink) {
-        self.sink = sink
+    public var sink: NoteSyncDriveEngineSink? {
+        lock.withLock { attachedSink }
+    }
+
+    /// Runs `body` with the sink on the main actor; nil without one.
+    private func onSink<T: Sendable>(_ body: @escaping @MainActor (NoteSyncDriveEngineSink) async -> T) async -> T? {
+        guard let sink else { return nil }
+        return await Task { @MainActor in await body(sink) }.value
     }
 
     /// Call on the main thread.
-    func start() {
-        let timer = Timer(timeInterval: Self.fetchInterval, repeats: true) { [weak self] _ in
-            self?.fetchNow()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.fetchNow()
-        }
-        let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { [weak self] path in
-            if path.status == .satisfied { self?.fetchNow() }
-        }
-        monitor.start(queue: DispatchQueue(label: "com.woosublee.quill.note-sync.drive-network"))
-        pathMonitor = monitor
+    public func start() {
+        wakeups?.start { [weak self] in self?.fetchNow() }
         fetchNow()
     }
 
-    func fetchNow() {
+    public func fetchNow() {
         Task { _ = await run() }
     }
 
-    func fetchChangesAndWait() async -> Bool {
+    public func fetchChangesAndWait() async -> Bool {
         await run()
     }
 
-    func syncNow() async {
+    public func syncNow() async {
         _ = await run()
     }
 
-    func stop(forgetState: Bool) {
+    public func stop(forgetState: Bool) {
         lock.withLock { audioLane }?.cancel()
         lock.withLock {
             isStopped = true
@@ -209,15 +232,9 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
                 try? FileManager.default.removeItem(at: stateURL)
             }
         }
-        let stopObservers = { [self] in
-            timer?.invalidate()
-            timer = nil
-            if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
-            wakeObserver = nil
-            pathMonitor?.cancel()
-            pathMonitor = nil
+        if let wakeups {
+            if Thread.isMainThread { wakeups.stop() } else { DispatchQueue.main.async { wakeups.stop() } }
         }
-        if Thread.isMainThread { stopObservers() } else { DispatchQueue.main.async(execute: stopObservers) }
         // A caller waiting on a run that won't come is let go.
         let waiting: [CheckedContinuation<Bool, Never>] = lock.withLock {
             guard !isRunning else { return [] }
@@ -227,7 +244,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         for waiter in waiting { waiter.resume(returning: false) }
     }
 
-    func enqueueSaves(_ ids: [UUID]) {
+    public func enqueueSaves(_ ids: [UUID]) {
         mutate { state in
             for id in ids {
                 saveGenerations[id, default: 0] += 1
@@ -238,7 +255,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         fetchNow()
     }
 
-    func enqueueDeletes(_ ids: [UUID]) {
+    public func enqueueDeletes(_ ids: [UUID]) {
         mutate { state in
             for id in ids {
                 deleteGenerations[id, default: 0] += 1
@@ -265,11 +282,11 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         }
     }
 
-    func cancelDeletes(_ ids: [UUID]) {
+    public func cancelDeletes(_ ids: [UUID]) {
         mutate { $0.pendingDeletes.removeAll { ids.contains($0) } }
     }
 
-    func enqueueAudioSaves(_ parts: [NoteAudioPartID]) {
+    public func enqueueAudioSaves(_ parts: [NoteAudioPartID]) {
         mutate { state in
             for name in parts.map(\.recordName) where !state.pendingAudioSaves.contains(name) {
                 state.pendingAudioSaves.append(name)
@@ -278,7 +295,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         fetchNow()
     }
 
-    func enqueueAudioDeletes(_ parts: [NoteAudioPartID]) {
+    public func enqueueAudioDeletes(_ parts: [NoteAudioPartID]) {
         mutate { state in
             for name in parts.map(\.recordName) where !state.pendingAudioDeletes.contains(name) {
                 state.pendingAudioDeletes.append(name)
@@ -287,31 +304,31 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         fetchNow()
     }
 
-    func pendingAudioSaves() -> [NoteAudioPartID] {
+    public func pendingAudioSaves() -> [NoteAudioPartID] {
         lock.withLock { state.pendingAudioSaves.compactMap(NoteAudioPartID.init(recordName:)) }
     }
 
-    func pendingAudioDeletes() -> [NoteAudioPartID] {
+    public func pendingAudioDeletes() -> [NoteAudioPartID] {
         lock.withLock { state.pendingAudioDeletes.compactMap(NoteAudioPartID.init(recordName:)) }
     }
 
-    func pendingChangeCount() -> Int {
+    public func pendingChangeCount() -> Int {
         lock.withLock { state.pendingCount }
     }
 
-    func pendingNoteDeletes() -> [UUID] {
+    public func pendingNoteDeletes() -> [UUID] {
         lock.withLock { state.pendingDeletes }
     }
 
-    func cancelAudioSaves(noteID: UUID) {
+    public func cancelAudioSaves(noteID: UUID) {
         mutate { $0.pendingAudioSaves.removeAll { NoteAudioPartID(recordName: $0)?.noteID == noteID } }
     }
 
-    func cancelAudioDeletes(noteID: UUID) {
+    public func cancelAudioDeletes(noteID: UUID) {
         mutate { $0.pendingAudioDeletes.removeAll { NoteAudioPartID(recordName: $0)?.noteID == noteID } }
     }
 
-    func cancelAudioDeletes(_ parts: [NoteAudioPartID]) {
+    public func cancelAudioDeletes(_ parts: [NoteAudioPartID]) {
         let names = Set(parts.map(\.recordName))
         mutate { $0.pendingAudioDeletes.removeAll { names.contains($0) } }
     }
@@ -321,7 +338,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     /// A few parts are asked for by name; more, by listing the folder once.
     /// A part whose own search failed is listed as unread (#846); offline
     /// or an account to look at throws, as it says nothing of any part.
-    func lookUpAudioParts(_ parts: [NoteAudioPartID]) async throws -> NoteAudioPartsLookup {
+    public func lookUpAudioParts(_ parts: [NoteAudioPartID]) async throws -> NoteAudioPartsLookup {
         let client = DriveClient(transport: transport, tokens: tokens)
         var lookup = NoteAudioPartsLookup()
         var asked = parts
@@ -329,7 +346,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
             let names = Set(try await client.listAll().map(\.name))
             let known = lock.withLock { state.audioFiles }
             for part in parts where names.contains(NoteSyncDriveLayout.audioFileName(part)) { lookup.found.insert(part) }
-            // A listing may not show a file just written: this Mac's own
+            // A listing may not show a file just written: this device's own
             // uploads are asked for by ID.
             asked = parts.filter { !lookup.found.contains($0) && known[$0.recordName] != nil }
         }
@@ -345,24 +362,24 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         return lookup
     }
 
-    static let lookupByNameLimit = 20
+    public static let lookupByNameLimit = 20
 
     /// Offline, signed out, or an account to look at: nothing to do with
     /// the one file asked about.
-    static func isAboutEveryRequest(_ error: NoteSyncDriveError) -> Bool {
+    public static func isAboutEveryRequest(_ error: NoteSyncDriveError) -> Bool {
         switch error {
         case .offline, .signedOut, .drive(.accountNeedsAttention), .drive(.tokenExpired), .drive(.retryLater): true
         default: false
         }
     }
 
-    func audioParts(ofNotes ids: Set<UUID>) async throws -> [NoteAudioPartID] {
+    public func audioParts(ofNotes ids: Set<UUID>) async throws -> [NoteAudioPartID] {
         try await allAudioParts().map(\.part).filter { ids.contains($0.noteID) }
     }
 
     /// Every part in the folder, names and times only. A part without a
     /// time counts as just saved, so a leftover search spares it.
-    func allAudioParts() async throws -> [NoteAudioPartInICloud] {
+    public func allAudioParts() async throws -> [NoteAudioPartInICloud] {
         let client = DriveClient(transport: transport, tokens: tokens)
         return try await client.listAll().compactMap { file in
             guard case .audio(let part)? = NoteSyncDriveLayout.item(of: file) else { return nil }
@@ -377,12 +394,12 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
 
     /// Downloads one part a piece at a time into a new file under
     /// `downloads`, reporting how far it got.
-    func fetchAudioPart(_ part: NoteAudioPartID, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+    public func fetchAudioPart(_ part: NoteAudioPartID, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let client = DriveClient(transport: transport, tokens: tokens)
         let destination = downloadsDirectory.appendingPathComponent("\(part.recordName)-\(UUID().uuidString).fetched")
         do {
             let files = try await client.find(name: NoteSyncDriveLayout.audioFileName(part))
-            guard let file = files.min(by: { $0.id < $1.id }) else { throw NoteAudioFetchError.missing }
+            guard let file = files.min(by: { $0.id < $1.id }) else { throw NoteAudioPartFetchError.missing }
             try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: destination.path, contents: nil)
             let output = try FileHandle(forWritingTo: destination)
@@ -405,7 +422,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
                     offset = Int64(data.count)
                     total = offset
                 }
-                guard let total, total > 0, !data.isEmpty || offset >= total else { throw NoteAudioFetchError.failed }
+                guard let total, total > 0, !data.isEmpty || offset >= total else { throw NoteAudioPartFetchError.failed }
                 progress(min(1, Double(offset) / Double(total)))
             } while offset < (total ?? 0)
             return destination
@@ -417,14 +434,14 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
 
     private static func fetchError(_ error: Error) -> Error {
         switch error {
-        case is CancellationError, is NoteAudioFetchError: error
-        case NoteSyncDriveError.offline: NoteAudioFetchError.offline
-        case NoteSyncDriveError.drive(.notFound): NoteAudioFetchError.missing
-        default: NoteAudioFetchError.failed
+        case is CancellationError, is NoteAudioPartFetchError: error
+        case NoteSyncDriveError.offline: NoteAudioPartFetchError.offline
+        case NoteSyncDriveError.drive(.notFound): NoteAudioPartFetchError.missing
+        default: NoteAudioPartFetchError.failed
         }
     }
 
-    func audioOfNotesInICloud(_ ids: Set<UUID>, timeLimited: Bool) async throws -> [UUID: NoteAudioInICloud] {
+    public func audioOfNotesInICloud(_ ids: Set<UUID>, timeLimited: Bool) async throws -> [UUID: NoteAudioInICloud] {
         let copies = try await noteCopiesInICloud(ids)
         return copies.mapValues { copy in
             switch copy {
@@ -435,9 +452,9 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         }
     }
 
-    func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud] {
+    public func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCloudCopy] {
         let client = DriveClient(transport: transport, tokens: tokens)
-        var copies: [UUID: NoteCopyInICloud] = [:]
+        var copies: [UUID: NoteCloudCopy] = [:]
         for id in ids {
             do {
                 let files = try await client.find(name: NoteSyncDriveLayout.noteFileName(id))
@@ -469,7 +486,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     /// format file is gone, so no device still reading one sees them go as
     /// deletes. A failure after that throws `deleteIncomplete`, and runs
     /// wait until the delete is done again. False when audio is left.
-    func deleteAllFromICloud() async throws -> Bool {
+    public func deleteAllFromICloud() async throws -> Bool {
         lock.withLock { isDeletingAll = true }
         defer { lock.withLock { isDeletingAll = false } }
         await waitForRunToEnd()
@@ -508,7 +525,20 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         mutate { state in
             state = NoteSyncDriveEngineState()
         }
+        // Nothing runs again (`isDeletingAll` still holds runs off until
+        // here): a pass before the caller's stop would write a new format
+        // file into the emptied folder.
+        lock.withLock { isStopped = true }
         return !audioLeft
+    }
+
+    /// Starts over from nothing, as a restart after notes couldn't be saved
+    /// here asks: the changes feed, the files known, and the queue go, so
+    /// everything is read again. The engine keeps running.
+    public func forgetState() {
+        mutate { state in
+            state = NoteSyncDriveEngineState()
+        }
     }
 
     /// Returns once no run is going. Called with `isDeletingAll` set, so a
@@ -539,7 +569,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     /// asks for one more pass after it, and returns when that pass is done.
     /// False when sync stopped, or the last pass couldn't read Drive.
     @discardableResult
-    func run() async -> Bool {
+    public func run() async -> Bool {
         await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             // Joining and deciding who leads happen under one lock, as the
             // leader's decision to finish does, so no caller is left waiting.
@@ -619,7 +649,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         await send(client)
         startAudioLane()
         let pending = lock.withLock { state.pendingCount }
-        await MainActor.run { sink?.handleFetchFinished(pending: pending) }
+        await onSink { await $0.handleFetchFinished(pending: pending) }
         return fetched
     }
 
@@ -657,10 +687,9 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
             }
             let reported = failures
             let wentThrough = !keep && failures.isEmpty
-            await MainActor.run {
-                guard let sink else { return }
-                if wentThrough { sink.handleChangesWentThrough() }
-                if !reported.isEmpty { sink.handleAudioSendFailures(reported) }
+            await onSink { sink in
+                if wentThrough { await sink.handleChangesWentThrough() }
+                if !reported.isEmpty { await sink.handleAudioSendFailures(reported) }
             }
             if keep {
                 lock.withLock { audioLane = nil }
@@ -670,7 +699,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     }
 
     /// For tests: returns once no part is being sent.
-    func audioSent() async {
+    public func audioSent() async {
         while let lane = lock.withLock({ audioLane }) { await lane.value }
     }
 
@@ -680,9 +709,9 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         switch error {
         case NoteSyncDriveError.offline?:
             lock.withLock { reportedOffline = true }
-            await MainActor.run { sink?.handleNetworkChange(isOnline: false) }
+            await onSink { await $0.handleNetworkChange(isOnline: false) }
         case NoteSyncDriveError.signedOut?, NoteSyncDriveError.drive(.accountNeedsAttention)?:
-            await MainActor.run { sink?.handleSendFailures([.accountNeedsAttention]) }
+            await onSink { await $0.handleSendFailures([.accountNeedsAttention]) }
         case NoteSyncDriveError.newerFormat?:
             print("[NoteSync] Drive holds a newer format; sync waits for an update")
         case nil:
@@ -697,13 +726,13 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
             defer { reportedOffline = false }
             return reportedOffline
         }
-        if wasOffline { await MainActor.run { sink?.handleNetworkChange(isOnline: true) } }
+        if wasOffline { await onSink { await $0.handleNetworkChange(isOnline: true) } }
     }
 
     /// The first run writes the format file, or reads the one there. A
     /// folder that had one and lost it was emptied by another device: sync
-    /// pauses and every note stays on this Mac. That is also how a folder
-    /// without one reads to a Mac whose notes carry Drive tags (its state
+    /// pauses and every note stays on this device. That is also how a folder
+    /// without one reads to a device whose notes carry Drive tags (its state
     /// was lost), so it never writes a new one over another device's delete.
     private func checkFormat(_ client: DriveClient) async throws {
         let (checked, knownID, knownVersion) = lock.withLock { (state.formatChecked, state.formatFileID, state.formatVersion) }
@@ -727,7 +756,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
             try await readFormat(client, file)
             return
         }
-        let hadSynced = checked ? true : await hasDriveTags()
+        let hadSynced = checked ? true : try await hasDriveTags()
         if hadSynced {
             // One more look, by listing, before reading it as deleted elsewhere.
             let everything = try await client.listAll()
@@ -765,14 +794,24 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     /// Tags are tied to the account they were made with: a Google account
     /// change clears them (as an iCloud account change does), so a new
     /// account's empty folder isn't read as one emptied elsewhere.
-    private func hasDriveTags() async -> Bool {
-        let tags = await MainActor.run { sink?.notesWithSyncTags() ?? [:] }
-        return tags.values.contains { NoteSyncDriveFileTag.decode($0) != nil }
+    private func hasDriveTags() async throws -> Bool {
+        try await syncTags().values.contains { NoteSyncDriveFileTag.decode($0) != nil }
+    }
+
+    /// The store's tags. A store that can't be read ends the run: read as
+    /// none, an emptied folder would get a new format file. With no sink
+    /// there is no store, and nothing fetched is taken anyway.
+    private func syncTags() async throws -> [UUID: Data] {
+        switch await onSink({ await $0.notesWithSyncTags() }) {
+        case .none: return [:]
+        case .some(nil): throw NoteSyncDriveError.notApplied
+        case .some(let tags?): return tags
+        }
     }
 
     /// Another device emptied the folder: sync stops, notes stay.
     private func emptiedElsewhere() async -> NoteSyncDriveError {
-        await MainActor.run { sink?.handleZoneDeleted() }
+        await onSink { await $0.handleZoneDeleted() }
         stop(forgetState: true)
         return .emptiedElsewhere
     }
@@ -802,7 +841,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     }
 
     /// Reads the whole folder: the first run, or a token Drive refused.
-    /// Notes this Mac synced that aren't there any more were deleted.
+    /// Notes this device synced that aren't there any more were deleted.
     private func fetchEverything(_ client: DriveClient) async throws {
         // Asked first, so a change made while listing is read next time.
         let startToken = try await client.startPageToken()
@@ -823,10 +862,10 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
                 extras[id, default: []].append(file.id)
             }
         }
-        // What this Mac knows was synced: its state, and the store's tags
+        // What this device knows was synced: its state, and the store's tags
         // (in case the state was lost).
         var known = Set(lock.withLock { state.noteFiles }.values)
-        let tagged = await MainActor.run { sink?.notesWithSyncTags() ?? [:] }
+        let tagged = try await syncTags()
         for (id, data) in tagged where NoteSyncDriveFileTag.decode(data) != nil { known.insert(id) }
         let deletions = Array(known.subtracting(files.values))
         if !deletions.isEmpty { try await confirmFolderKept(client) }
@@ -844,7 +883,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
 
     /// The second copies the coordinator merged: one of a note it skipped
     /// (a copy this version can't read) stays in Drive.
-    private static func merged(_ extras: [UUID: [String]], by change: NoteSyncRemoteChange) -> [UUID: [String]] {
+    private static func merged(_ extras: [UUID: [String]], by change: NoteSyncDriveApplied) -> [UUID: [String]] {
         let applied = Set(change.changed).subtracting(change.skippedNotes)
         return extras.filter { applied.contains($0.key) }
     }
@@ -948,14 +987,9 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     /// What the coordinator made of the records. Throws `notApplied` when
     /// it didn't look at them.
     @discardableResult
-    private func apply(_ records: [NoteSyncFetched], deletions: [UUID]) async throws -> NoteSyncRemoteChange {
-        guard !records.isEmpty || !deletions.isEmpty else { return NoteSyncRemoteChange() }
-        let events = self.events
-        let change: NoteSyncRemoteChange? = await MainActor.run {
-            guard let change = sink?.handleFetched(records, deletions: deletions) else { return nil }
-            if change != NoteSyncRemoteChange() { events.remoteChange(change) }
-            return change
-        }
+    private func apply(_ records: [NoteSyncFetched], deletions: [UUID]) async throws -> NoteSyncDriveApplied {
+        guard !records.isEmpty || !deletions.isEmpty else { return NoteSyncDriveApplied() }
+        let change = await onSink { await $0.handleFetched(records, deletions: deletions) }
         guard let change, !change.notTaken else { throw NoteSyncDriveError.notApplied }
         return change
     }
@@ -977,7 +1011,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
             case .done:
                 wentThrough = true
                 finishDelete(id, generation: generation)
-                await MainActor.run { sink?.handleDeleted(id: id) }
+                await onSink { await $0.handleDeleted(id: id) }
             case .keep(let failure):
                 // Offline or an account to look at: kept and sent again.
                 if let failure { failures.append(failure) }
@@ -1025,12 +1059,11 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         let sendFailures = failures
         let sentAudioFailures = audioFailures
         let changed = wentThrough
-        await MainActor.run {
-            guard let sink else { return }
-            if changed { sink.handleChangesWentThrough() }
-            if !sendFailures.isEmpty { sink.handleSendFailures(sendFailures) }
-            if !sentAudioFailures.isEmpty { sink.handleAudioSendFailures(sentAudioFailures) }
-            sink.handleSendApplied()
+        await onSink { sink in
+            if changed { await sink.handleChangesWentThrough() }
+            if !sendFailures.isEmpty { await sink.handleSendFailures(sendFailures) }
+            if !sentAudioFailures.isEmpty { await sink.handleAudioSendFailures(sentAudioFailures) }
+            await sink.handleSendApplied()
         }
     }
 
@@ -1068,7 +1101,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     /// cut off is sent again whole on the next run.
     private func saveAudioPart(_ client: DriveClient, name: String) async -> AudioOutcome {
         guard let part = NoteAudioPartID(recordName: name),
-              let outgoing = await MainActor.run(body: { sink?.outgoingAudio(for: part) }) else {
+              let outgoing = await onSink({ await $0.outgoingAudio(for: part) }) ?? nil else {
             // Stale: the audio is gone, already in Drive, or shorter.
             mutate { $0.pendingAudioSaves.removeAll { $0 == name } }
             return .done
@@ -1087,7 +1120,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
                 mutate { $0.audioFiles[name] = saved.id }
             }
             mutate { $0.pendingAudioSaves.removeAll { $0 == name } }
-            await Task { @MainActor in await self.sink?.handleAudioPartSaved(part) }.value
+            await onSink { await $0.handleAudioPartSaved(part) }
             return .done
         } catch {
             switch error {
@@ -1108,7 +1141,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         }
     }
 
-    /// A part this Mac uploaded is asked for by its file's ID; any other,
+    /// A part this device uploaded is asked for by its file's ID; any other,
     /// or one whose file is gone, by name.
     private func isInDrive(_ client: DriveClient, _ part: NoteAudioPartID) async throws -> Bool {
         if let fileID = lock.withLock({ state.audioFiles[part.recordName] }) {
@@ -1138,7 +1171,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
                 state.pendingAudioDeletes.removeAll { $0 == name }
                 state.audioFiles[name] = nil
             }
-            await MainActor.run { sink?.handleAudioPartDeleted(part) }
+            await onSink { await $0.handleAudioPartDeleted(part) }
             return .done
         } catch {
             switch error {
@@ -1190,7 +1223,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     /// Mac's file next, merges by field clocks, and sends what it has
     /// newer, so both converge.
     private func saveNote(_ client: DriveClient, id: UUID) async -> SendOutcome {
-        guard let outgoing = await MainActor.run(body: { sink?.outgoing(for: id) }) else {
+        guard let outgoing = await onSink({ await $0.outgoing(for: id) }) ?? nil else {
             // Gone, not settled, or sync stopped: dropped without a word,
             // as CloudKit's engine does; the coordinator keeps what it needs.
             return .skip
@@ -1239,7 +1272,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
             }
             mutate { $0.noteFiles[saved.id] = id }
             let fields = NoteSyncDriveFileTag(fileID: saved.id, version: saved.version).encoded()
-            await MainActor.run { sink?.handleSaved(id: id, systemFields: fields) }
+            await onSink { await $0.handleSaved(id: id, systemFields: fields) }
             await removeExtraCopies(client, of: id, keeping: saved.id)
             return .done
         } catch {
@@ -1247,7 +1280,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         }
     }
 
-    /// Another device changed the note's file since this Mac last read it:
+    /// Another device changed the note's file since this device last read it:
     /// its copy goes to the coordinator to merge, which sends the merge again.
     private func conflict(_ client: DriveClient, id: UUID, file: NoteSyncDriveLayout.File) async throws -> SendOutcome {
         let payload = try await client.download(fileID: file.id)
@@ -1288,7 +1321,7 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
         try? data.write(to: stateURL, options: .atomic)
     }
 
-    static func loadState(from url: URL) -> NoteSyncDriveEngineState {
+    public static func loadState(from url: URL) -> NoteSyncDriveEngineState {
         guard let data = try? Data(contentsOf: url),
               let state = try? JSONDecoder().decode(NoteSyncDriveEngineState.self, from: data) else {
             return NoteSyncDriveEngineState()
@@ -1297,5 +1330,5 @@ final class NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching, @u
     }
 
     /// For tests.
-    var currentState: NoteSyncDriveEngineState { lock.withLock { state } }
+    public var currentState: NoteSyncDriveEngineState { lock.withLock { state } }
 }
