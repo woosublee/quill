@@ -220,6 +220,35 @@ public enum NoteSyncDriveAPI {
         return nil
     }
 
+    /// Who is signed in: the account's email, to show beside Sync, and
+    /// Drive's stable ID for the person, so signing in to another account
+    /// reads as an account change. Allowed with `drive.appdata` alone.
+    public static func aboutRequest() -> URLRequest {
+        request(base, path: "about", query: [URLQueryItem(name: "fields", value: "user(emailAddress,permissionId)")])
+    }
+
+    public struct Account: Equatable, Sendable {
+        public let email: String?
+        public let permissionID: String?
+
+        public init(email: String?, permissionID: String?) {
+            self.email = email
+            self.permissionID = permissionID
+        }
+    }
+
+    public static func decodeAbout(_ data: Data) throws -> Account {
+        struct Reply: Decodable {
+            struct User: Decodable {
+                let emailAddress: String?
+                let permissionId: String?
+            }
+            let user: User?
+        }
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        return Account(email: reply.user?.emailAddress, permissionID: reply.user?.permissionId)
+    }
+
     public static func deleteRequest(fileID: String) -> URLRequest {
         var request = request(base, path: "files/\(pathComponent(fileID))", query: [])
         request.httpMethod = "DELETE"

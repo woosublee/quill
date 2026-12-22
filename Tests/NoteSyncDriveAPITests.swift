@@ -32,6 +32,7 @@ struct NoteSyncDriveAPITests {
 
     static func main() {
         testRequestsStayInAppDataFolder()
+        testAbout()
         testFindEscapesTheName()
         testCreateBody()
         testUpdateAndDelete()
@@ -61,6 +62,14 @@ struct NoteSyncDriveAPITests {
         let download = NoteSyncDriveAPI.downloadRequest(fileID: "1Za")
         expect(download.url?.absoluteString == "https://www.googleapis.com/drive/v3/files/1Za?alt=media", "download URL")
         expect(download.httpMethod == "GET", "download is a GET")
+    }
+
+    static func testAbout() {
+        let request = NoteSyncDriveAPI.aboutRequest()
+        expect(request.url?.absoluteString == "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,permissionId)", "about URL")
+        let account = try? NoteSyncDriveAPI.decodeAbout(json(["user": ["emailAddress": "person@example.com", "permissionId": "0123"]]))
+        expect(account == .init(email: "person@example.com", permissionID: "0123"), "about reply")
+        expect((try? NoteSyncDriveAPI.decodeAbout(json([:]))) == .init(email: nil, permissionID: nil), "no user decodes as nobody")
     }
 
     static func testFindEscapesTheName() {
