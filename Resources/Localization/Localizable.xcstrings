@@ -25735,22 +25735,6 @@
         }
       }
     },
-    "To use another place, turn sync off and on again, choosing it.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "To use another place, turn sync off and on again, choosing it."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "다른 곳으로 바꾸려면 껐다가 다시 켜면서 고르면 돼요."
-          }
-        }
-      }
-    },
     "Couldn't sign in to Google": {
       "localizations": {
         "en": {

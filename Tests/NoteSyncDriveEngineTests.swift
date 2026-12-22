@@ -443,11 +443,19 @@ struct NoteSyncDriveEngineTests {
         expect(ok && engine.currentState.formatChecked, "and read again")
     }
 
+    /// Drive sends no push: every 30 seconds with Quill in front, every five
+    /// minutes behind.
+    static func testFetchIntervals() {
+        expect(NoteSyncDriveEngine.fetchInterval(isActive: true) == 30, "30 seconds in front")
+        expect(NoteSyncDriveEngine.fetchInterval(isActive: false) == 5 * 60, "five minutes behind")
+    }
+
     static func main() async {
         await testFirstRunWritesFormatAndReadsNotes()
         await testMacSinkWithoutCoordinatorTakesNothing()
         await testSinkIsHeldWeaklyUnlessOwned()
         await testUnreadableStoreWritesNoFormat()
+        testFetchIntervals()
         await testNoRunAfterDeleteAll()
         await testForgetStateReadsEverythingAgain()
         await testChangesAfterFirstRun()
