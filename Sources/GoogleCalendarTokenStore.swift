@@ -38,6 +38,31 @@ enum GoogleCalendarTokenStore {
         return query
     }
 
+    /// The Keychain can't be read right now (locked after wake, or no
+    /// prompt allowed): says nothing of the account (#1021).
+    struct Locked: GoogleCalendarTransientFailure, Equatable {
+        let status: OSStatus
+    }
+
+    /// Statuses that pass once the Mac is unlocked. Any other failure reads
+    /// as no token, as before, so a lasting one still asks to reconnect.
+    static func isLockedStatus(_ status: OSStatus) -> Bool {
+        status == errSecInteractionNotAllowed || status == errSecNotAvailable
+    }
+
+    /// The saved token; nil when there is none (or it can't be had). A
+    /// Keychain locked right now throws `Locked`, so it isn't taken for a
+    /// signed-out account (#1021).
+    static func read(accountKey: String, allowsAuthenticationUI: Bool = true) throws -> GoogleCalendarOAuthToken? {
+        let query = loadQuery(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount(forAccountKey: accountKey))
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if isLockedStatus(status) { throw Locked(status: status) }
+        guard status == errSecSuccess else { return nil }
+        guard let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode(GoogleCalendarOAuthToken.self, from: data)
+    }
+
     static func load(accountKey: String, allowsAuthenticationUI: Bool = true) -> GoogleCalendarOAuthToken? {
         load(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount(forAccountKey: accountKey))
     }
