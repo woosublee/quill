@@ -56,7 +56,11 @@ struct GoogleDriveAuthTests {
     static func tokens(_ memory: MemoryAccount, _ refresher: FakeRefresher) -> GoogleDriveTokens {
         GoogleDriveTokens(
             load: { memory.account },
-            save: { memory.account = $0 },
+            replace: { account in
+                guard memory.account != nil else { return false }
+                memory.account = account
+                return true
+            },
             refresh: { try await refresher.refresh($0) }
         )
     }
@@ -72,6 +76,7 @@ struct GoogleDriveAuthTests {
         await testBriefFailureIsNotSignedOut()
         await testJoinedCallersShareTheResult()
         await testFailedSaveIsTryLater()
+        await testAccountForgottenBeforeTheWriteStaysGone()
         await testAccountReadsWhoSignedIn()
         await testRevokePostsTheToken()
         testScopesAndPage()
@@ -204,7 +209,7 @@ struct GoogleDriveAuthTests {
         let memory = MemoryAccount(account(expiresIn: 0))
         let provider = GoogleDriveTokens(
             load: { memory.account },
-            save: { _ in throw GoogleCalendarTokenStore.KeychainError(status: -25299) },
+            replace: { _ in throw GoogleCalendarTokenStore.KeychainError(status: -25299) },
             refresh: { try await FakeRefresher().refresh($0) }
         )
         do {
@@ -214,6 +219,27 @@ struct GoogleDriveAuthTests {
             expect(error as? NoteSyncDriveError == .drive(.retryLater), "read as try again later")
         }
         expect(memory.account?.token.accessToken == "saved", "the account stays as it was")
+    }
+
+    /// Forgotten between the account check and the write: the refreshed
+    /// token isn't written back as a new item.
+    static func testAccountForgottenBeforeTheWriteStaysGone() async {
+        let memory = MemoryAccount(account(expiresIn: 0))
+        let provider = GoogleDriveTokens(
+            load: { memory.account },
+            replace: { _ in
+                memory.account = nil
+                return false
+            },
+            refresh: { try await FakeRefresher().refresh($0) }
+        )
+        do {
+            _ = try await provider.accessToken(forceRefresh: false)
+            expect(false, "a forgotten account gets no token")
+        } catch {
+            expect(error as? NoteSyncDriveError == .signedOut, "read as signed out")
+        }
+        expect(memory.account == nil, "nothing saved again")
     }
 
     static func reply(_ status: Int, _ object: Any, _ request: URLRequest) -> (Data, URLResponse) {

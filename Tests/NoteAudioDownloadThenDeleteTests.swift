@@ -41,6 +41,12 @@ struct NoteAudioDownloadThenDeleteTests {
         await testCheckingOnlyStopsToAskWhenICloudNamesARecording()
         await testCheckingOnlyStopsToAskWhenTheFetchListsARecording()
         await testCheckingOnlyThatCantAskDeletesNothing()
+        await testTurningOffDownloadsEveryRecordingThenTurnsOff()
+        await testTurningOffNeverAsksICloudOrDeletes()
+        await testTurningOffAfterAFailedDownloadLeavesSyncOn()
+        await testTurningOffWithTooLittleSpaceLeavesSyncOn()
+        await testAFailedTurnOffIsReported()
+        await testCancelWhileTurningOffKeepsSyncOn()
         testFreeBytesOfARealFolderIsPositive()
         print("NoteAudioDownloadThenDeleteTests passed")
     }
@@ -74,6 +80,7 @@ struct NoteAudioDownloadThenDeleteTests {
         var onRefresh: ((Int) -> Void)?
         var onDelete: (() -> Void)?
         var deleteResult = true
+        var turnOffResult = true
         /// What each check with iCloud returns, in order; once used up, `.safeToDelete`.
         var verdicts: [NoteAudioICloudDeleteCheck.Verdict] = []
         var confirms = 0
@@ -127,6 +134,10 @@ struct NoteAudioDownloadThenDeleteTests {
                     self.log.append("delete")
                     self.onDelete?()
                     return self.deleteResult
+                },
+                turnOff: {
+                    self.log.append("turn off")
+                    return self.turnOffResult
                 }
             )
         }
@@ -644,6 +655,82 @@ struct NoteAudioDownloadThenDeleteTests {
 
     /// A real folder reads as some free space. What a missing path reads
     /// (nil, or its volume's space) depends on Foundation and isn't pinned.
+    /// Turn Off Sync keeping the recordings (#1007): the same downloads,
+    /// then the plain turn-off.
+    @MainActor
+    static func testTurningOffDownloadsEveryRecordingThenTurnsOff() async {
+        let fake = Fake()
+        fake.ids([a, b])
+        let runner = NoteAudioDownloadThenDelete(work: fake.work())
+        let outcome = await runner.run(then: .turnOff)
+        precondition(outcome == .turnedOff, "\(outcome)")
+        precondition(fake.log == ["refresh", "download a", "download b", "refresh", "turn off"], "\(fake.log)")
+        precondition(runner.ending == .turnOff && runner.notice == nil)
+        precondition(runner.phase == .idle && !runner.isRunning)
+    }
+
+    /// Nothing is deleted, so iCloud isn't asked, even when told to ask first.
+    @MainActor
+    static func testTurningOffNeverAsksICloudOrDeletes() async {
+        let fake = Fake()
+        let runner = NoteAudioDownloadThenDelete(work: fake.work())
+        let outcome = await runner.run(asksBeforeDownloading: true, then: .turnOff)
+        precondition(outcome == .turnedOff, "\(outcome)")
+        precondition(fake.log == ["refresh", "turn off"], "\(fake.log)")
+        precondition(fake.confirms == 0)
+        // A later delete run says it deletes.
+        _ = await runner.run()
+        precondition(runner.ending == .delete)
+    }
+
+    @MainActor
+    static func testTurningOffAfterAFailedDownloadLeavesSyncOn() async {
+        let fake = Fake()
+        fake.ids([a, b])
+        fake.results[b] = false
+        let runner = NoteAudioDownloadThenDelete(work: fake.work())
+        let outcome = await runner.run(then: .turnOff)
+        precondition(outcome == .downloadFailed, "\(outcome)")
+        precondition(!fake.log.contains("turn off"), "\(fake.log)")
+        precondition(runner.notice == .downloadFailed)
+    }
+
+    @MainActor
+    static func testTurningOffWithTooLittleSpaceLeavesSyncOn() async {
+        let fake = Fake()
+        fake.ids([a], bytes: 1_000)
+        fake.free = 1_000
+        let runner = NoteAudioDownloadThenDelete(work: fake.work())
+        let outcome = await runner.run(then: .turnOff)
+        precondition(outcome == .notEnoughSpace(shortBy: room), "\(outcome)")
+        precondition(fake.log == ["refresh"], "\(fake.log)")
+    }
+
+    @MainActor
+    static func testAFailedTurnOffIsReported() async {
+        let fake = Fake()
+        fake.ids([a])
+        fake.turnOffResult = false
+        let runner = NoteAudioDownloadThenDelete(work: fake.work())
+        let outcome = await runner.run(then: .turnOff)
+        precondition(outcome == .turnOffFailed, "\(outcome)")
+        precondition(runner.notice == .turnOffFailed)
+    }
+
+    @MainActor
+    static func testCancelWhileTurningOffKeepsSyncOn() async {
+        let fake = Fake()
+        fake.ids([a])
+        fake.holdDownloads = true
+        let runner = NoteAudioDownloadThenDelete(work: fake.work())
+        let run = Task { await runner.run(then: .turnOff) }
+        await waitUntil { fake.waiting != nil }
+        runner.cancel()
+        let outcome = await run.value
+        precondition(outcome == .cancelled, "\(outcome)")
+        precondition(!fake.log.contains("turn off"), "\(fake.log)")
+    }
+
     static func testFreeBytesOfARealFolderIsPositive() {
         let folder = FileManager.default.temporaryDirectory
         guard let value = NoteAudioDownloadThenDelete.freeBytes(at: folder) else {

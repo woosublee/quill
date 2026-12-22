@@ -75,3 +75,77 @@ public enum NoteAudioICloudDeleteCopy {
     public static let syncPausedTitleKey = "Can't download recordings while sync is paused"
     public static let syncPausedMessageKey = "Nothing was deleted from iCloud. Check the sync status above, then try again."
 }
+
+/// What a plain Turn Off Sync says when recordings aren't on this device
+/// (#1007): while sync is off they can't be played or downloaded here, so
+/// they can be downloaded first. Nothing is deleted either way, so the
+/// copy names no place. The titles the delete's notices use for space,
+/// failed downloads, and a paused sync fit here too.
+public enum NoteAudioTurnOffCopy {
+    /// One argument: the size text.
+    public static let titleOneFormatKey = "1 recording (about %@) isn't on this device"
+    /// Two arguments: the count, then the size text.
+    public static let titleManyFormatKey = "%lld recordings (about %@) aren't on this device"
+    public static func titleFormatKey(count: Int) -> String {
+        count == 1 ? titleOneFormatKey : titleManyFormatKey
+    }
+    public static let messageKey = "While sync is off, this device can't play them. Download them first to keep them here. Transcripts and summaries stay either way."
+    public static let downloadThenTurnOffKey = "Download, Then Turn Off"
+    public static let turnOffWithoutDownloadingKey = "Turn Off Without Downloading"
+    /// Two arguments: done, total.
+    public static let progressFormatKey = "Downloading recordings · %lld of %lld"
+    public static let progressDetailKey = "Sync turns off once every recording is on this device."
+    /// One argument: the size text of what is missing.
+    public static let notEnoughSpaceMessageFormatKey = "Free up %@ more on this device, then try again. Sync is still on."
+    public static let downloadFailedMessageKey = "Sync is still on. Recordings already downloaded stay on this device. Check your internet connection and try again."
+    public static let cannotCheckTitleKey = "Couldn't check the recordings"
+    public static let cannotCheckMessageKey = "Quill couldn't check which recordings aren't on this device. Sync is still on."
+    public static let syncPausedMessageKey = "Sync is still on. Check the sync status above, then try again."
+}
+
+/// The place-specific copy keys of Turn Off and Delete's recording prompt
+/// and notices, for where sync goes (#1007). `.iCloud` is
+/// `NoteAudioICloudDeleteCopy`'s own; the buttons and the titles that name
+/// no place are shared by both.
+public struct NoteAudioPlaceDeleteCopy: Equatable, Sendable {
+    public let titleOneFormatKey: String
+    public let titleManyFormatKey: String
+    public let messageKey: String
+    public let progressFormatKey: String
+    public let progressDetailKey: String
+    public let notEnoughSpaceMessageFormatKey: String
+    public let downloadFailedMessageKey: String
+    public let cannotCheckTitleKey: String
+    public let cannotCheckMessageKey: String
+    public let syncPausedMessageKey: String
+
+    public func titleFormatKey(count: Int) -> String {
+        count == 1 ? titleOneFormatKey : titleManyFormatKey
+    }
+
+    public static let iCloud = NoteAudioPlaceDeleteCopy(
+        titleOneFormatKey: NoteAudioICloudDeleteCopy.titleOneFormatKey,
+        titleManyFormatKey: NoteAudioICloudDeleteCopy.titleManyFormatKey,
+        messageKey: NoteAudioICloudDeleteCopy.messageKey,
+        progressFormatKey: NoteAudioICloudDeleteCopy.progressFormatKey,
+        progressDetailKey: NoteAudioICloudDeleteCopy.progressDetailKey,
+        notEnoughSpaceMessageFormatKey: NoteAudioICloudDeleteCopy.notEnoughSpaceMessageFormatKey,
+        downloadFailedMessageKey: NoteAudioICloudDeleteCopy.downloadFailedMessageKey,
+        cannotCheckTitleKey: NoteAudioICloudDeleteCopy.cannotCheckTitleKey,
+        cannotCheckMessageKey: NoteAudioICloudDeleteCopy.cannotCheckMessageKey,
+        syncPausedMessageKey: NoteAudioICloudDeleteCopy.syncPausedMessageKey
+    )
+
+    public static let googleDrive = NoteAudioPlaceDeleteCopy(
+        titleOneFormatKey: "1 recording (about %@) is only in Google Drive",
+        titleManyFormatKey: "%lld recordings (about %@) are only in Google Drive",
+        messageKey: "After they're deleted from Google Drive, this device can't get them. Download them first to keep them here. Transcripts and summaries stay either way.",
+        progressFormatKey: "Downloading recordings from Google Drive · %lld of %lld",
+        progressDetailKey: "Nothing is deleted from Google Drive until every recording is on this device.",
+        notEnoughSpaceMessageFormatKey: "Free up %@ more on this device, then try again. Nothing was deleted from Google Drive.",
+        downloadFailedMessageKey: "Nothing was deleted from Google Drive. Recordings already downloaded stay on this device. Check your internet connection and try again.",
+        cannotCheckTitleKey: "Couldn't check the recordings in Google Drive",
+        cannotCheckMessageKey: "Quill couldn't check which recordings are only in Google Drive, so nothing was deleted.",
+        syncPausedMessageKey: "Nothing was deleted from Google Drive. Check the sync status above, then try again."
+    )
+}

@@ -507,6 +507,18 @@ private func showNoteBrowserWindow() {
         guard selection.wantsICloudSync,
               let controller = appState.noteSyncController,
               !controller.isEnabled else { return }
+        // Setup offers iCloud; Google Drive is chosen in Settings, with its
+        // sign-in. Moving here from Google Drive is held back as Settings
+        // holds it: audio still to delete there, or recordings only there
+        // (or not countable), stay for Settings to sort out.
+        if NoteSyncDestinationPreference.current() != .iCloud {
+            let audioLeft = controller.audioLeftInICloud && !controller.audioLeftOnlyInOtherAccounts
+            guard !audioLeft, controller.recordingsOnlyInICloud?.isEmpty == true else {
+                print("[NoteSync] Setup left sync off: recordings are only in Google Drive")
+                return
+            }
+            NoteSyncDestinationPreference.set(.iCloud)
+        }
         Task { @MainActor [weak self] in
             // Right after launch the note store may still be loading.
             var failure = await controller.turnOn()
@@ -544,7 +556,7 @@ private func showNoteBrowserWindow() {
         }
         let alert = NSAlert()
         alert.messageText = localizedCatalogString("Couldn't turn on iCloud sync")
-        alert.informativeText = reason + "\n\n" + localizedCatalogString("You can turn it on later in Settings › iCloud Sync.")
+        alert.informativeText = reason + "\n\n" + localizedCatalogString("You can turn it on later in Settings › Sync.")
         alert.addButton(withTitle: localizedCatalogString("Open Settings"))
         alert.addButton(withTitle: localizedCatalogString("OK"))
         NSApp.activate(ignoringOtherApps: true)

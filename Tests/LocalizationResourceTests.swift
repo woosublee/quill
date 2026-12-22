@@ -628,7 +628,23 @@ struct LocalizationResourceTests {
             NoteAudioICloudDeleteCopy.cannotCheckMessageKey,
             NoteAudioICloudDeleteCopy.syncPausedTitleKey,
             NoteAudioICloudDeleteCopy.syncPausedMessageKey,
-        ]
+            NoteAudioTurnOffCopy.titleOneFormatKey,
+            NoteAudioTurnOffCopy.titleManyFormatKey,
+            NoteAudioTurnOffCopy.messageKey,
+            NoteAudioTurnOffCopy.downloadThenTurnOffKey,
+            NoteAudioTurnOffCopy.turnOffWithoutDownloadingKey,
+            NoteAudioTurnOffCopy.progressFormatKey,
+            NoteAudioTurnOffCopy.progressDetailKey,
+            NoteAudioTurnOffCopy.notEnoughSpaceMessageFormatKey,
+            NoteAudioTurnOffCopy.downloadFailedMessageKey,
+            NoteAudioTurnOffCopy.cannotCheckTitleKey,
+            NoteAudioTurnOffCopy.cannotCheckMessageKey,
+            NoteAudioTurnOffCopy.syncPausedMessageKey,
+        ] + [NoteAudioPlaceDeleteCopy.googleDrive].flatMap { copy in
+            [copy.titleOneFormatKey, copy.titleManyFormatKey, copy.messageKey, copy.progressFormatKey,
+             copy.progressDetailKey, copy.notEnoughSpaceMessageFormatKey, copy.downloadFailedMessageKey,
+             copy.cannotCheckTitleKey, copy.cannotCheckMessageKey, copy.syncPausedMessageKey]
+        }
         let missing = keys.filter { key in
             let localizations = (strings[key] as? [String: Any])?["localizations"] as? [String: Any]
             return ["en", "ko"].contains { language in
