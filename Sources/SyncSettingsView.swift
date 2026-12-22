@@ -562,10 +562,6 @@ private struct NoteSyncSettingsCard: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Text("To use another place, turn sync off and on again, choosing it.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
