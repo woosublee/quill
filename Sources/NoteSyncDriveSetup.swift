@@ -67,22 +67,24 @@ enum NoteSyncDriveSetup {
         }
     }
 
-    /// Runs Google's sign-in in the browser and keeps the account.
+    /// Runs Google's sign-in in the browser. The caller keeps the account
+    /// only if the sign-in still counts (it wasn't cancelled or replaced).
     static func signIn() async throws -> GoogleDriveAccount {
-        let account = try await GoogleDriveAuth.signIn(
+        try await GoogleDriveAuth.signIn(
             clientID: clientID,
             clientSecret: clientSecret,
             open: { NSWorkspace.shared.open($0) }
         )
-        try GoogleDriveTokenStore.save(account)
-        return account
     }
 
-    /// Takes Quill's access away and forgets the account.
-    static func signOut() async {
-        if let account = GoogleDriveTokenStore.load(allowsAuthenticationUI: false) {
-            await GoogleDriveAuth.revoke(account.token)
-        }
+    static func keep(_ account: GoogleDriveAccount) throws {
+        try GoogleDriveTokenStore.save(account)
+    }
+
+    /// Forgets the account on this Mac. Its token isn't revoked: Google
+    /// revokes the whole grant to the client, which the calendar and
+    /// Drive sync on other devices share.
+    static func forgetAccount() {
         try? GoogleDriveTokenStore.delete()
     }
 

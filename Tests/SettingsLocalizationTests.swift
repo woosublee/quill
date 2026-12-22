@@ -460,8 +460,10 @@ struct SettingsLocalizationTests {
         assert(view.contains("NoteSyncStatusText.relativeTime(date, now: context.date)"))
         assert(view.contains("TimelineView(.periodic(from: .now, by: 30))"))
         // Turning on waits for iCloud and says so when it can't be reached.
-        assert(view.contains("turnOnFailure = await controller.turnOn()"))
-        assert(view.contains(".alert(usesDrive ? \"Couldn't turn on Google Drive sync\" : \"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
+        // The alert names the place that was tried, not the one restored.
+        assert(view.contains("let failure = await controller.turnOn()"))
+        assert(view.contains("failedPlace = destination\n                destinationRaw = previous"))
+        assert(view.contains(".alert(failedOnDrive ? \"Couldn't turn on Google Drive sync\" : \"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
         // The switch already says off, and the status sits beside the title,
         // dropping below it only when the line is too narrow.
         assert(view.contains("case .off:\n            EmptyView()"))

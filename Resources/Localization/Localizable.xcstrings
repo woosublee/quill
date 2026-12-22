@@ -33,6 +33,74 @@
         }
       }
     },
+    "Some recordings are only in Google Drive, not on this Mac. To move, turn sync on with Google Drive and download them first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some recordings are only in Google Drive, not on this Mac. To move, turn sync on with Google Drive and download them first."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 녹음이 이 Mac에는 없고 Google Drive에만 있어요. 옮기려면 Google Drive로 동기화를 켜고 먼저 내려받으세요."
+          }
+        }
+      }
+    },
+    "Some recordings are only in iCloud, not on this Mac. To move, turn sync on with iCloud and download them first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some recordings are only in iCloud, not on this Mac. To move, turn sync on with iCloud and download them first."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 녹음이 이 Mac에는 없고 iCloud에만 있어요. 옮기려면 iCloud로 동기화를 켜고 먼저 내려받으세요."
+          }
+        }
+      }
+    },
+    "Some recordings couldn't be deleted from Google Drive yet, and Quill keeps trying. Choose Google Drive until they're gone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some recordings couldn't be deleted from Google Drive yet, and Quill keeps trying. Choose Google Drive until they're gone."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 녹음을 아직 Google Drive에서 지우지 못해 Quill이 계속 지우고 있어요. 다 지워질 때까지는 Google Drive를 골라 주세요."
+          }
+        }
+      }
+    },
+    "Some recordings couldn't be deleted from iCloud yet, and Quill keeps trying. Choose iCloud until they're gone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some recordings couldn't be deleted from iCloud yet, and Quill keeps trying. Choose iCloud until they're gone."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 녹음을 아직 iCloud에서 지우지 못해 Quill이 계속 지우고 있어요. 다 지워질 때까지는 iCloud를 골라 주세요."
+          }
+        }
+      }
+    },
     "Start your first recording with the Record button.\nYour transcript will appear here.": {
       "localizations": {
         "en": {
