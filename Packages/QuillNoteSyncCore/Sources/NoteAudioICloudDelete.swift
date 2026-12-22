@@ -102,3 +102,50 @@ public enum NoteAudioTurnOffCopy {
     public static let cannotCheckMessageKey = "Quill couldn't check which recordings aren't on this device. Sync is still on."
     public static let syncPausedMessageKey = "Sync is still on. Check the sync status above, then try again."
 }
+
+/// The place-specific copy keys of Turn Off and Delete's recording prompt
+/// and notices, for where sync goes (#1007). `.iCloud` is
+/// `NoteAudioICloudDeleteCopy`'s own; the buttons and the titles that name
+/// no place are shared by both.
+public struct NoteAudioPlaceDeleteCopy: Equatable, Sendable {
+    public let titleOneFormatKey: String
+    public let titleManyFormatKey: String
+    public let messageKey: String
+    public let progressFormatKey: String
+    public let progressDetailKey: String
+    public let notEnoughSpaceMessageFormatKey: String
+    public let downloadFailedMessageKey: String
+    public let cannotCheckTitleKey: String
+    public let cannotCheckMessageKey: String
+    public let syncPausedMessageKey: String
+
+    public func titleFormatKey(count: Int) -> String {
+        count == 1 ? titleOneFormatKey : titleManyFormatKey
+    }
+
+    public static let iCloud = NoteAudioPlaceDeleteCopy(
+        titleOneFormatKey: NoteAudioICloudDeleteCopy.titleOneFormatKey,
+        titleManyFormatKey: NoteAudioICloudDeleteCopy.titleManyFormatKey,
+        messageKey: NoteAudioICloudDeleteCopy.messageKey,
+        progressFormatKey: NoteAudioICloudDeleteCopy.progressFormatKey,
+        progressDetailKey: NoteAudioICloudDeleteCopy.progressDetailKey,
+        notEnoughSpaceMessageFormatKey: NoteAudioICloudDeleteCopy.notEnoughSpaceMessageFormatKey,
+        downloadFailedMessageKey: NoteAudioICloudDeleteCopy.downloadFailedMessageKey,
+        cannotCheckTitleKey: NoteAudioICloudDeleteCopy.cannotCheckTitleKey,
+        cannotCheckMessageKey: NoteAudioICloudDeleteCopy.cannotCheckMessageKey,
+        syncPausedMessageKey: NoteAudioICloudDeleteCopy.syncPausedMessageKey
+    )
+
+    public static let googleDrive = NoteAudioPlaceDeleteCopy(
+        titleOneFormatKey: "1 recording (about %@) is only in Google Drive",
+        titleManyFormatKey: "%lld recordings (about %@) are only in Google Drive",
+        messageKey: "After they're deleted from Google Drive, this device can't get them. Download them first to keep them here. Transcripts and summaries stay either way.",
+        progressFormatKey: "Downloading recordings from Google Drive · %lld of %lld",
+        progressDetailKey: "Nothing is deleted from Google Drive until every recording is on this device.",
+        notEnoughSpaceMessageFormatKey: "Free up %@ more on this device, then try again. Nothing was deleted from Google Drive.",
+        downloadFailedMessageKey: "Nothing was deleted from Google Drive. Recordings already downloaded stay on this device. Check your internet connection and try again.",
+        cannotCheckTitleKey: "Couldn't check the recordings in Google Drive",
+        cannotCheckMessageKey: "Quill couldn't check which recordings are only in Google Drive, so nothing was deleted.",
+        syncPausedMessageKey: "Nothing was deleted from Google Drive. Check the sync status above, then try again."
+    )
+}

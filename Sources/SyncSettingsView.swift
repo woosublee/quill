@@ -61,7 +61,8 @@ private struct NoteSyncSettingsCard: View {
     @State private var failedPlace: NoteSyncDestination?
     /// Recordings only in the last place, read when the switch is flipped
     /// on: moving to the other place would lose them (Optimize Storage).
-    @State private var recordingsOnlyInPlace = 0
+    /// Nil when note history can't be opened, so they can't be counted.
+    @State private var recordingsOnlyInPlace: Int? = 0
 
     private var switchBinding: Binding<Bool> {
         Binding(
@@ -70,7 +71,7 @@ private struct NoteSyncSettingsCard: View {
                 if wantsOn {
                     noteCount = controller.syncableNoteCount
                     audioBytes = controller.uploadAudioByteCount
-                    recordingsOnlyInPlace = controller.recordingsOnlyInICloud?.count ?? 0
+                    recordingsOnlyInPlace = controller.recordingsOnlyInICloud?.count
                     chosenPlace = place
                     isChoosingPlace = true
                 } else if isChoosingPlace {
@@ -201,7 +202,7 @@ private struct NoteSyncSettingsCard: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(localizedCatalogString(NoteAudioICloudDeleteCopy.messageKey))
+            Text(localizedCatalogString(deleteCopy.messageKey))
         }
         .alert(recordingsNotHereTitle, isPresented: $isAskingBeforeTurnOff) {
             Button(localizedCatalogString(NoteAudioTurnOffCopy.downloadThenTurnOffKey)) {
@@ -222,17 +223,16 @@ private struct NoteSyncSettingsCard: View {
         .alert(downloadThenDeleteNoticeTitle, isPresented: isShowingDownloadThenDeleteNotice) {
             // The way on when the check keeps failing: the same choice the
             // question about recordings only in iCloud offers.
-            if downloadThenDelete.notice == .cannotCheck {
-                if turnsOffAfterDownloads {
-                    Button(localizedCatalogString(NoteAudioTurnOffCopy.turnOffWithoutDownloadingKey)) {
-                        downloadThenDelete.dismissNotice()
-                        turnOff(deleteFromICloud: false)
-                    }
-                } else {
-                    Button(localizedCatalogString(NoteAudioICloudDeleteCopy.deleteWithoutRecordingsKey), role: .destructive) {
-                        downloadThenDelete.dismissNotice()
-                        turnOff(deleteFromICloud: true)
-                    }
+            if turnsOffAfterDownloads {
+                // Sync stays on after a failed run: a way to turn it off anyway.
+                Button(localizedCatalogString(NoteAudioTurnOffCopy.turnOffWithoutDownloadingKey)) {
+                    downloadThenDelete.dismissNotice()
+                    turnOff(deleteFromICloud: false)
+                }
+            } else if downloadThenDelete.notice == .cannotCheck {
+                Button(localizedCatalogString(NoteAudioICloudDeleteCopy.deleteWithoutRecordingsKey), role: .destructive) {
+                    downloadThenDelete.dismissNotice()
+                    turnOff(deleteFromICloud: true)
                 }
             }
             Button("OK", role: .cancel) {
@@ -329,7 +329,7 @@ private struct NoteSyncSettingsCard: View {
         case .downloading(let done, let total, let current):
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(localizedCatalogFormat(
-                    turnsOffAfterDownloads ? NoteAudioTurnOffCopy.progressFormatKey : NoteAudioICloudDeleteCopy.progressFormatKey,
+                    turnsOffAfterDownloads ? NoteAudioTurnOffCopy.progressFormatKey : deleteCopy.progressFormatKey,
                     done + 1, total
                 ))
                     .font(.caption)
@@ -348,7 +348,7 @@ private struct NoteSyncSettingsCard: View {
                 current: current
             )
             Text(localizedCatalogString(
-                turnsOffAfterDownloads ? NoteAudioTurnOffCopy.progressDetailKey : NoteAudioICloudDeleteCopy.progressDetailKey
+                turnsOffAfterDownloads ? NoteAudioTurnOffCopy.progressDetailKey : deleteCopy.progressDetailKey
             ))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -375,6 +375,9 @@ private struct NoteSyncSettingsCard: View {
 
     private var turnsOffAfterDownloads: Bool { downloadThenDelete.ending == .turnOff }
 
+    /// Turn Off and Delete's recording copy for where sync goes.
+    private var deleteCopy: NoteAudioPlaceDeleteCopy { usesDrive ? .googleDrive : .iCloud }
+
     private var runLabel: Text {
         if turnsOffAfterDownloads { return Text("Turn Off Sync") }
         return usesDrive ? Text("Turn Off and Delete from Google Drive") : Text("Turn Off and Delete from iCloud")
@@ -394,7 +397,7 @@ private struct NoteSyncSettingsCard: View {
         guard let recordings = audioOnlyInICloud, !recordings.isEmpty else { return "" }
         let summary = NoteAudioICloudOnlySummary(markerBytes: recordings.map(\.bytes))
         let size = sizeText(summary.bytes)
-        let key = NoteAudioICloudDeleteCopy.titleFormatKey(count: summary.count)
+        let key = deleteCopy.titleFormatKey(count: summary.count)
         return summary.count == 1
             ? localizedCatalogFormat(key, size)
             : localizedCatalogFormat(key, summary.count, size)
@@ -422,7 +425,7 @@ private struct NoteSyncSettingsCard: View {
             return localizedCatalogString(NoteAudioICloudDeleteCopy.syncPausedTitleKey)
         case .cannotCheck?:
             return localizedCatalogString(
-                turnsOffAfterDownloads ? NoteAudioTurnOffCopy.cannotCheckTitleKey : NoteAudioICloudDeleteCopy.cannotCheckTitleKey
+                turnsOffAfterDownloads ? NoteAudioTurnOffCopy.cannotCheckTitleKey : deleteCopy.cannotCheckTitleKey
             )
         default:
             return localizedCatalogString(NoteAudioICloudDeleteCopy.downloadFailedTitleKey)
@@ -434,23 +437,27 @@ private struct NoteSyncSettingsCard: View {
         switch downloadThenDelete.notice {
         case .notEnoughSpace(let shortBy)?:
             return localizedCatalogFormat(
-                turnsOff ? NoteAudioTurnOffCopy.notEnoughSpaceMessageFormatKey : NoteAudioICloudDeleteCopy.notEnoughSpaceMessageFormatKey,
+                turnsOff ? NoteAudioTurnOffCopy.notEnoughSpaceMessageFormatKey : deleteCopy.notEnoughSpaceMessageFormatKey,
                 sizeText(shortBy)
             )
         case .cannotCheck?:
-            return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.cannotCheckMessageKey : NoteAudioICloudDeleteCopy.cannotCheckMessageKey)
+            return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.cannotCheckMessageKey : deleteCopy.cannotCheckMessageKey)
         case .syncPaused?:
-            return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.syncPausedMessageKey : NoteAudioICloudDeleteCopy.syncPausedMessageKey)
+            return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.syncPausedMessageKey : deleteCopy.syncPausedMessageKey)
         default:
-            return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.downloadFailedMessageKey : NoteAudioICloudDeleteCopy.downloadFailedMessageKey)
+            return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.downloadFailedMessageKey : deleteCopy.downloadFailedMessageKey)
         }
     }
 
     private func followUp(_ notice: NoteAudioDownloadThenDelete.Outcome?) {
         switch notice {
-        case .deleteFailed?, .turnOffFailed?:
+        case .deleteFailed?:
             downloadThenDelete.dismissNotice()
             turnOffFailed = true
+        case .turnOffFailed?:
+            // Nothing was being deleted, so the delete's alert doesn't fit;
+            // the switch and the status line show sync still on.
+            downloadThenDelete.dismissNotice()
         case .foundRecordings?:
             // The check found recordings that are only in iCloud: ask, as
             // a press with some already listed does.
@@ -513,10 +520,17 @@ private struct NoteSyncSettingsCard: View {
     /// recordings only in the last place would be lost by moving.
     private var switchBlockedReason: Text? {
         guard chosenPlace != place else { return nil }
-        if controller.audioLeftInICloud {
+        // Audio left only in another account waits for that account, which
+        // may never sign in again here: it doesn't hold the place.
+        if controller.audioLeftInICloud && !controller.audioLeftOnlyInOtherAccounts {
             return usesDrive
                 ? Text("Some recordings couldn't be deleted from Google Drive yet, and Quill keeps trying. Choose Google Drive until they're gone.")
                 : Text("Some recordings couldn't be deleted from iCloud yet, and Quill keeps trying. Choose iCloud until they're gone.")
+        }
+        guard let recordingsOnlyInPlace else {
+            return usesDrive
+                ? Text("Note history can't be opened, so Quill can't check which recordings are only in Google Drive. Choose Google Drive for now.")
+                : Text("Note history can't be opened, so Quill can't check which recordings are only in iCloud. Choose iCloud for now.")
         }
         if recordingsOnlyInPlace > 0 {
             return usesDrive
@@ -652,6 +666,10 @@ private struct NoteSyncSettingsCard: View {
     /// cancelled or replaced keeps no account.
     private func turnOn(_ destination: NoteSyncDestination) {
         let previous = destinationRaw
+        // Read again: a recording may have become only in the last place
+        // while the choice was open. The warning shows if so.
+        recordingsOnlyInPlace = controller.recordingsOnlyInICloud?.count
+        guard switchBlockedReason == nil else { return }
         guard destination == .googleDrive else {
             destinationRaw = destination.rawValue
             isChoosingPlace = false
@@ -700,7 +718,9 @@ private struct NoteSyncSettingsCard: View {
     /// After sync is off, the Google account is forgotten, unless audio is
     /// still left in Drive to delete with it.
     private func signOutOfDriveIfDone() async {
-        guard usesDrive, !controller.isEnabled, !controller.isTurningOn, !controller.audioLeftInICloud,
+        // Audio left only in other accounts isn't this account's to delete.
+        guard usesDrive, !controller.isEnabled, !controller.isTurningOn,
+              !controller.audioLeftInICloud || controller.audioLeftOnlyInOtherAccounts,
               signIn == nil, !isChoosingPlace, NoteSyncDriveSetup.accountID() != nil else { return }
         NoteSyncDriveSetup.forgetAccount()
     }
@@ -708,7 +728,9 @@ private struct NoteSyncSettingsCard: View {
     private var audioOnlyInICloudText: Text {
         // Recordings only in iCloud are asked about after the button is pressed.
         guard audioOnlyInICloud == nil else { return Text("") }
-        return Text("\n\n") + Text("Note history can't be opened, so Quill can't check which audio is only in iCloud. Turn Off and Delete from iCloud may delete audio that isn't on this Mac.")
+        return Text("\n\n") + (usesDrive
+            ? Text("Note history can't be opened, so Quill can't check which audio is only in Google Drive. Turn Off and Delete from Google Drive may delete audio that isn't on this Mac.")
+            : Text("Note history can't be opened, so Quill can't check which audio is only in iCloud. Turn Off and Delete from iCloud may delete audio that isn't on this Mac."))
     }
 
     /// Sync Now shows while sync runs, not after it stopped.
@@ -766,7 +788,7 @@ private struct NoteSyncSettingsCard: View {
     /// whether to download them first (#1007).
     private func turnOffPressed() {
         audioOnlyInICloud = controller.recordingsOnlyInICloud
-        guard let recordings = audioOnlyInICloud, !recordings.isEmpty, controller.isEngineRunning else {
+        guard let recordings = audioOnlyInICloud, !recordings.isEmpty, controller.canConfirmAudioInICloud else {
             turnOff(deleteFromICloud: false)
             return
         }
@@ -782,7 +804,8 @@ private struct NoteSyncSettingsCard: View {
         Task { @MainActor in
             let succeeded = await controller.turnOff(deleteFromICloud: deleteFromICloud)
             isTurningOff = false
-            if !succeeded { turnOffFailed = true }
+            // Only a delete says why it failed; a plain turn-off shows on the switch.
+            if !succeeded && deleteFromICloud { turnOffFailed = true }
             await signOutOfDriveIfDone()
         }
     }

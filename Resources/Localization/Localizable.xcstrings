@@ -17,6 +17,22 @@
         }
       }
     },
+    "%lld recordings (about %@) are only in Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld recordings (about %@) are only in Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음 %lld개(약 %@)가 Google Drive에만 있어요"
+          }
+        }
+      }
+    },
     "%lld recordings (about %@) aren't on this device": {
       "localizations": {
         "en": {
@@ -49,6 +65,22 @@
         }
       }
     },
+    "1 recording (about %@) is only in Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 recording (about %@) is only in Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음 1개(약 %@)가 Google Drive에만 있어요"
+          }
+        }
+      }
+    },
     "1 recording (about %@) isn't on this device": {
       "localizations": {
         "en": {
@@ -61,6 +93,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "녹음 1개(약 %@)가 이 기기에 없어요"
+          }
+        }
+      }
+    },
+    "After they're deleted from Google Drive, this device can't get them. Download them first to keep them here. Transcripts and summaries stay either way.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After they're deleted from Google Drive, this device can't get them. Download them first to keep them here. Transcripts and summaries stay either way."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에서 지우면 이 기기에서는 다시 받을 수 없어요. 먼저 받아 두면 이 기기에 남아요. 전사문과 요약은 어느 쪽이든 그대로 남아요."
           }
         }
       }
@@ -81,6 +129,22 @@
         }
       }
     },
+    "Couldn't check the recordings in Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't check the recordings in Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive의 녹음을 확인하지 못했어요"
+          }
+        }
+      }
+    },
     "Download, Then Turn Off": {
       "localizations": {
         "en": {
@@ -93,6 +157,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "받은 뒤 끄기"
+          }
+        }
+      }
+    },
+    "Downloading recordings from Google Drive · %lld of %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading recordings from Google Drive · %lld of %lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에서 녹음 받는 중 · %lld/%lld"
           }
         }
       }
@@ -113,6 +193,22 @@
         }
       }
     },
+    "Free up %@ more on this device, then try again. Nothing was deleted from Google Drive.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free up %@ more on this device, then try again. Nothing was deleted from Google Drive."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에서 %@를 더 비운 뒤 다시 시도해 주세요. Google Drive에서는 아무것도 지우지 않았어요."
+          }
+        }
+      }
+    },
     "Free up %@ more on this device, then try again. Sync is still on.": {
       "localizations": {
         "en": {
@@ -125,6 +221,118 @@
           "stringUnit": {
             "state": "translated",
             "value": "이 기기에서 %@를 더 비운 뒤 다시 시도해 주세요. 동기화는 아직 켜져 있어요."
+          }
+        }
+      }
+    },
+    "Note history can't be opened, so Quill can't check which audio is only in Google Drive. Turn Off and Delete from Google Drive may delete audio that isn't on this Mac.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note history can't be opened, so Quill can't check which audio is only in Google Drive. Turn Off and Delete from Google Drive may delete audio that isn't on this Mac."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 기록을 열 수 없어서 Google Drive에만 있는 오디오를 확인할 수 없어요. Google Drive에서 삭제하면 이 Mac에 없는 오디오도 지워질 수 있어요."
+          }
+        }
+      }
+    },
+    "Note history can't be opened, so Quill can't check which recordings are only in Google Drive. Choose Google Drive for now.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note history can't be opened, so Quill can't check which recordings are only in Google Drive. Choose Google Drive for now."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 기록을 열 수 없어서 Google Drive에만 있는 녹음을 확인할 수 없어요. 지금은 Google Drive를 골라 주세요."
+          }
+        }
+      }
+    },
+    "Note history can't be opened, so Quill can't check which recordings are only in iCloud. Choose iCloud for now.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note history can't be opened, so Quill can't check which recordings are only in iCloud. Choose iCloud for now."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 기록을 열 수 없어서 iCloud에만 있는 녹음을 확인할 수 없어요. 지금은 iCloud를 골라 주세요."
+          }
+        }
+      }
+    },
+    "Nothing is deleted from Google Drive until every recording is on this device.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing is deleted from Google Drive until every recording is on this device."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음을 모두 이 기기에 받기 전에는 Google Drive에서 아무것도 지우지 않아요."
+          }
+        }
+      }
+    },
+    "Nothing was deleted from Google Drive. Check the sync status above, then try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was deleted from Google Drive. Check the sync status above, then try again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에서는 아무것도 지우지 않았어요. 위의 동기화 상태를 확인한 뒤 다시 시도해 주세요."
+          }
+        }
+      }
+    },
+    "Nothing was deleted from Google Drive. Recordings already downloaded stay on this device. Check your internet connection and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was deleted from Google Drive. Recordings already downloaded stay on this device. Check your internet connection and try again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에서는 아무것도 지우지 않았어요. 이미 받은 녹음은 이 기기에 남아요. 인터넷 연결을 확인하고 다시 시도해 주세요."
+          }
+        }
+      }
+    },
+    "Quill couldn't check which recordings are only in Google Drive, so nothing was deleted.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill couldn't check which recordings are only in Google Drive, so nothing was deleted."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에만 있는 녹음을 확인하지 못해서 아무것도 지우지 않았어요."
           }
         }
       }

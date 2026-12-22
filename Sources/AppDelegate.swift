@@ -507,6 +507,8 @@ private func showNoteBrowserWindow() {
         guard selection.wantsICloudSync,
               let controller = appState.noteSyncController,
               !controller.isEnabled else { return }
+        // Setup offers iCloud; Google Drive is chosen in Settings, with its sign-in.
+        NoteSyncDestinationPreference.set(.iCloud)
         Task { @MainActor [weak self] in
             // Right after launch the note store may still be loading.
             var failure = await controller.turnOn()
