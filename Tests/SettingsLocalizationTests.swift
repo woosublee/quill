@@ -520,7 +520,7 @@ struct SettingsLocalizationTests {
         // consent (#530), with every field the privacy policy lists.
         assert(view.contains("Text(chosenPlace == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)"))
         // Turning the switch off cancels the choice, and a sign-in.
-        assert(view.contains("get: { controller.isEnabled || isChoosingPlace },"))
+        assert(view.contains("get: { controller.isEnabled || isChoosingPlace || isStartingSync },"))
         assert(view.contains("Text(\"Screenshots, window titles, selected text, and AI instructions aren't uploaded.\")"))
         // Turning the switch off cancels; no Cancel button in the choice.
         assert(!view.contains("Button(\"Cancel\") { cancelChoosing() }"))

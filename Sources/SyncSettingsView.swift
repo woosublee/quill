@@ -63,11 +63,14 @@ private struct NoteSyncSettingsCard: View {
     /// on: moving to the other place would lose them (Optimize Storage).
     /// Nil when note history can't be opened, so they can't be counted.
     @State private var recordingsOnlyInPlace: Int? = 0
+    /// The choice closed and the place is turning on: the switch stays on
+    /// until it is on (or failed), with no blink to off in between.
+    @State private var isStartingSync = false
 
     private var switchBinding: Binding<Bool> {
         Binding(
             // On while choosing the place, so turning it off cancels.
-            get: { controller.isEnabled || isChoosingPlace },
+            get: { controller.isEnabled || isChoosingPlace || isStartingSync },
             set: { wantsOn in
                 if wantsOn {
                     noteCount = controller.syncableNoteCount
@@ -122,7 +125,7 @@ private struct NoteSyncSettingsCard: View {
                     .toggleStyle(.switch)
                     .labelsHidden()
                     .disabled(controller.unavailableReason != nil || isTurningOff || controller.isTurningOn
-                        || downloadThenDelete.isRunning)
+                        || downloadThenDelete.isRunning || isStartingSync)
                 }
 
                 statusDetail
@@ -690,9 +693,11 @@ private struct NoteSyncSettingsCard: View {
         guard switchBlockedReason == nil else { return }
         guard destination == .googleDrive else {
             destinationRaw = destination.rawValue
+            isStartingSync = true
             isChoosingPlace = false
             Task { @MainActor in
                 let failure = await controller.turnOn()
+                isStartingSync = false
                 if failure != nil {
                     failedPlace = destination
                     destinationRaw = previous
@@ -721,9 +726,11 @@ private struct NoteSyncSettingsCard: View {
                 signInFailed = true
                 return
             }
+            isStartingSync = true
             isChoosingPlace = false
             destinationRaw = destination.rawValue
             let failure = await controller.turnOn()
+            isStartingSync = false
             if failure != nil {
                 failedPlace = destination
                 destinationRaw = previous
