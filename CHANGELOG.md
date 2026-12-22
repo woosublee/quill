@@ -8,6 +8,23 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.9.0] - 2026-12-23
+
+### Added
+
+- **Sync through Google Drive.** When you turn sync on, choose iCloud or Google Drive. With Google Drive, notes and recordings go to a folder in your Google Drive that only Quill can open, so they match on your Mac and iPhone signed in to the same Google account. Quill asks only for that folder and never reads your other Drive files. Only one place syncs at a time.
+- **Download recordings before turning sync off.** When some recordings aren't on this Mac, Turn Off Sync offers to download them first.
+
+### Changed
+
+- **A simpler Sync page.** Choosing where notes sync is a short list with a checkmark, and while sync is on, one line shows where, how it's going, and for Google Drive the account.
+- **Google Drive changes show up within half a minute** while Quill is in front. Behind other apps, Quill checks every five minutes, and right away when you come back to it.
+
+### Fixed
+
+- **Google Calendar no longer asks you to reconnect after the Mac wakes.** When the Keychain couldn't be read for a moment, a working account showed "needs reconnecting".
+
+
 ## [1.8.1] - 2026-12-19
 
 ### Changed
