@@ -521,6 +521,25 @@ struct SettingsLocalizationTests {
         assert(view.contains("Text(chosenPlace == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)"))
         // Turning the switch off cancels the choice, and a sign-in.
         assert(view.contains("get: { controller.isEnabled || isChoosingPlace || isStartingSync },"))
+        assert(view.contains("} else if isChoosingPlace {\n                    cancelChoosing()"))
+        assert(view.contains("private func cancelChoosing() {\n        signIn?.cancel()"))
+        assert(view.contains("guard signInAttempt == attempt, !Task.isCancelled, isChoosingPlace else { return }"))
+        // Both disclosures name every field the privacy policy lists, in
+        // English and Korean.
+        let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "Resources/Localization/Localizable.xcstrings"))) as? [String: Any]
+        let strings = catalog?["strings"] as? [String: Any] ?? [:]
+        let disclosures = [
+            "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your private iCloud too.",
+            "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your Google Drive too, in a folder only Quill can open.",
+        ]
+        let connections = try String(contentsOfFile: "Sources/ConnectionsChoicesView.swift", encoding: .utf8)
+        for key in disclosures {
+            assert(view.contains(key) || connections.contains(key), key)
+            let ko = ((((strings[key] as? [String: Any])?["localizations"] as? [String: Any])?["ko"] as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String ?? ""
+            for field in ["제목", "시간", "일정 ID", "이메일 주소", "캘린더 계정 이메일", "참석자별 이름·이메일·응답", "선택 참석·본인 여부"] {
+                assert(ko.contains(field), "\(field) in the Korean disclosure")
+            }
+        }
         assert(view.contains("Text(\"Screenshots, window titles, selected text, and AI instructions aren't uploaded.\")"))
         // Turning the switch off cancels; no Cancel button in the choice.
         assert(!view.contains("Button(\"Cancel\") { cancelChoosing() }"))
