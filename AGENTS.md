@@ -95,6 +95,14 @@ otherwise.
   file with no marker is no audio), no marker yet, waiting for Wi-Fi, then
   the last failure for the same marker. Each app reads the inputs and runs
   the download itself.
+  It also holds Google Drive sync's shared parts (#1010): the requests and
+  their replies (`NoteSyncDriveAPI`, `NoteSyncDriveLayout`), sending them
+  with a token refreshed once when Drive refuses it (`DriveClient`), Google
+  OAuth with PKCE (`GoogleOAuth`, whose token the Mac's calendar keeps too),
+  the Drive account and its Keychain item (`GoogleDriveAccount`,
+  `GoogleDriveTokenStore`), and the token refresh (`GoogleDriveTokens`).
+  Each app runs Google's page and its own redirect; the Mac's engine and
+  loopback sign-in stay in `Sources/`.
 - `Packages/QuillAITextCore/`: AI text rules shared with the iPhone app:
   spoken- and output-language checks, protected atoms, text chunking, the
   post-processing prompt policy, vocabulary parsing, the instruction-execution

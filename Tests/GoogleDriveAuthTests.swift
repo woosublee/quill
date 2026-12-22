@@ -56,8 +56,8 @@ struct GoogleDriveAuthTests {
     static func tokens(_ memory: MemoryAccount, _ refresher: FakeRefresher) -> GoogleDriveTokens {
         GoogleDriveTokens(
             load: { memory.account },
-            replace: { account in
-                guard memory.account != nil else { return false }
+            replace: { expected, account in
+                guard memory.account == expected else { return false }
                 memory.account = account
                 return true
             },
@@ -80,6 +80,10 @@ struct GoogleDriveAuthTests {
         await testAccountReadsWhoSignedIn()
         await testRevokePostsTheToken()
         testScopesAndPage()
+        testSavedAccountKeepsItsKeys()
+        await testUnreadableKeychainIsTryLater()
+        await testSignInDuringTheWriteStays()
+        await testClientWithoutSecretSendsNone()
         if failureCount > 0 {
             print("GoogleDriveAuthTests: \(failureCount) failure(s)")
             exit(1)
@@ -209,7 +213,7 @@ struct GoogleDriveAuthTests {
         let memory = MemoryAccount(account(expiresIn: 0))
         let provider = GoogleDriveTokens(
             load: { memory.account },
-            replace: { _ in throw GoogleCalendarTokenStore.KeychainError(status: -25299) },
+            replace: { _, _ in throw GoogleCalendarTokenStore.KeychainError(status: -25299) },
             refresh: { try await FakeRefresher().refresh($0) }
         )
         do {
@@ -227,7 +231,7 @@ struct GoogleDriveAuthTests {
         let memory = MemoryAccount(account(expiresIn: 0))
         let provider = GoogleDriveTokens(
             load: { memory.account },
-            replace: { _ in
+            replace: { _, _ in
                 memory.account = nil
                 return false
             },
@@ -240,6 +244,46 @@ struct GoogleDriveAuthTests {
             expect(error as? NoteSyncDriveError == .signedOut, "read as signed out")
         }
         expect(memory.account == nil, "nothing saved again")
+    }
+
+    /// A Keychain that can't be read right now (before the first unlock)
+    /// isn't a sign-out.
+    static func testUnreadableKeychainIsTryLater() async {
+        let provider = GoogleDriveTokens(
+            load: { throw GoogleDriveTokenStore.KeychainError(status: -25308) },
+            replace: { _, _ in true },
+            refresh: { try await FakeRefresher().refresh($0) }
+        )
+        do {
+            _ = try await provider.accessToken(forceRefresh: false)
+            expect(false, "an unreadable Keychain gives no token")
+        } catch {
+            expect(error as? NoteSyncDriveError == .drive(.retryLater), "read as try again later, not signed out")
+        }
+    }
+
+    /// Another account signed in after the refresh checked the saved one:
+    /// the refresh doesn't write the old account over it.
+    static func testSignInDuringTheWriteStays() async {
+        let old = account(expiresIn: 0)
+        var other = account(expiresIn: 3600)
+        other.permissionID = "4567"
+        other.token.refreshToken = "other-refresh"
+        let memory = MemoryAccount(other)
+        let provider = GoogleDriveTokens(
+            // The check still sees the old account, as it would just before
+            // the sign-in's save.
+            load: { old },
+            replace: { expected, account in
+                guard memory.account == expected else { return false }
+                memory.account = account
+                return true
+            },
+            refresh: { try await FakeRefresher().refresh($0) }
+        )
+        let token = try? await provider.accessToken(forceRefresh: false)
+        expect(token == nil, "the old account gets no token")
+        expect(memory.account == other, "the new sign-in stays")
     }
 
     static func reply(_ status: Int, _ object: Any, _ request: URLRequest) -> (Data, URLResponse) {
@@ -298,6 +342,31 @@ struct GoogleDriveAuthTests {
         )
         let calendarScope = URLComponents(url: calendar, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "scope" }?.value
         expect(calendarScope?.contains("calendar") == true && calendarScope?.contains("drive") == false, "the calendar asks as before")
+    }
+
+    /// The Keychain holds the account as JSON from before the token moved
+    /// to the shared core: it must still read, and write the same keys.
+    static func testSavedAccountKeepsItsKeys() {
+        let saved = #"{"token":{"accessToken":"a","refreshToken":"r","expiresAt":10,"accountEmail":"person@example.com"},"email":"person@example.com","permissionID":"0123"}"#
+        let account = try? JSONDecoder().decode(GoogleDriveAccount.self, from: Data(saved.utf8))
+        expect(account?.token.refreshToken == "r" && account?.permissionID == "0123", "an account saved before still reads")
+        let written = account.flatMap { try? JSONEncoder().encode($0.token) }
+        let keys = written.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }.map { Set($0.keys) }
+        expect(keys == ["accessToken", "refreshToken", "expiresAt", "accountEmail"], "the token keeps its keys")
+    }
+
+    /// The iPhone's iOS client has no secret: a refresh sends none.
+    static func testClientWithoutSecretSendsNone() async {
+        let token = GoogleOAuthToken(accessToken: "old", refreshToken: "1//refresh", expiresAt: Date(), accountEmail: "person@example.com")
+        let seen = MemoryRequest()
+        let refreshed = try? await GoogleOAuth.refreshToken(clientID: "ios-client", clientSecret: "", token: token) { request, body in
+            seen.set(request, body)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (Data(#"{"access_token":"new","expires_in":3600}"#.utf8), response)
+        }
+        let body = seen.body.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        expect(!body.contains("client_secret") && body.contains("client_id=ios-client"), "no secret is sent for a client without one")
+        expect(refreshed?.accessToken == "new" && refreshed?.refreshToken == "1//refresh" && refreshed?.accountEmail == "person@example.com", "the refresh token and email are kept")
     }
 }
 

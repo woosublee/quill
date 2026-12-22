@@ -1,50 +1,14 @@
 #if canImport(AppKit)
 import AppKit
 #endif
-import CryptoKit
 import Foundation
 import Network
-import Security
-
-struct GoogleCalendarTokenResponse: Decodable {
-    let accessToken: String
-    let expiresIn: TimeInterval
-    let refreshToken: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case accessToken = "access_token"
-        case expiresIn = "expires_in"
-        case refreshToken = "refresh_token"
-    }
-}
-
-struct GoogleCalendarErrorResponse: Decodable {
-    let error: String
-    let errorDescription: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case error
-        case errorDescription = "error_description"
-    }
-}
+import QuillNoteSyncCore
 
 struct GoogleCalendarAuthService {
-    private static let formURLEncodedAllowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-
-    struct PKCEPair: Equatable {
-        let verifier: String
-        let challenge: String
-    }
-
-    struct SecureRandomError: LocalizedError {
-        let status: OSStatus
-
-        var errorDescription: String? {
-            "Secure random generation failed with status \(status)"
-        }
-    }
-
-    typealias Transport = (URLRequest, Data?) async throws -> (Data, URLResponse)
+    typealias PKCEPair = GoogleOAuth.PKCEPair
+    typealias OAuthError = GoogleOAuth.OAuthError
+    typealias Transport = GoogleOAuth.Transport
 
     static let scopes = [
         "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
@@ -52,21 +16,15 @@ struct GoogleCalendarAuthService {
     ]
 
     static func makePKCEPair() -> PKCEPair {
-        do {
-            return try makePKCEPair(randomBytes: secureRandomBytes)
-        } catch {
-            preconditionFailure("Failed to generate secure random bytes for Google Calendar OAuth PKCE")
-        }
+        GoogleOAuth.makePKCEPair()
     }
 
     static func makePKCEPair(randomBytes: (Int) throws -> Data) throws -> PKCEPair {
-        let verifier = base64URLEncoded(try randomBytes(32))
-        return PKCEPair(verifier: verifier, challenge: challenge(for: verifier))
+        try GoogleOAuth.makePKCEPair(randomBytes: randomBytes)
     }
 
     static func challenge(for verifier: String) -> String {
-        let digest = SHA256.hash(data: Data(verifier.utf8))
-        return base64URLEncoded(Data(digest))
+        GoogleOAuth.challenge(for: verifier)
     }
 
     static func authorizationURL(
@@ -76,19 +34,7 @@ struct GoogleCalendarAuthService {
         state: String,
         scopes: [String] = scopes
     ) -> URL {
-        var components = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
-        components.queryItems = [
-            URLQueryItem(name: "client_id", value: clientID),
-            URLQueryItem(name: "redirect_uri", value: callbackURL.absoluteString),
-            URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: scopes.joined(separator: " ")),
-            URLQueryItem(name: "access_type", value: "offline"),
-            URLQueryItem(name: "prompt", value: "select_account consent"),
-            URLQueryItem(name: "code_challenge", value: codeChallenge),
-            URLQueryItem(name: "code_challenge_method", value: "S256"),
-            URLQueryItem(name: "state", value: state)
-        ]
-        return components.url!
+        GoogleOAuth.authorizationURL(clientID: clientID, callbackURL: callbackURL, codeChallenge: codeChallenge, state: state, scopes: scopes)
     }
 
     #if canImport(AppKit)
@@ -329,131 +275,49 @@ struct GoogleCalendarAuthService {
         }
     }
 
-    static func token(from response: GoogleCalendarTokenResponse, existingRefreshToken: String? = nil) -> GoogleCalendarOAuthToken {
-        GoogleCalendarOAuthToken(
-            accessToken: response.accessToken,
-            refreshToken: response.refreshToken ?? existingRefreshToken,
-            expiresAt: Date().addingTimeInterval(response.expiresIn),
-            accountEmail: nil
-        )
-    }
-
     static func exchangeCode(
         clientID: String,
         clientSecret: String,
         code: String,
         codeVerifier: String,
         redirectURI: String,
-        transport: @escaping Transport = defaultTransport
+        transport: @escaping Transport = { try await GoogleOAuth.defaultTransport($0, $1) }
     ) async throws -> GoogleCalendarOAuthToken {
-        var body = [
-            "client_id": clientID,
-            "code": code,
-            "code_verifier": codeVerifier,
-            "redirect_uri": redirectURI,
-            "grant_type": "authorization_code"
-        ]
-        addClientSecret(clientSecret, to: &body)
-        let response = try await tokenRequest(body: body, transport: transport)
-        return token(from: response)
+        try await GoogleOAuth.exchangeCode(
+            clientID: clientID,
+            clientSecret: clientSecret,
+            code: code,
+            codeVerifier: codeVerifier,
+            redirectURI: redirectURI,
+            transport: transport
+        )
     }
 
     static func refreshToken(
         clientID: String,
         clientSecret: String,
         token: GoogleCalendarOAuthToken,
-        transport: @escaping Transport = defaultTransport
+        transport: @escaping Transport = { try await GoogleOAuth.defaultTransport($0, $1) }
     ) async throws -> GoogleCalendarOAuthToken {
-        guard let refreshToken = token.refreshToken else {
-            throw OAuthError.missingRefreshToken
-        }
-        var body = [
-            "client_id": clientID,
-            "refresh_token": refreshToken,
-            "grant_type": "refresh_token"
-        ]
-        addClientSecret(clientSecret, to: &body)
-        let response = try await tokenRequest(body: body, transport: transport)
-        var refreshed = self.token(from: response, existingRefreshToken: refreshToken)
-        refreshed.accountEmail = token.accountEmail
-        return refreshed
+        try await GoogleOAuth.refreshToken(clientID: clientID, clientSecret: clientSecret, token: token, transport: transport)
     }
+}
 
-    private static func addClientSecret(_ clientSecret: String, to body: inout [String: String]) {
-        let trimmed = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        body["client_secret"] = trimmed
-    }
-
-    private static func tokenRequest(
-        body: [String: String],
-        transport: @escaping Transport
-    ) async throws -> GoogleCalendarTokenResponse {
-        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        let bodyString = body.map { key, value in
-            "\(percentEncode(key))=\(percentEncode(value))"
-        }.joined(separator: "&")
-        let (data, response) = try await transport(request, Data(bodyString.utf8))
-        guard let http = response as? HTTPURLResponse else {
-            throw OAuthError.requestFailed
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            if let errorResponse = try? JSONDecoder().decode(GoogleCalendarErrorResponse.self, from: data) {
-                throw OAuthError.response(errorResponse.error, errorResponse.errorDescription)
+extension GoogleOAuth.OAuthError: @retroactive LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .missingRefreshToken:
+            return "Google Calendar refresh token is missing."
+        case .requestFailed:
+            return "Google Calendar OAuth request failed."
+        case .response(let error, let description):
+            if error == "invalid_request", description == "client_secret is missing" {
+                return "Google Calendar OAuth failed: this client ID is being treated as a web OAuth client. Create a Google OAuth Desktop app client and paste that client ID, then reconnect."
             }
-            throw OAuthError.requestFailed
-        }
-        return try JSONDecoder().decode(GoogleCalendarTokenResponse.self, from: data)
-    }
-
-    private static func defaultTransport(_ request: URLRequest, _ body: Data?) async throws -> (Data, URLResponse) {
-        var request = request
-        request.httpBody = body
-        return try await URLSession.shared.data(for: request)
-    }
-
-    private static func percentEncode(_ value: String) -> String {
-        value.addingPercentEncoding(withAllowedCharacters: formURLEncodedAllowed) ?? value
-    }
-
-    enum OAuthError: LocalizedError {
-        case missingRefreshToken
-        case requestFailed
-        case response(String, String?)
-
-        var errorDescription: String? {
-            switch self {
-            case .missingRefreshToken:
-                return "Google Calendar refresh token is missing."
-            case .requestFailed:
-                return "Google Calendar OAuth request failed."
-            case .response(let error, let description):
-                if error == "invalid_request", description == "client_secret is missing" {
-                    return "Google Calendar OAuth failed: this client ID is being treated as a web OAuth client. Create a Google OAuth Desktop app client and paste that client ID, then reconnect."
-                }
-                guard let description, !description.isEmpty else {
-                    return "Google Calendar OAuth failed: \(error)"
-                }
-                return "Google Calendar OAuth failed: \(error) — \(description)"
+            guard let description, !description.isEmpty else {
+                return "Google Calendar OAuth failed: \(error)"
             }
+            return "Google Calendar OAuth failed: \(error) — \(description)"
         }
-    }
-
-    private static func secureRandomBytes(count: Int) throws -> Data {
-        var bytes = [UInt8](repeating: 0, count: count)
-        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        guard status == errSecSuccess else {
-            throw SecureRandomError(status: status)
-        }
-        return Data(bytes)
-    }
-
-    private static func base64URLEncoded(_ data: Data) -> String {
-        data.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
     }
 }
