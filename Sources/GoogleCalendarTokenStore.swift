@@ -38,6 +38,19 @@ enum GoogleCalendarTokenStore {
         return query
     }
 
+    /// The saved token; nil when there is none (or it doesn't read). A
+    /// Keychain that can't be read right now (after wake, while locked)
+    /// throws, so it isn't taken for a signed-out account (#1021).
+    static func read(accountKey: String, allowsAuthenticationUI: Bool = true) throws -> GoogleCalendarOAuthToken? {
+        let query = loadQuery(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount(forAccountKey: accountKey))
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw KeychainError(status: status) }
+        guard let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode(GoogleCalendarOAuthToken.self, from: data)
+    }
+
     static func load(accountKey: String, allowsAuthenticationUI: Bool = true) -> GoogleCalendarOAuthToken? {
         load(allowsAuthenticationUI: allowsAuthenticationUI, keychainAccount: keychainAccount(forAccountKey: accountKey))
     }
@@ -86,7 +99,7 @@ enum GoogleCalendarTokenStore {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }
 
-    struct KeychainError: LocalizedError {
+    struct KeychainError: LocalizedError, GoogleCalendarTransientFailure {
         let status: OSStatus
 
         var errorDescription: String? {

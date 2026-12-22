@@ -406,8 +406,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         try await LLMAPITransport.shared.data(for: request)
     }
 
-    static var googleCalendarTokenLoader: (_ accountKey: String, _ allowsAuthenticationUI: Bool) -> GoogleCalendarOAuthToken? = { accountKey, allowsAuthenticationUI in
-        GoogleCalendarTokenStore.load(accountKey: accountKey, allowsAuthenticationUI: allowsAuthenticationUI)
+    /// Nil when no token is saved; throws when the Keychain can't be read
+    /// right now, which isn't a reason to reconnect (#1021).
+    static var googleCalendarTokenLoader: (_ accountKey: String, _ allowsAuthenticationUI: Bool) throws -> GoogleCalendarOAuthToken? = { accountKey, allowsAuthenticationUI in
+        try GoogleCalendarTokenStore.read(accountKey: accountKey, allowsAuthenticationUI: allowsAuthenticationUI)
     }
     /// Saves a sign-in's token and the account list (#929).
     static var googleCalendarTokenKeychain = GoogleCalendarTokenKeychain.live
@@ -6595,7 +6597,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // Read before the token, so a sign-in that lands while it loads makes
         // this token out of date.
         let generation = await MainActor.run { googleAccountGenerations[accountKey, default: 0] }
-        guard let token = Self.googleCalendarTokenLoader(accountKey, allowsAuthenticationUI) else { return nil }
+        guard let token = try Self.googleCalendarTokenLoader(accountKey, allowsAuthenticationUI) else { return nil }
         guard token.needsRefresh else { return token }
         let oauthConfiguration = await MainActor.run { googleCalendarOAuthConfiguration }
         guard let refreshed = try await Self.googleCalendarTokenRefresher(token, oauthConfiguration) else { return nil }

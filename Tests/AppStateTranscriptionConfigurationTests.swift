@@ -244,6 +244,7 @@ struct AppStateTranscriptionConfigurationTests {
         testCalendarRecordingReminderLeadMinutesPersistNormalizedSelection()
         await testGoogleCalendarStoredCustomOAuthCredentialsAreIgnored()
         await testGoogleCalendarRefreshMarksNeedsReconnectWhenTokenMissing()
+        await testGoogleCalendarUnreadableKeychainIsNotReconnect()
         await testGoogleCalendarRefreshMarksNeedsReconnectWhenRefreshTokenIsMissing()
         testGoogleCalendarReconnectErrorClassificationSeparatesClientConfigurationFailures()
         await testGoogleCalendarHealthyDoesNotClearDifferentFeatureFailure()
@@ -3774,6 +3775,32 @@ struct AppStateTranscriptionConfigurationTests {
         assert(appState.googleCalendarAccounts[0].selectedCalendarIDs == selectedCalendarIDs)
         assert(appState.googleCalendarAccounts[0].health.status == .needsReconnect)
         assert(appState.googleCalendarAccounts[0].health.affectedFeature == .calendarList)
+    }
+
+    /// A Keychain that can't be read right now (after wake, while locked)
+    /// says nothing of the account: no reconnect notice (#1021).
+    private static func testGoogleCalendarUnreadableKeychainIsNotReconnect() async {
+        resetDefaults()
+        let selectedCalendarIDs: Set<String> = ["primary"]
+        UserDefaults.standard.set(try! JSONEncoder().encode(Array(selectedCalendarIDs).sorted()), forKey: "google_calendar_selected_ids")
+        UserDefaults.standard.set(
+            Data(#"{"accountEmail":"user@example.com"}"#.utf8),
+            forKey: "google_calendar_connection_metadata"
+        )
+        let originalTokenLoader = AppState.googleCalendarTokenLoader
+        defer {
+            AppState.googleCalendarTokenLoader = originalTokenLoader
+        }
+        AppState.googleCalendarTokenLoader = { _, _ in
+            throw GoogleCalendarTokenStore.KeychainError(status: -25308)
+        }
+
+        let appState = makeAppState()
+        await appState.loadGoogleCalendars(force: true)
+
+        assert(!appState.googleCalendarAccounts.isEmpty)
+        assert(appState.googleCalendarAccounts[0].health.status != .needsReconnect, "an unreadable Keychain isn't a reason to reconnect")
+        assert(GoogleCalendarFetchFailure.of(GoogleCalendarTokenStore.KeychainError(status: -25308), isOnline: { true }) == .offline)
     }
 
     private static func testGoogleCalendarRefreshMarksNeedsReconnectWhenRefreshTokenIsMissing() async {

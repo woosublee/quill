@@ -126,6 +126,10 @@ enum GoogleCalendarHealthStatus: String, Codable, Equatable {
 
 /// Why a Google Calendar request failed, so being offline, or a refresh
 /// replaced by a newer one, doesn't read as a Google problem.
+/// A failure that says nothing of the account, only that this Mac can't
+/// ask right now (the Keychain locked, say): never a reason to reconnect.
+protocol GoogleCalendarTransientFailure: Error {}
+
 enum GoogleCalendarFetchFailure: Equatable {
     case cancelled
     case offline
@@ -138,6 +142,10 @@ enum GoogleCalendarFetchFailure: Equatable {
     /// works.
     static func of(_ error: Error, isOnline: () -> Bool) -> GoogleCalendarFetchFailure {
         if error is CancellationError { return .cancelled }
+        // The token couldn't be read from the Keychain right now (after
+        // wake, while locked): like offline, cached events stand in and it
+        // is tried again soon, with no reconnect notice (#1021).
+        if error is GoogleCalendarTransientFailure { return .offline }
         if let urlError = error as? URLError {
             switch urlError.code {
             case .cancelled:
