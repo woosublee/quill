@@ -330,7 +330,8 @@ final class FakeSink: NoteSyncDriveEngineSink {
     func handleSendApplied() {}
     func handleZoneDeleted() { zoneDeleted = true }
     func handleNetworkChange(isOnline: Bool) { offline = !isOnline }
-    func notesWithSyncTags() -> [UUID: Data] { tags }
+    var tagsUnreadable = false
+    func notesWithSyncTags() -> [UUID: Data]? { tagsUnreadable ? nil : tags }
     var audio: [NoteAudioPartID: NoteSyncOutgoingAudio] = [:]
     var savedParts: [NoteAudioPartID] = []
     var deletedParts: [NoteAudioPartID] = []
@@ -387,7 +388,7 @@ struct NoteSyncDriveEngineTests {
         let id = UUID()
         let applied = sink.handleFetched([NoteSyncFetched(noteID: id, payload: payload(id, title: "A"), systemFields: Data())], deletions: [])
         expect(applied.notTaken && heard == 0, "no coordinator takes nothing")
-        expect(sink.outgoing(for: id) == nil && sink.notesWithSyncTags().isEmpty, "no coordinator has nothing to send")
+        expect(sink.outgoing(for: id) == nil && sink.notesWithSyncTags() == nil, "no coordinator has nothing to send")
     }
 
     /// A sink is held weakly, so a coordinator used as one and holding its
@@ -402,10 +403,53 @@ struct NoteSyncDriveEngineTests {
         expect(engine.sink is NoteSyncDriveCoordinatorSink, "an owned adapter is kept")
     }
 
+    /// A store whose tags can't be read says nothing of whether this device
+    /// synced before: no format file is written into the folder.
+    @MainActor
+    static func testUnreadableStoreWritesNoFormat() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        sink.tagsUnreadable = true
+        let ok = await engine.run()
+        expect(!ok && drive.files.isEmpty, "an unreadable store writes nothing")
+    }
+
+    /// Once everything is deleted, no run writes a new format file before
+    /// the caller stops the engine.
+    @MainActor
+    static func testNoRunAfterDeleteAll() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        _ = try? await engine.deleteAllFromICloud()
+        let a = UUID()
+        sink.notes[a] = record(a, title: "A")
+        engine.enqueueSaves([a])
+        let ran = await engine.run()
+        expect(!ran && drive.files.isEmpty, "the emptied folder stays empty")
+    }
+
+    /// A restart from nothing reads the whole folder again without
+    /// stopping the engine.
+    @MainActor
+    static func testForgetStateReadsEverythingAgain() async {
+        let drive = FakeDrive()
+        let (engine, _) = make(drive)
+        await engine.run()
+        expect(engine.currentState.pageToken != nil, "a position after the first run")
+        engine.forgetState()
+        expect(engine.currentState.pageToken == nil && !engine.currentState.formatChecked, "everything forgotten")
+        let ok = await engine.run()
+        expect(ok && engine.currentState.formatChecked, "and read again")
+    }
+
     static func main() async {
         await testFirstRunWritesFormatAndReadsNotes()
         await testMacSinkWithoutCoordinatorTakesNothing()
         await testSinkIsHeldWeaklyUnlessOwned()
+        await testUnreadableStoreWritesNoFormat()
+        await testNoRunAfterDeleteAll()
+        await testForgetStateReadsEverythingAgain()
         await testChangesAfterFirstRun()
         await testSaveCreatesThenUpdates()
         await testConflictReportsServerCopy()

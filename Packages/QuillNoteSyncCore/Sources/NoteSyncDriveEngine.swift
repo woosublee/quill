@@ -17,8 +17,9 @@ public protocol NoteSyncDriveEngineSink: AnyObject, Sendable {
     func handleZoneDeleted() async
     func handleNetworkChange(isOnline: Bool) async
     /// Every note with a change tag, and the tag: what the store knows was
-    /// synced, so a lost engine state doesn't hide deletions elsewhere.
-    func notesWithSyncTags() async -> [UUID: Data]
+    /// synced, so a lost engine state doesn't hide deletions elsewhere. Nil
+    /// when the store can't be read: the run stops rather than guess.
+    func notesWithSyncTags() async -> [UUID: Data]?
     func outgoingAudio(for part: NoteAudioPartID) async -> NoteSyncOutgoingAudio?
     func handleAudioPartSaved(_ part: NoteAudioPartID) async
     func handleAudioSendFailures(_ failures: [NoteAudioSendFailure]) async
@@ -179,6 +180,10 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         state = Self.loadState(from: stateURL)
     }
 
+    /// Attach once, before `start`: the changes feed's position belongs to
+    /// the store behind this sink, so a store of its own gets an engine of
+    /// its own (as each app makes a new engine for every start).
+    ///
     /// The engine holds `sink` weakly, unless `owned`: then it keeps it,
     /// for an adapter that nothing else holds and that holds its
     /// coordinator weakly (never the coordinator itself, which holds the
@@ -520,7 +525,20 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         mutate { state in
             state = NoteSyncDriveEngineState()
         }
+        // Nothing runs again (`isDeletingAll` still holds runs off until
+        // here): a pass before the caller's stop would write a new format
+        // file into the emptied folder.
+        lock.withLock { isStopped = true }
         return !audioLeft
+    }
+
+    /// Starts over from nothing, as a restart after notes couldn't be saved
+    /// here asks: the changes feed, the files known, and the queue go, so
+    /// everything is read again. The engine keeps running.
+    public func forgetState() {
+        mutate { state in
+            state = NoteSyncDriveEngineState()
+        }
     }
 
     /// Returns once no run is going. Called with `isDeletingAll` set, so a
@@ -738,7 +756,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
             try await readFormat(client, file)
             return
         }
-        let hadSynced = checked ? true : await hasDriveTags()
+        let hadSynced = checked ? true : try await hasDriveTags()
         if hadSynced {
             // One more look, by listing, before reading it as deleted elsewhere.
             let everything = try await client.listAll()
@@ -776,9 +794,19 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
     /// Tags are tied to the account they were made with: a Google account
     /// change clears them (as an iCloud account change does), so a new
     /// account's empty folder isn't read as one emptied elsewhere.
-    private func hasDriveTags() async -> Bool {
-        let tags = await onSink { await $0.notesWithSyncTags() } ?? [:]
-        return tags.values.contains { NoteSyncDriveFileTag.decode($0) != nil }
+    private func hasDriveTags() async throws -> Bool {
+        try await syncTags().values.contains { NoteSyncDriveFileTag.decode($0) != nil }
+    }
+
+    /// The store's tags. A store that can't be read ends the run: read as
+    /// none, an emptied folder would get a new format file. With no sink
+    /// there is no store, and nothing fetched is taken anyway.
+    private func syncTags() async throws -> [UUID: Data] {
+        switch await onSink({ await $0.notesWithSyncTags() }) {
+        case .none: return [:]
+        case .some(nil): throw NoteSyncDriveError.notApplied
+        case .some(let tags?): return tags
+        }
     }
 
     /// Another device emptied the folder: sync stops, notes stay.
@@ -837,7 +865,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         // What this device knows was synced: its state, and the store's tags
         // (in case the state was lost).
         var known = Set(lock.withLock { state.noteFiles }.values)
-        let tagged = await onSink { await $0.notesWithSyncTags() } ?? [:]
+        let tagged = try await syncTags()
         for (id, data) in tagged where NoteSyncDriveFileTag.decode(data) != nil { known.insert(id) }
         let deletions = Array(known.subtracting(files.values))
         if !deletions.isEmpty { try await confirmFolderKept(client) }

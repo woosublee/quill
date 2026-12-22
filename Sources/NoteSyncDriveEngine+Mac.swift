@@ -56,7 +56,7 @@ final class NoteSyncDriveCoordinatorSink: NoteSyncDriveEngineSink, @unchecked Se
     func handleSendApplied() { coordinator?.handleSendApplied() }
     func handleZoneDeleted() { coordinator?.handleZoneDeleted() }
     func handleNetworkChange(isOnline: Bool) { coordinator?.handleNetworkChange(isOnline: isOnline) }
-    func notesWithSyncTags() -> [UUID: Data] { coordinator?.notesWithSyncTags() ?? [:] }
+    func notesWithSyncTags() -> [UUID: Data]? { coordinator?.notesWithSyncTags() }
     func outgoingAudio(for part: NoteAudioPartID) -> NoteSyncOutgoingAudio? { coordinator?.outgoingAudio(for: part) }
     func handleAudioPartSaved(_ part: NoteAudioPartID) async { await coordinator?.handleAudioPartSaved(part) }
     func handleAudioSendFailures(_ failures: [NoteAudioSendFailure]) { coordinator?.handleAudioSendFailures(failures) }
