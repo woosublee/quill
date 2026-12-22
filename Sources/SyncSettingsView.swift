@@ -138,7 +138,7 @@ private struct NoteSyncSettingsCard: View {
 
                 // What goes where is said once, when turning on.
                 if !controller.isEnabled, !isChoosingPlace, controller.unavailableReason == nil {
-                    Text("Keeps your notes the same on your devices. Choose iCloud or Google Drive when you turn it on.")
+                    Text("Keeps your notes the same on your devices.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -565,31 +565,37 @@ private struct NoteSyncSettingsCard: View {
         }
     }
 
-    /// The switch was flipped on: where to sync, what goes up, and the
-    /// button that turns it on (signing in to Google first for Drive).
+    /// The switch was flipped on: where to sync, in a list of its own with
+    /// a checkmark on the chosen place, then what goes up and what is
+    /// stored (turning on is the consent to it, #530), and one button that
+    /// turns it on (signing in to Google first for Drive). Turning the
+    /// switch off cancels.
     @ViewBuilder
     private var choosePlace: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Where should notes sync?")
-                .font(.callout.weight(.semibold))
-            VStack(alignment: .leading, spacing: 8) {
-                placeChoice(.iCloud, title: Text("iCloud"), detail: Text("Saved in your Apple account's iCloud."))
-                placeChoice(.googleDrive, title: Text("Google Drive"), detail: Text("Saved in your Google account's Drive."))
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Where should notes sync?")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                VStack(spacing: 0) {
+                    placeChoice(.iCloud, icon: "icloud", title: Text("iCloud"))
+                    Divider().padding(.leading, 40)
+                    placeChoice(.googleDrive, icon: "externaldrive", title: Text("Google Drive"))
+                }
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.1)))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .disabled(signIn != nil)
             }
-            .disabled(signIn != nil)
-            (turnOnSummary + Text(" ") + Text("Other devices need to choose the same place for their notes to match."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Screenshots, window titles, selected text, and AI instructions aren't uploaded. You can keep using Quill while it uploads.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            // Choosing a place and turning on is the consent to this (#530).
-            Text(chosenPlace == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                (turnOnSummary + Text(" ") + Text("Choose the same place on your other devices."))
+                Text("Screenshots, window titles, selected text, and AI instructions aren't uploaded.")
+                // Choosing a place and turning on is the consent to this (#530).
+                calendarDisclosure
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             if let reason = switchBlockedReason {
                 Label {
                     reason.foregroundStyle(.secondary)
@@ -608,7 +614,6 @@ private struct NoteSyncSettingsCard: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Button("Cancel") { cancelChoosing() }
                 Button(chosenPlace == .googleDrive ? "Sign in with Google and Turn On" : "Turn On and Upload") {
                     turnOn(chosenPlace)
                 }
@@ -617,37 +622,58 @@ private struct NoteSyncSettingsCard: View {
                     || (chosenPlace == .googleDrive && !NoteSyncDriveSetup.isConfigured))
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
     }
 
     static let driveCalendarDisclosure: LocalizedStringKey = "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your Google Drive too, in a folder only Quill can open."
 
-    private func placeChoice(_ destination: NoteSyncDestination, title: Text, detail: Text) -> some View {
+    /// What of the matched calendar events is stored. With a Google
+    /// calendar connected, every field the privacy policy lists for Google
+    /// Calendar data; otherwise the Mac's own calendars' fields.
+    @ViewBuilder
+    private var calendarDisclosure: some View {
+        if !appState.googleCalendarAccounts.isEmpty {
+            Text(chosenPlace == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)
+        } else {
+            Text("Calendar events matched to notes (title, times, and each attendee's name, email, and response) are stored too.")
+        }
+    }
+
+    private func placeChoice(_ destination: NoteSyncDestination, icon: String, title: Text) -> some View {
         Button {
             chosenPlace = destination
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: chosenPlace == destination ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(chosenPlace == destination ? Color.accentColor : .secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    title.font(.body)
-                    detail.font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                title.font(.body)
+                Spacer(minLength: 0)
+                if chosenPlace == destination {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
                 }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(chosenPlace == destination ? Color.accentColor.opacity(0.08) : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(chosenPlace == destination ? .isSelected : [])
     }
 
+    /// What goes up, in one sentence.
     private var turnOnSummary: Text {
-        let notes = noteCount == 1
-            ? Text("1 note from this Mac will upload.")
-            : Text("\(noteCount) notes from this Mac will upload.")
-        guard audioBytes > 0 else { return notes }
+        guard audioBytes > 0 else {
+            return noteCount == 1 ? Text("1 note will upload.") : Text("\(noteCount) notes will upload.")
+        }
         let size = ByteCountFormatter.string(fromByteCount: audioBytes, countStyle: .file)
-        return notes + Text(" ") + Text("This includes \(size) of audio.")
+        return noteCount == 1
+            ? Text("1 note and \(size) of audio will upload.")
+            : Text("\(noteCount) notes and \(size) of audio will upload.")
     }
 
     private func cancelChoosing() {

@@ -21559,22 +21559,6 @@
         }
       }
     },
-    "Screenshots, window titles, selected text, and AI instructions aren't uploaded. You can keep using Quill while it uploads.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Screenshots, window titles, selected text, and AI instructions aren't uploaded. You can keep using Quill while it uploads."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "스크린샷, 창 제목, 선택했던 텍스트, AI 지시문은 올리지 않아요. 올리는 동안에도 Quill을 평소처럼 쓸 수 있어요."
-          }
-        }
-      }
-    },
     "Turn On and Upload": {
       "localizations": {
         "en": {
@@ -21779,22 +21763,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "방금 전"
-          }
-        }
-      }
-    },
-    "This includes %@ of audio.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This includes %@ of audio."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "오디오 %@도 함께 올라가요."
           }
         }
       }
@@ -25543,22 +25511,6 @@
         }
       }
     },
-    "Keeps your notes the same on your devices. Choose iCloud or Google Drive when you turn it on.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keeps your notes the same on your devices. Choose iCloud or Google Drive when you turn it on."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "기기들의 노트를 같게 맞춰요. 켤 때 iCloud와 Google Drive 중에서 골라요."
-          }
-        }
-      }
-    },
     "Where should notes sync?": {
       "localizations": {
         "en": {
@@ -25603,86 +25555,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Google Drive"
-          }
-        }
-      }
-    },
-    "Saved in your Apple account's iCloud.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved in your Apple account's iCloud."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "내 Apple 계정의 iCloud에 저장해요."
-          }
-        }
-      }
-    },
-    "Saved in your Google account's Drive.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved in your Google account's Drive."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "내 Google 계정의 Drive에 저장해요."
-          }
-        }
-      }
-    },
-    "1 note from this Mac will upload.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 note from this Mac will upload."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 Mac의 노트 1개가 올라가요."
-          }
-        }
-      }
-    },
-    "%lld notes from this Mac will upload.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld notes from this Mac will upload."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 Mac의 노트 %lld개가 올라가요."
-          }
-        }
-      }
-    },
-    "Other devices need to choose the same place for their notes to match.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Other devices need to choose the same place for their notes to match."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "다른 기기도 같은 곳을 골라야 노트가 같이 맞춰져요."
           }
         }
       }
@@ -26131,6 +26003,118 @@
           "stringUnit": {
             "state": "translated",
             "value": "Google이 Quill의 접근을 거부했어요. 계속하려면 동기화를 껐다가 다시 켜면서 Google에 로그인해 주세요."
+          }
+        }
+      }
+    },
+    "Keeps your notes the same on your devices.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeps your notes the same on your devices."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기들의 노트를 같게 맞춰요."
+          }
+        }
+      }
+    },
+    "Choose the same place on your other devices.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the same place on your other devices."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기에서도 같은 곳을 골라 주세요."
+          }
+        }
+      }
+    },
+    "1 note will upload.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 note will upload."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 1개가 올라가요."
+          }
+        }
+      }
+    },
+    "%lld notes will upload.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld notes will upload."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 %lld개가 올라가요."
+          }
+        }
+      }
+    },
+    "1 note and %@ of audio will upload.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 note and %@ of audio will upload."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 1개와 오디오 %@가 올라가요."
+          }
+        }
+      }
+    },
+    "%lld notes and %@ of audio will upload.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld notes and %@ of audio will upload."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 %lld개와 오디오 %@가 올라가요."
+          }
+        }
+      }
+    },
+    "Calendar events matched to notes (title, times, and each attendee's name, email, and response) are stored too.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar events matched to notes (title, times, and each attendee's name, email, and response) are stored too."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트와 맞춘 캘린더 일정(제목, 시간, 참석자별 이름·이메일·응답)도 함께 저장돼요."
           }
         }
       }

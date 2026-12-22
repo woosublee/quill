@@ -331,7 +331,7 @@ struct SettingsLocalizationTests {
             "Turn on iCloud sync?": "iCloud 동기화를 켤까요?",
             "Upload 1 note from this Mac to iCloud. Notes from your other devices download too, and the lists merge into one.": "이 Mac의 노트 1개를 iCloud에 올려요. 다른 기기에서 올린 노트도 받아서 하나의 목록으로 합쳐요.",
             "Upload %lld notes from this Mac to iCloud. Notes from your other devices download too, and the lists merge into one.": "이 Mac의 노트 %lld개를 iCloud에 올려요. 다른 기기에서 올린 노트도 받아서 하나의 목록으로 합쳐요.",
-            "Screenshots, window titles, selected text, and AI instructions aren't uploaded. You can keep using Quill while it uploads.": "스크린샷, 창 제목, 선택했던 텍스트, AI 지시문은 올리지 않아요. 올리는 동안에도 Quill을 평소처럼 쓸 수 있어요.",
+            "Screenshots, window titles, selected text, and AI instructions aren't uploaded.": "스크린샷, 창 제목, 선택했던 텍스트, AI 지시문은 올리지 않아요.",
             "Turn On and Upload": "켜고 올리기",
             "Turn off iCloud sync?": "iCloud 동기화를 끌까요?",
             "Notes on this Mac stay. Turn Off Sync keeps notes in iCloud for your other devices. Turn Off and Delete from iCloud deletes all Quill data in iCloud: sync stops on every device, and each device keeps its notes.": "이 Mac의 노트는 그대로 남아요. 동기화만 끄면 iCloud의 노트는 다른 기기를 위해 남겨 둬요. 끄고 iCloud에서도 지우면 iCloud의 Quill 데이터를 모두 지워요. 모든 기기의 동기화가 멈추고, 각 기기의 노트는 남아요.",
@@ -339,7 +339,8 @@ struct SettingsLocalizationTests {
             "Turn Off and Delete from iCloud": "끄고 iCloud에서도 지우기",
             "Couldn't delete from iCloud": "iCloud에서 지우지 못했어요",
             "Couldn't turn on iCloud sync": "iCloud 동기화를 켜지 못했어요",
-            "This includes %@ of audio.": "오디오 %@도 함께 올라가요.",
+            "%lld notes and %@ of audio will upload.": "노트 %lld개와 오디오 %@가 올라가요.",
+            "Choose the same place on your other devices.": "다른 기기에서도 같은 곳을 골라 주세요.",
             "It can be downloaded once the device that recorded it uploads it to iCloud.": "녹음한 기기에서 iCloud로 올리면 받을 수 있어요.",
             "Waiting for upload": "업로드 대기 중",
             "Sync off": "동기화 꺼짐",
@@ -471,7 +472,7 @@ struct SettingsLocalizationTests {
         // On, the card is the status line and Sync Now; what goes to iCloud
         // is said once, when turning on. Off, one line says what it does.
         assert(!view.contains("Screenshots and window details stay on this Mac."))
-        assert(view.contains("Text(\"Keeps your notes the same on your devices. Choose iCloud or Google Drive when you turn it on.\")"))
+        assert(view.contains("Text(\"Keeps your notes the same on your devices.\")"))
         // Turning on asks where (#1007): iCloud turns on at once, Google
         // Drive signs in first; the place picks the engine.
         assert(view.contains("Text(\"Where should notes sync?\")"))
@@ -514,7 +515,14 @@ struct SettingsLocalizationTests {
         assert(view.contains("return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.syncPausedMessageKey : deleteCopy.syncPausedMessageKey)"))
         // The confirmations say how much audio goes up, and what deleting
         // from iCloud would lose.
-        assert(view.contains("(turnOnSummary + Text(\" \") + Text(\"Other devices need to choose the same place for their notes to match.\"))"))
+        assert(view.contains("(turnOnSummary + Text(\" \") + Text(\"Choose the same place on your other devices.\"))"))
+        // What is stored shows where the place is chosen: turning on is the
+        // consent (#530). With a Google calendar connected, every field the
+        // privacy policy lists for Google Calendar data.
+        assert(view.contains("if !appState.googleCalendarAccounts.isEmpty {\n            Text(chosenPlace == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)"))
+        assert(view.contains("Text(\"Screenshots, window titles, selected text, and AI instructions aren't uploaded.\")"))
+        // Turning the switch off cancels; no Cancel button in the choice.
+        assert(!view.contains("Button(\"Cancel\") { cancelChoosing() }"))
         assert(view.contains("each device keeps its notes.\")) + audioOnlyInICloudText"))
         let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
         assert(settings.contains("case .sync:\n                    SyncSettingsView()"))
