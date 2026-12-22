@@ -491,8 +491,13 @@ struct SettingsLocalizationTests {
         assert(view.contains("} else if audioOnlyInICloud != nil, controller.canCheckRecordingsInICloud {\n            Task { @MainActor in await downloadThenDelete.run(asksBeforeDownloading: true) }\n        } else {\n            turnOff(deleteFromICloud: true)"))
         assert(view.contains("case .foundRecordings?:"))
         // A check that keeps failing still leaves a way to delete.
-        assert(view.contains("if downloadThenDelete.notice == .cannotCheck {\n                Button(localizedCatalogString(NoteAudioICloudDeleteCopy.deleteWithoutRecordingsKey), role: .destructive) {"))
-        assert(view.contains("case .cannotCheck?:\n            return localizedCatalogString(NoteAudioICloudDeleteCopy.cannotCheckTitleKey)"))
+        assert(view.contains("} else {\n                    Button(localizedCatalogString(NoteAudioICloudDeleteCopy.deleteWithoutRecordingsKey), role: .destructive) {"))
+        assert(view.contains("turnsOffAfterDownloads ? NoteAudioTurnOffCopy.cannotCheckTitleKey : NoteAudioICloudDeleteCopy.cannotCheckTitleKey"))
+        // Turn Off Sync asks to download recordings that aren't here first,
+        // when a running sync can download them (#1007).
+        assert(view.contains("Button(\"Turn Off Sync\") {\n                turnOffPressed()"))
+        assert(view.contains("guard let recordings = audioOnlyInICloud, !recordings.isEmpty, controller.isEngineRunning else {\n            turnOff(deleteFromICloud: false)"))
+        assert(view.contains("if await downloadThenDelete.run(then: .turnOff) == .turnedOff {"))
         // No Optimize Storage row where sync can't be turned on at all. It
         // sits in its own Storage card on the same page, greyed with its
         // switch while sync is off.
@@ -504,8 +509,7 @@ struct SettingsLocalizationTests {
         // same alert as the other notices; the default button stays.
         assert(view.contains("case .notEnoughSpace?, .downloadFailed?, .cannotCheck?, .syncPaused?:"))
         assert(view.contains("case .syncPaused?:\n            return localizedCatalogString(NoteAudioICloudDeleteCopy.syncPausedTitleKey)"))
-        assert(view.contains("case .syncPaused?:\n            return localizedCatalogString(NoteAudioICloudDeleteCopy.syncPausedMessageKey)"))
-        assert(view.contains("Button(\"Turn Off Sync\") {\n                turnOff(deleteFromICloud: false)"))
+        assert(view.contains("return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.syncPausedMessageKey : NoteAudioICloudDeleteCopy.syncPausedMessageKey)"))
         // The confirmations say how much audio goes up, and what deleting
         // from iCloud would lose.
         assert(view.contains("(turnOnSummary + Text(\" \") + Text(\"Other devices need to choose the same place for their notes to match.\"))"))

@@ -3968,7 +3968,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         freeBytes: { [weak self] in self?.noteAudioFreeBytes() },
         download: { [weak self] id in await self?.downloadNoteAudio(noteID: id) ?? false },
         cancelDownload: { [weak self] id in self?.noteAudioDownloader.cancel(noteID: id) },
-        deleteFromICloud: { [weak self] in await self?.noteSyncController?.turnOff(deleteFromICloud: true) ?? false }
+        deleteFromICloud: { [weak self] in await self?.noteSyncController?.turnOff(deleteFromICloud: true) ?? false },
+        turnOff: { [weak self] in await self?.noteSyncController?.turnOff(deleteFromICloud: false) ?? false }
     ))
     /// Speaker labels (#190), kept in their own folder apart from the notes.
     @MainActor private(set) lazy var speakerLabels: SpeakerLabelController = {

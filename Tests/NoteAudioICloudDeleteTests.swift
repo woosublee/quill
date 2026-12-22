@@ -9,6 +9,7 @@ struct NoteAudioICloudDeleteTests {
         testSizeTextReadsInTheLocale()
         testTitleKeyFollowsTheCount()
         testCopyKeysAreTheAgreedText()
+        testTurnOffCopyKeysAreTheAgreedText()
         print("NoteAudioICloudDeleteTests passed")
     }
 
@@ -67,5 +68,21 @@ struct NoteAudioICloudDeleteTests {
         precondition(C.cannotCheckMessageKey == "Quill couldn't check which recordings are only in iCloud, so nothing was deleted.")
         precondition(C.syncPausedTitleKey == "Can't download recordings while sync is paused")
         precondition(C.syncPausedMessageKey == "Nothing was deleted from iCloud. Check the sync status above, then try again.")
+    }
+
+    static func testTurnOffCopyKeysAreTheAgreedText() {
+        typealias C = NoteAudioTurnOffCopy
+        precondition(C.titleFormatKey(count: 1) == "1 recording (about %@) isn't on this device")
+        precondition(C.titleFormatKey(count: 2) == "%lld recordings (about %@) aren't on this device")
+        precondition(C.messageKey == "While sync is off, this device can't play them. Download them first to keep them here. Transcripts and summaries stay either way.")
+        precondition(C.downloadThenTurnOffKey == "Download, Then Turn Off")
+        precondition(C.turnOffWithoutDownloadingKey == "Turn Off Without Downloading")
+        precondition(C.progressFormatKey == "Downloading recordings · %lld of %lld")
+        precondition(C.progressDetailKey == "Sync turns off once every recording is on this device.")
+        precondition(C.notEnoughSpaceMessageFormatKey == "Free up %@ more on this device, then try again. Sync is still on.")
+        precondition(C.downloadFailedMessageKey == "Sync is still on. Recordings already downloaded stay on this device. Check your internet connection and try again.")
+        precondition(C.cannotCheckTitleKey == "Couldn't check the recordings")
+        precondition(C.cannotCheckMessageKey == "Quill couldn't check which recordings aren't on this device. Sync is still on.")
+        precondition(C.syncPausedMessageKey == "Sync is still on. Check the sync status above, then try again.")
     }
 }

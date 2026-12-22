@@ -14,6 +14,10 @@ import QuillNoteSyncCore
 /// with nothing listed here: it deletes when iCloud answers safe, and
 /// stops with `.foundRecordings` when a recording turned up, so the user
 /// is asked before anything downloads.
+///
+/// `run(then: .turnOff)` is a plain Turn Off Sync keeping every recording
+/// here (#1007): the same downloads, then sync turns off. Nothing is
+/// deleted, so an empty list read after a fetch is enough: iCloud isn't asked.
 @MainActor
 final class NoteAudioDownloadThenDelete: ObservableObject {
     struct Work {
@@ -36,6 +40,14 @@ final class NoteAudioDownloadThenDelete: ObservableObject {
         var cancelDownload: @MainActor (UUID) -> Void
         /// The existing Turn Off and Delete from iCloud; false when it failed.
         var deleteFromICloud: @MainActor () async -> Bool
+        /// The existing plain Turn Off Sync; false when it failed.
+        var turnOff: @MainActor () async -> Bool
+    }
+
+    /// What the run does once every recording is here.
+    enum Ending: Equatable {
+        case delete
+        case turnOff
     }
 
     enum Phase: Equatable {
@@ -45,12 +57,16 @@ final class NoteAudioDownloadThenDelete: ObservableObject {
         /// `done` finished; `total` is `done` plus what is still only in iCloud.
         case downloading(done: Int, total: Int, current: UUID)
         case deleting
+        /// The plain turn-off, after the downloads.
+        case turningOff
     }
 
     enum Outcome: Equatable {
         case deleted
         /// The delete ran and failed; the controller's `turnOffFailure` says why.
         case deleteFailed
+        case turnedOff
+        case turnOffFailed
         case notEnoughSpace(shortBy: Int64)
         case downloadFailed
         case cannotCheck
@@ -67,12 +83,14 @@ final class NoteAudioDownloadThenDelete: ObservableObject {
     static let fetchTimeLimit: TimeInterval = 60
 
     @Published private(set) var phase: Phase = .idle
-    /// The last run's outcome when it needs saying: `.deleteFailed`,
+    /// The last run's outcome when it needs saying: `.deleteFailed`, `.turnOffFailed`,
     /// `.notEnoughSpace`, `.downloadFailed`, `.cannotCheck`, `.syncPaused`,
     /// `.foundRecordings`. Stays until dismissed,
     /// so it shows even if Settings was closed meanwhile.
     @Published private(set) var notice: Outcome?
     @Published private(set) var isRunning = false
+    /// What the running or last run ends with, for its copy.
+    @Published private(set) var ending: Ending = .delete
 
     private let work: Work
     private var cancelRequested = false
@@ -82,9 +100,10 @@ final class NoteAudioDownloadThenDelete: ObservableObject {
     }
 
     @discardableResult
-    func run(asksBeforeDownloading: Bool = false) async -> Outcome {
+    func run(asksBeforeDownloading: Bool = false, then ending: Ending = .delete) async -> Outcome {
         guard !isRunning else { return .alreadyRunning }
         isRunning = true
+        self.ending = ending
         cancelRequested = false
         notice = nil
         guard work.canDownload() else { return finish(.syncPaused) }
@@ -109,6 +128,8 @@ final class NoteAudioDownloadThenDelete: ObservableObject {
                     fetchFirst = true
                     continue
                 }
+                // Nothing is deleted: what this Mac fetched is enough.
+                if ending == .turnOff { break gathering }
                 // Still `.checking`, set for the fetch just done.
                 let verdict = await work.confirmWithICloud()
                 if cancelRequested { return finish(.cancelled) }
@@ -129,7 +150,7 @@ final class NoteAudioDownloadThenDelete: ObservableObject {
                 }
                 listed = after
             }
-            if asksBeforeDownloading { return finish(.foundRecordings) }
+            if asksBeforeDownloading && ending == .delete { return finish(.foundRecordings) }
             fetchFirst = false
             let summary = NoteAudioICloudOnlySummary(markerBytes: listed.map(\.bytes))
             if case .short(let by) = NoteAudioICloudDeletePolicy.space(
@@ -151,6 +172,11 @@ final class NoteAudioDownloadThenDelete: ObservableObject {
 
         // A backstop: every await above already checks for Cancel.
         if cancelRequested { return finish(.cancelled) }
+        if ending == .turnOff {
+            phase = .turningOff
+            let turnedOff = await work.turnOff()
+            return finish(turnedOff ? .turnedOff : .turnOffFailed)
+        }
         phase = .deleting
         let deleted = await work.deleteFromICloud()
         return finish(deleted ? .deleted : .deleteFailed)
@@ -165,7 +191,7 @@ final class NoteAudioDownloadThenDelete: ObservableObject {
         case .downloading(_, _, let current):
             cancelRequested = true
             work.cancelDownload(current)
-        case .idle, .deleting:
+        case .idle, .deleting, .turningOff:
             return
         }
     }
@@ -178,9 +204,9 @@ final class NoteAudioDownloadThenDelete: ObservableObject {
         phase = .idle
         isRunning = false
         switch outcome {
-        case .deleteFailed, .notEnoughSpace, .downloadFailed, .cannotCheck, .syncPaused, .foundRecordings:
+        case .deleteFailed, .turnOffFailed, .notEnoughSpace, .downloadFailed, .cannotCheck, .syncPaused, .foundRecordings:
             notice = outcome
-        case .deleted, .cancelled, .alreadyRunning:
+        case .deleted, .turnedOff, .cancelled, .alreadyRunning:
             break
         }
         return outcome

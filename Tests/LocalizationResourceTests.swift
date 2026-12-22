@@ -628,6 +628,18 @@ struct LocalizationResourceTests {
             NoteAudioICloudDeleteCopy.cannotCheckMessageKey,
             NoteAudioICloudDeleteCopy.syncPausedTitleKey,
             NoteAudioICloudDeleteCopy.syncPausedMessageKey,
+            NoteAudioTurnOffCopy.titleOneFormatKey,
+            NoteAudioTurnOffCopy.titleManyFormatKey,
+            NoteAudioTurnOffCopy.messageKey,
+            NoteAudioTurnOffCopy.downloadThenTurnOffKey,
+            NoteAudioTurnOffCopy.turnOffWithoutDownloadingKey,
+            NoteAudioTurnOffCopy.progressFormatKey,
+            NoteAudioTurnOffCopy.progressDetailKey,
+            NoteAudioTurnOffCopy.notEnoughSpaceMessageFormatKey,
+            NoteAudioTurnOffCopy.downloadFailedMessageKey,
+            NoteAudioTurnOffCopy.cannotCheckTitleKey,
+            NoteAudioTurnOffCopy.cannotCheckMessageKey,
+            NoteAudioTurnOffCopy.syncPausedMessageKey,
         ]
         let missing = keys.filter { key in
             let localizations = (strings[key] as? [String: Any])?["localizations"] as? [String: Any]

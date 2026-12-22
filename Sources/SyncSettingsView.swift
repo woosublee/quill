@@ -43,6 +43,8 @@ private struct NoteSyncSettingsCard: View {
     /// prompt. Nil when it can't be checked.
     @State private var audioOnlyInICloud: [NoteAudioOnlyInICloud]? = []
     @State private var isAskingAboutRecordings = false
+    /// Turn Off Sync was pressed with recordings that aren't on this Mac.
+    @State private var isAskingBeforeTurnOff = false
     @AppStorage(NoteAudioOffload.isOnKey) private var optimizesStorage = false
     /// Where sync goes while on; the last choice while off.
     @AppStorage(NoteSyncDestinationPreference.key) private var destinationRaw = NoteSyncDestination.iCloud.rawValue
@@ -178,7 +180,7 @@ private struct NoteSyncSettingsCard: View {
         }
         .confirmationDialog(usesDrive ? "Turn off Google Drive sync?" : "Turn off iCloud sync?", isPresented: $isConfirmingTurnOff, titleVisibility: .visible) {
             Button("Turn Off Sync") {
-                turnOff(deleteFromICloud: false)
+                turnOffPressed()
             }
             Button(usesDrive ? "Turn Off and Delete from Google Drive" : "Turn Off and Delete from iCloud", role: .destructive) {
                 deleteFromICloudPressed()
@@ -201,13 +203,36 @@ private struct NoteSyncSettingsCard: View {
         } message: {
             Text(localizedCatalogString(NoteAudioICloudDeleteCopy.messageKey))
         }
+        .alert(recordingsNotHereTitle, isPresented: $isAskingBeforeTurnOff) {
+            Button(localizedCatalogString(NoteAudioTurnOffCopy.downloadThenTurnOffKey)) {
+                Task { @MainActor in
+                    if await downloadThenDelete.run(then: .turnOff) == .turnedOff {
+                        await signOutOfDriveIfDone()
+                    }
+                }
+            }
+            .keyboardShortcut(.defaultAction)
+            Button(localizedCatalogString(NoteAudioTurnOffCopy.turnOffWithoutDownloadingKey)) {
+                turnOff(deleteFromICloud: false)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(localizedCatalogString(NoteAudioTurnOffCopy.messageKey))
+        }
         .alert(downloadThenDeleteNoticeTitle, isPresented: isShowingDownloadThenDeleteNotice) {
             // The way on when the check keeps failing: the same choice the
             // question about recordings only in iCloud offers.
             if downloadThenDelete.notice == .cannotCheck {
-                Button(localizedCatalogString(NoteAudioICloudDeleteCopy.deleteWithoutRecordingsKey), role: .destructive) {
-                    downloadThenDelete.dismissNotice()
-                    turnOff(deleteFromICloud: true)
+                if turnsOffAfterDownloads {
+                    Button(localizedCatalogString(NoteAudioTurnOffCopy.turnOffWithoutDownloadingKey)) {
+                        downloadThenDelete.dismissNotice()
+                        turnOff(deleteFromICloud: false)
+                    }
+                } else {
+                    Button(localizedCatalogString(NoteAudioICloudDeleteCopy.deleteWithoutRecordingsKey), role: .destructive) {
+                        downloadThenDelete.dismissNotice()
+                        turnOff(deleteFromICloud: true)
+                    }
                 }
             }
             Button("OK", role: .cancel) {
@@ -303,7 +328,10 @@ private struct NoteSyncSettingsCard: View {
             EmptyView()
         case .downloading(let done, let total, let current):
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(localizedCatalogFormat(NoteAudioICloudDeleteCopy.progressFormatKey, done + 1, total))
+                Text(localizedCatalogFormat(
+                    turnsOffAfterDownloads ? NoteAudioTurnOffCopy.progressFormatKey : NoteAudioICloudDeleteCopy.progressFormatKey,
+                    done + 1, total
+                ))
                     .font(.caption)
                     .foregroundStyle(Color.accentColor)
                 Spacer(minLength: 0)
@@ -319,7 +347,9 @@ private struct NoteSyncSettingsCard: View {
                 total: total,
                 current: current
             )
-            Text(localizedCatalogString(NoteAudioICloudDeleteCopy.progressDetailKey))
+            Text(localizedCatalogString(
+                turnsOffAfterDownloads ? NoteAudioTurnOffCopy.progressDetailKey : NoteAudioICloudDeleteCopy.progressDetailKey
+            ))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -328,7 +358,7 @@ private struct NoteSyncSettingsCard: View {
             HStack(alignment: .center, spacing: 12) {
                 ProgressView()
                     .controlSize(.small)
-                    .accessibilityLabel(usesDrive ? Text("Turn Off and Delete from Google Drive") : Text("Turn Off and Delete from iCloud"))
+                    .accessibilityLabel(runLabel)
                 Spacer(minLength: 0)
                 Button("Cancel") {
                     downloadThenDelete.cancel()
@@ -336,11 +366,28 @@ private struct NoteSyncSettingsCard: View {
                 .buttonStyle(.link)
                 .font(.caption)
             }
-        case .deleting:
+        case .deleting, .turningOff:
             ProgressView()
                 .controlSize(.small)
-                .accessibilityLabel(usesDrive ? Text("Turn Off and Delete from Google Drive") : Text("Turn Off and Delete from iCloud"))
+                .accessibilityLabel(runLabel)
         }
+    }
+
+    private var turnsOffAfterDownloads: Bool { downloadThenDelete.ending == .turnOff }
+
+    private var runLabel: Text {
+        if turnsOffAfterDownloads { return Text("Turn Off Sync") }
+        return usesDrive ? Text("Turn Off and Delete from Google Drive") : Text("Turn Off and Delete from iCloud")
+    }
+
+    private var recordingsNotHereTitle: String {
+        guard let recordings = audioOnlyInICloud, !recordings.isEmpty else { return "" }
+        let summary = NoteAudioICloudOnlySummary(markerBytes: recordings.map(\.bytes))
+        let size = sizeText(summary.bytes)
+        let key = NoteAudioTurnOffCopy.titleFormatKey(count: summary.count)
+        return summary.count == 1
+            ? localizedCatalogFormat(key, size)
+            : localizedCatalogFormat(key, summary.count, size)
     }
 
     private var recordingsOnlyInICloudTitle: String {
@@ -374,28 +421,34 @@ private struct NoteSyncSettingsCard: View {
         case .syncPaused?:
             return localizedCatalogString(NoteAudioICloudDeleteCopy.syncPausedTitleKey)
         case .cannotCheck?:
-            return localizedCatalogString(NoteAudioICloudDeleteCopy.cannotCheckTitleKey)
+            return localizedCatalogString(
+                turnsOffAfterDownloads ? NoteAudioTurnOffCopy.cannotCheckTitleKey : NoteAudioICloudDeleteCopy.cannotCheckTitleKey
+            )
         default:
             return localizedCatalogString(NoteAudioICloudDeleteCopy.downloadFailedTitleKey)
         }
     }
 
     private var downloadThenDeleteNoticeMessage: String {
+        let turnsOff = turnsOffAfterDownloads
         switch downloadThenDelete.notice {
         case .notEnoughSpace(let shortBy)?:
-            return localizedCatalogFormat(NoteAudioICloudDeleteCopy.notEnoughSpaceMessageFormatKey, sizeText(shortBy))
+            return localizedCatalogFormat(
+                turnsOff ? NoteAudioTurnOffCopy.notEnoughSpaceMessageFormatKey : NoteAudioICloudDeleteCopy.notEnoughSpaceMessageFormatKey,
+                sizeText(shortBy)
+            )
         case .cannotCheck?:
-            return localizedCatalogString(NoteAudioICloudDeleteCopy.cannotCheckMessageKey)
+            return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.cannotCheckMessageKey : NoteAudioICloudDeleteCopy.cannotCheckMessageKey)
         case .syncPaused?:
-            return localizedCatalogString(NoteAudioICloudDeleteCopy.syncPausedMessageKey)
+            return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.syncPausedMessageKey : NoteAudioICloudDeleteCopy.syncPausedMessageKey)
         default:
-            return localizedCatalogString(NoteAudioICloudDeleteCopy.downloadFailedMessageKey)
+            return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.downloadFailedMessageKey : NoteAudioICloudDeleteCopy.downloadFailedMessageKey)
         }
     }
 
     private func followUp(_ notice: NoteAudioDownloadThenDelete.Outcome?) {
         switch notice {
-        case .deleteFailed?:
+        case .deleteFailed?, .turnOffFailed?:
             downloadThenDelete.dismissNotice()
             turnOffFailed = true
         case .foundRecordings?:
@@ -467,8 +520,8 @@ private struct NoteSyncSettingsCard: View {
         }
         if recordingsOnlyInPlace > 0 {
             return usesDrive
-                ? Text("Some recordings are only in Google Drive, not on this Mac. To move, turn sync on with Google Drive and download them first.")
-                : Text("Some recordings are only in iCloud, not on this Mac. To move, turn sync on with iCloud and download them first.")
+                ? Text("Some recordings are only in Google Drive, not on this Mac. To move, turn sync on with Google Drive, then turn it off with Download, Then Turn Off.")
+                : Text("Some recordings are only in iCloud, not on this Mac. To move, turn sync on with iCloud, then turn it off with Download, Then Turn Off.")
         }
         return nil
     }
@@ -704,6 +757,23 @@ private struct NoteSyncSettingsCard: View {
         }
         DispatchQueue.main.async {
             isAskingAboutRecordings = true
+        }
+    }
+
+    /// Turn Off Sync keeps everything where it syncs, but recordings that
+    /// aren't on this Mac can't be played or downloaded while sync is off:
+    /// with any listed, and a running sync to download them with, it asks
+    /// whether to download them first (#1007).
+    private func turnOffPressed() {
+        audioOnlyInICloud = controller.recordingsOnlyInICloud
+        guard let recordings = audioOnlyInICloud, !recordings.isEmpty, controller.isEngineRunning else {
+            turnOff(deleteFromICloud: false)
+            return
+        }
+        // The dialog is still closing; an alert presented in the same turn
+        // can be dropped.
+        DispatchQueue.main.async {
+            isAskingBeforeTurnOff = true
         }
     }
 
