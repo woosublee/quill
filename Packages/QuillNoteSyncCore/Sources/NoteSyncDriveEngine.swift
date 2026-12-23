@@ -266,6 +266,15 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         fetchNow()
     }
 
+    /// Saves the notes whose copies were merged, each to its kept file. A
+    /// note whose delete is queued isn't saved: the delete goes on, and
+    /// removes every copy.
+    private func enqueueMergedSaves(_ ids: [UUID]) {
+        let deleting = Set(state.pendingDeletes)
+        let saves = ids.filter { !deleting.contains($0) }
+        if !saves.isEmpty { enqueueSaves(saves) }
+    }
+
     public func enqueueDeletes(_ ids: [UUID]) {
         mutate { state in
             for id in ids {
@@ -889,7 +898,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
             state.extraCopies = merged
         }
         // Each merged note is saved to its kept file; the copies go after.
-        if !merged.isEmpty { enqueueSaves(Array(merged.keys)) }
+        if !merged.isEmpty { enqueueMergedSaves(Array(merged.keys)) }
     }
 
     /// The second copies the coordinator merged: one of a note it skipped
@@ -968,7 +977,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
                 Self.reconcile(&state.extraCopies, files: files)
                 if next == nil, let newToken = page.newStartPageToken { state.pageToken = newToken }
             }
-            if !merged.isEmpty { enqueueSaves(Array(merged.keys)) }
+            if !merged.isEmpty { enqueueMergedSaves(Array(merged.keys)) }
             guard let next else { return }
             pageToken = next
         }

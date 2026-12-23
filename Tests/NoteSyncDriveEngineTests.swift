@@ -491,6 +491,7 @@ struct NoteSyncDriveEngineTests {
         await testCopyThatBecameTheOnlyOneStays()
         await testReplacedInOnePageKeepsTheNote()
         await testFindReadsEveryPage()
+        await testAQueuedDeleteOutlastsAMergeOfCopies()
         await testDeleteAllStoppedAfterTheFormatWaits()
         await testNotTakenFetchComesAgain()
         await testNotTakenDeletionComesAgain()
@@ -1087,6 +1088,24 @@ struct NoteSyncDriveEngineTests {
         engine2.enqueueDeletes([a])
         await engine2.run()
         expect(!drive.files.values.contains { $0.name == name }, "a delete removes the copies on every page")
+    }
+
+    /// A note deleted here whose delete is still queued, with second copies
+    /// in Drive: the merge of the copies doesn't drop the delete, and every
+    /// copy goes (#1026).
+    @MainActor
+    static func testAQueuedDeleteOutlastsAMergeOfCopies() async {
+        let drive = FakeDrive()
+        let (first, _) = make(drive)
+        await first.run()
+        first.stop(forgetState: false)
+        let a = UUID()
+        let name = NoteSyncDriveLayout.noteFileName(a)
+        for id in ["f001", "f002", "f003"] { _ = drive.put(name, content: payload(a, title: id), id: id) }
+        let (engine, _) = make(drive)
+        engine.enqueueDeletes([a])
+        await engine.run()
+        expect(!drive.files.values.contains { $0.name == name }, "every copy of the deleted note goes")
     }
 
     @MainActor
