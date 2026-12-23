@@ -98,6 +98,9 @@ final class NoteSyncController: ObservableObject {
     static let leftoverScanInterval: TimeInterval = 24 * 60 * 60
 
     @Published private(set) var status: NoteSyncStatus = .off
+    /// Notes this Mac still sends, and notes the engine is about to read.
+    @Published private var sendingCount = 0
+    @Published private var comingNotes: Set<UUID> = []
     @Published private(set) var isEnabled: Bool
     @Published private(set) var isTurningOn = false
     @Published private(set) var isSyncingNow = false
@@ -110,6 +113,12 @@ final class NoteSyncController: ObservableObject {
     @Published private(set) var audioLeftOnlyInOtherAccounts = false
     let unavailableReason: NoteSyncUnavailableReason?
     var onRemoteChange: ((NoteSyncRemoteChange) -> Void)?
+
+    /// Notes going up and coming down (#1032). `downloading`: the notes whose
+    /// recordings download now; one whose text also comes counts once.
+    func traffic(downloading: Set<UUID>) -> NoteSyncTraffic {
+        NoteSyncTraffic(up: sendingCount, down: comingNotes.union(downloading).count)
+    }
 
     /// With sync on, a purge here can send a delete to iCloud, so each
     /// note's iCloud copy is checked first (#562); while no engine runs,
@@ -823,6 +832,11 @@ final class NoteSyncController: ObservableObject {
         coordinator.onStatusChange = { [weak self] status in
             self?.coordinatorStatusChanged(status)
         }
+        coordinator.onTrafficChange = { [weak self, weak coordinator] in
+            guard let self, let coordinator, self.coordinator === coordinator else { return }
+            self.sendingCount = coordinator.sendingCount
+            self.comingNotes = coordinator.comingNotes
+        }
         coordinator.onNeedsFullRefetch = { [weak self] in
             // Restart after the engine's current event returns.
             DispatchQueue.main.async { self?.startOver() }
@@ -881,6 +895,8 @@ final class NoteSyncController: ObservableObject {
         engine?.stop(forgetState: forgetState)
         engine = nil
         coordinator = nil
+        sendingCount = 0
+        comingNotes = []
     }
 
     private func coordinatorStatusChanged(_ newStatus: NoteSyncStatus) {

@@ -11,6 +11,7 @@ struct NoteSyncControllerTests {
         testAvailabilityDecision()
         testStartsOffAndStaysOffWhenUnavailable()
         testTurnOnUploadsEverySyncableNote()
+        testTrafficCountsNotesAndRecordingsComing()
         testRelaunchResumesWithoutUploadingAgain()
         testTurnOffKeepsNotesAndForgetsEngineState()
         testTurnOffAndDeleteFromICloud()
@@ -202,6 +203,7 @@ struct NoteSyncControllerTests {
         func enqueueAudioDeletes(_ parts: [NoteAudioPartID]) {}
         func pendingAudioSaves() -> [NoteAudioPartID] { [] }
         func pendingAudioDeletes() -> [NoteAudioPartID] { [] }
+        func pendingNoteSaves() -> [UUID] { saves }
         func pendingNoteDeletes() -> [UUID] { deletes }
         var pendingCount = 0
         func pendingChangeCount() -> Int { pendingCount }
@@ -346,7 +348,23 @@ struct NoteSyncControllerTests {
         precondition(expectation { await controller.turnOn() })
         precondition(controller.isEnabled && defaults.bool(forKey: NoteSyncController.enabledKey))
         precondition(engine()?.started == 1 && Set(engine()?.saves ?? []) == Set(store.ids))
-        precondition(controller.status == .uploading(done: 0, total: 2))
+        precondition(controller.status == .uploading)
+        precondition(controller.traffic(downloading: []) == NoteSyncTraffic(up: 2, down: 0))
+    }
+
+    /// Down is the notes coming and the recordings downloading, each note
+    /// once (#1032); it goes when sync turns off.
+    @MainActor
+    static func testTrafficCountsNotesAndRecordingsComing() {
+        let (controller, store, engine, _) = make(enabled: true)
+        store.ids = []
+        controller.attach(store: store)
+        precondition(controller.traffic(downloading: []).isEmpty)
+        let a = UUID(), b = UUID()
+        engine()?.coordinator?.handleNotesComing([a, b])
+        precondition(controller.traffic(downloading: [b, UUID()]) == NoteSyncTraffic(up: 0, down: 3))
+        precondition(expectation { _ = await controller.turnOff(deleteFromICloud: false) })
+        precondition(controller.traffic(downloading: []).isEmpty)
     }
 
     @MainActor

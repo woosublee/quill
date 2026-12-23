@@ -316,6 +316,9 @@ final class FakeSink: NoteSyncDriveEngineSink {
         for id in deletions { notes[id] = nil }
         return change
     }
+    /// Each count of coming notes the engine told.
+    var coming: [Int] = []
+    func handleNotesComing(_ ids: Set<UUID>) { coming.append(ids.count) }
     func handleFetchFinished(pending: Int) {}
     func outgoing(for id: UUID) -> NoteSyncOutgoing? {
         notes[id].map { NoteSyncOutgoing(record: $0, systemFields: tags[id]) }
@@ -458,6 +461,7 @@ struct NoteSyncDriveEngineTests {
         testFetchIntervals()
         await testNoRunAfterDeleteAll()
         await testForgetStateReadsEverythingAgain()
+        await testComingNotesAreCounted()
         await testChangesAfterFirstRun()
         await testSaveCreatesThenUpdates()
         await testConflictReportsServerCopy()
@@ -530,6 +534,45 @@ struct NoteSyncDriveEngineTests {
         expect(NoteSyncDriveFileTag.decode(sink.tags[a]) == NoteSyncDriveFileTag(fileID: fileA, version: 1), "tag names the file and version")
         expect(engine.currentState.pageToken != nil && engine.currentState.formatChecked, "token and format saved")
         expect(drive.files.values.contains { $0.name == "photo.jpg" }, "unknown files left alone")
+    }
+
+    /// Notes to read are counted from Drive's listing (#1032); what this
+    /// device wrote itself, a quiet run, and a relaunch aren't coming notes.
+    @MainActor
+    static func testComingNotesAreCounted() async {
+        let drive = FakeDrive()
+        let ids = [UUID(), UUID(), UUID()]
+        let files = ids.map { drive.put(NoteSyncDriveLayout.noteFileName($0), content: payload($0, title: "N")) }
+        let url = stateURL()
+        let (engine, sink) = make(drive, url: url)
+        await engine.run()
+        expect(sink.coming == [3, 2, 1, 0], "counted down as they are read: \(sink.coming)")
+        sink.coming = []
+        let own = UUID()
+        sink.notes[own] = record(own, title: "Own")
+        engine.enqueueSaves([own])
+        await engine.run()
+        await engine.run()
+        expect(sink.saved == [own] && sink.coming.isEmpty, "this device's own save isn't coming: \(sink.coming)")
+        drive.change(files[0], content: payload(ids[0], title: "Elsewhere"))
+        await engine.run()
+        expect(sink.coming == [1, 0], "another device's change is: \(sink.coming)")
+        // The whole folder read again: every version is known.
+        sink.coming = []
+        engine.forgetState()
+        await engine.run()
+        expect(sink.coming.isEmpty, "reading again what is here isn't coming: \(sink.coming)")
+        // A relaunch knows them from the store's tags.
+        engine.stop(forgetState: true)
+        let again = NoteSyncDriveEngine(stateURL: url, transport: drive, tokens: FakeTokens(drive: drive))
+        again.attach(sink: sink)
+        await again.run()
+        expect(sink.coming.isEmpty, "nor after a relaunch: \(sink.coming)")
+        // A read that fails doesn't leave a count behind.
+        drive.change(files[1], content: payload(ids[1], title: "Again"))
+        sink.refuses = true
+        await again.run()
+        expect(sink.coming.last == 0, "the count ends with the read")
     }
 
     @MainActor

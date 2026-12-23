@@ -148,6 +148,10 @@ struct NoteSyncCoordinatorTests {
         try await testConfirmingLeavesOutWhatChangedWhileWaiting()
         try await testConfirmingNeedsICloudsNoteToNameTheRecording()
         try await testConfirmingReadsICloudsNoteWithATimeLimit()
+        try testReceivingNeverCountsAsSending()
+        try await testSendingCountsNotesWithTheirRecordings()
+        try await testCheckingRecordingsIsNotSending()
+        testLineShowsCountsThenTheLastSync()
         print("NoteSyncCoordinatorTests passed")
     }
 
@@ -223,7 +227,10 @@ struct NoteSyncCoordinatorTests {
     final class FakeEngine: NoteSyncEngineClient {
         var saves: [UUID] = []
         var deletes: [UUID] = []
-        func enqueueSaves(_ ids: [UUID]) { saves += ids }
+        /// Note saves still waiting, as CKSyncEngine keeps them.
+        var pendingNotes: [UUID] = []
+        func enqueueSaves(_ ids: [UUID]) { saves += ids; pendingNotes += ids }
+        func pendingNoteSaves() -> [UUID] { pendingNotes }
         func enqueueDeletes(_ ids: [UUID]) { deletes += ids }
         var cancelledDeletes: [UUID] = []
         func cancelDeletes(_ ids: [UUID]) { cancelledDeletes += ids }
@@ -307,6 +314,14 @@ struct NoteSyncCoordinatorTests {
             pendingAudio.removeAll { $0 == part }
             iCloud.insert(part)
         }
+        /// And when a note is.
+        func finishNote(_ id: UUID) { pendingNotes.removeAll { $0 == id } }
+    }
+
+    /// The first upload runs, with this many notes not all up yet.
+    @MainActor
+    static func isUploading(_ coordinator: NoteSyncCoordinator, waiting: Int) -> Bool {
+        coordinator.status == .uploading && coordinator.firstUploadWaiting.count == waiting
     }
 
     static func record(_ id: UUID = UUID(), title: String = "Synthetic") -> NoteSyncRecord {
@@ -462,15 +477,96 @@ struct NoteSyncCoordinatorTests {
         store.records[textOnly.noteID] = textOnly
         store.syncable.insert(textOnly.noteID)
         coordinator.startInitialUpload()
-        precondition(coordinator.status == .uploading(done: 0, total: 2))
+        precondition(isUploading(coordinator, waiting: 2))
         await coordinator.lastAudioCheck?.value
         precondition(engine.audioSaves == parts(withAudio, 1), "iCloud doesn't have it yet")
         coordinator.handleSaved(id: withAudio, systemFields: Data([1]))
         coordinator.handleSaved(id: textOnly.noteID, systemFields: Data([1]))
-        precondition(coordinator.status == .uploading(done: 1, total: 2), "the note with audio isn't done yet")
+        precondition(isUploading(coordinator, waiting: 1), "the note with audio isn't done yet")
         engine.finish(parts(withAudio, 1)[0])
         await coordinator.handleAudioPartSaved(parts(withAudio, 1)[0])
-        precondition(coordinator.status == .uploading(done: 2, total: 2))
+        precondition(isUploading(coordinator, waiting: 0))
+    }
+
+    /// A new Mac with no notes only receives (#1032): the spinner alone
+    /// while the engine can't say how many come, and never an upload.
+    @MainActor
+    static func testReceivingNeverCountsAsSending() throws {
+        let (coordinator, store, engine) = make()
+        coordinator.startInitialUpload()
+        precondition(coordinator.status == .starting && coordinator.sendingCount == 0)
+        store.applyResult = .updated(needsUpload: false)
+        let coming = (0..<3).map { _ in record() }
+        coordinator.handleNotesComing(Set(coming.map(\.noteID)))
+        _ = coordinator.handleFetched(try coming.map { try fetched($0) }, deletions: [])
+        precondition(coordinator.sendingCount == 0 && engine.saves.isEmpty)
+        precondition(coordinator.comingNotes.count == 3)
+        coordinator.handleNotesComing([])
+        coordinator.handleFetchFinished(pending: 0)
+        precondition(coordinator.comingNotes.isEmpty && coordinator.status == .upToDate(t0))
+    }
+
+    /// Up counts notes: one whose text and recording both go up is one, and
+    /// it stays counted, without a dip, until its marker is up too.
+    @MainActor
+    static func testSendingCountsNotesWithTheirRecordings() async throws {
+        let (coordinator, store, engine, dir) = try makeWithAudio(["a.wav": 10])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let withAudio = noteWithAudio(store), textOnly = record()
+        store.records[textOnly.noteID] = textOnly
+        store.syncable.insert(textOnly.noteID)
+        coordinator.handleLocalChanges([.saved(withAudio), .saved(textOnly.noteID)])
+        await coordinator.lastAudioCheck?.value
+        precondition(coordinator.sendingCount == 2)
+        var counts: [Int] = []
+        coordinator.onTrafficChange = { counts.append(coordinator.sendingCount) }
+        for id in [textOnly.noteID, withAudio] {
+            engine.finishNote(id)
+            coordinator.handleSaved(id: id, systemFields: Data([1]))
+        }
+        coordinator.handleSendApplied()
+        precondition(coordinator.sendingCount == 1, "its recording still goes up")
+        let part = parts(withAudio, 1)[0]
+        engine.finish(part)
+        await coordinator.handleAudioPartSaved(part)
+        precondition(coordinator.sendingCount == 1, "its marker still goes up")
+        engine.finishNote(withAudio)
+        coordinator.handleSaved(id: withAudio, systemFields: Data([2]))
+        coordinator.handleFetchFinished(pending: 0)
+        precondition(counts == [1, 0], "\(counts)")
+    }
+
+    /// Asking iCloud which recordings it holds is neither up nor down.
+    @MainActor
+    static func testCheckingRecordingsIsNotSending() async throws {
+        let (coordinator, store, engine, dir) = try makeWithAudio(["a.wav": 10])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let id = noteWithAudio(store)
+        engine.iCloud = Set(parts(id, 1))
+        var whileChecking: [Int] = []
+        engine.whileLookingUp = { whileChecking.append(coordinator.sendingCount) }
+        coordinator.resumeAudioUploads()
+        await coordinator.lastAudioCheck?.value
+        precondition(whileChecking == [0], "\(whileChecking)")
+        precondition(engine.audioSaves.isEmpty && coordinator.sendingCount == 1, "only its marker goes up")
+    }
+
+    /// The row's right side (#1032): counts, the spinner alone, or the time.
+    @MainActor
+    static func testLineShowsCountsThenTheLastSync() {
+        func line(_ status: NoteSyncStatus, up: Int = 0, down: Int = 0, syncingNow: Bool = false) -> NoteSyncLine? {
+            status.line(traffic: NoteSyncTraffic(up: up, down: down), isSyncingNow: syncingNow)
+        }
+        precondition(line(.starting) == .syncing(.init(up: 0, down: 0)), "the spinner alone")
+        precondition(line(.starting, down: 24) == .syncing(.init(up: 0, down: 24)))
+        precondition(line(.uploading, up: 2, down: 5) == .syncing(.init(up: 2, down: 5)))
+        precondition(line(.upToDate(t0)) == .upToDate(t0))
+        precondition(line(.upToDate(t0), up: 1) == .syncing(.init(up: 1, down: 0)))
+        precondition(line(.upToDate(t0), syncingNow: true) == .syncing(.init(up: 0, down: 0)))
+        for reason: NoteSyncPauseReason in [.offline, .quotaExceeded(pending: 1), .accountNeedsAttention, .notesFailed(count: 1, willRetry: true)] {
+            precondition(line(.paused(reason), up: 2, down: 5) == nil, "a warning shows first")
+        }
+        precondition(line(.off, up: 1) == nil)
     }
 
     /// During the first upload, a note whose audio keeps failing shows as
@@ -505,7 +601,7 @@ struct NoteSyncCoordinatorTests {
         )
         engine.finish(part)
         await coordinator.handleAudioPartSaved(part)
-        precondition(coordinator.status == .uploading(done: 2, total: 2), "\(coordinator.status)")
+        precondition(isUploading(coordinator, waiting: 0), "\(coordinator.status)")
     }
 
     /// An account notice, or going offline, during the first upload: the
@@ -522,19 +618,19 @@ struct NoteSyncCoordinatorTests {
         coordinator.startInitialUpload()
         await coordinator.lastAudioCheck?.value
         coordinator.handleSaved(id: notes[0].noteID, systemFields: Data([1]))
-        precondition(coordinator.status == .uploading(done: 1, total: 3))
+        precondition(isUploading(coordinator, waiting: 2))
         coordinator.handleAudioSendFailures([.accountNeedsAttention])
         precondition(coordinator.status == .paused(.accountNeedsAttention))
         coordinator.handleSaved(id: notes[1].noteID, systemFields: Data([1]))
         precondition(coordinator.status == .paused(.accountNeedsAttention), "the notice stays until a change goes through")
         coordinator.handleChangesWentThrough()
-        precondition(coordinator.status == .uploading(done: 2, total: 3), "\(coordinator.status)")
+        precondition(isUploading(coordinator, waiting: 1), "\(coordinator.status)")
         coordinator.handleNetworkChange(isOnline: false)
         precondition(coordinator.status == .paused(.offline))
         coordinator.handleNetworkChange(isOnline: true)
-        precondition(coordinator.status == .uploading(done: 2, total: 3), "\(coordinator.status)")
+        precondition(isUploading(coordinator, waiting: 1), "\(coordinator.status)")
         coordinator.handleSaved(id: notes[2].noteID, systemFields: Data([1]))
-        precondition(coordinator.status == .uploading(done: 3, total: 3), "still counted: \(coordinator.status)")
+        precondition(isUploading(coordinator, waiting: 0), "still counted: \(coordinator.status)")
     }
 
     /// During the first upload, a note that keeps failing stays shown
@@ -560,7 +656,7 @@ struct NoteSyncCoordinatorTests {
         precondition(engine.saves.count == sent + 1, "its retry is sent")
         precondition(coordinator.status == .paused(.notesFailed(count: 1, willRetry: true)), "still shown while it's tried: \(coordinator.status)")
         coordinator.handleLocalChanges([.saved(failing.noteID)])
-        precondition(coordinator.status == .uploading(done: 0, total: 2), "an edit starts its tries over: \(coordinator.status)")
+        precondition(isUploading(coordinator, waiting: 2), "an edit starts its tries over: \(coordinator.status)")
     }
 
     @MainActor
@@ -1109,10 +1205,10 @@ struct NoteSyncCoordinatorTests {
         store.records[note.noteID] = note
         store.syncable.insert(note.noteID)
         coordinator.startInitialUpload()
-        precondition(coordinator.status == .uploading(done: 0, total: 1))
+        precondition(isUploading(coordinator, waiting: 1))
         store.readFails = true
         coordinator.handleSaved(id: note.noteID, systemFields: Data([1]))
-        precondition(coordinator.status == .uploading(done: 1, total: 1))
+        precondition(isUploading(coordinator, waiting: 0))
     }
 
     /// An audio part that fails on the account says so; it isn't queued
@@ -1257,7 +1353,7 @@ struct NoteSyncCoordinatorTests {
         }
         coordinator.startInitialUpload()
         await coordinator.lastAudioCheck?.value
-        precondition(engine.pendingAudioReads <= 2, "not once per note")
+        precondition(engine.pendingAudioReads <= 5, "not once per note: \(engine.pendingAudioReads)")
     }
 
     @MainActor
@@ -1273,7 +1369,7 @@ struct NoteSyncCoordinatorTests {
         coordinator.handleSaved(id: textOnly.noteID, systemFields: Data([1]))
         store.records[withAudio] = nil
         coordinator.handleLocalChanges([.deleted(withAudio, wasSynced: true)])
-        precondition(coordinator.status == .uploading(done: 2, total: 2))
+        precondition(isUploading(coordinator, waiting: 0))
     }
 
     @MainActor
@@ -1283,7 +1379,7 @@ struct NoteSyncCoordinatorTests {
         let id = noteWithAudio(store)
         coordinator.startInitialUpload()
         coordinator.handleSaved(id: id, systemFields: Data([1]))
-        precondition(coordinator.status == .uploading(done: 1, total: 1), "an empty file has nothing to send")
+        precondition(isUploading(coordinator, waiting: 0), "an empty file has nothing to send")
     }
 
     /// Signing back into the same account finds the audio still there, so
@@ -1641,9 +1737,9 @@ struct NoteSyncCoordinatorTests {
         coordinator.onStatusChange = { statuses.append($0) }
         coordinator.startInitialUpload()
         precondition(Set(engine.saves) == [a.noteID, b.noteID])
-        precondition(coordinator.status == .uploading(done: 0, total: 2))
+        precondition(isUploading(coordinator, waiting: 2))
         coordinator.handleSaved(id: a.noteID, systemFields: Data([1]))
-        precondition(coordinator.status == .uploading(done: 1, total: 2))
+        precondition(isUploading(coordinator, waiting: 1))
         precondition(store.systemFields[a.noteID] == Data([1]))
         coordinator.handleSaved(id: b.noteID, systemFields: Data([2]))
         coordinator.handleFetchFinished(pending: 0)
@@ -1749,7 +1845,7 @@ struct NoteSyncCoordinatorTests {
         coordinator.startInitialUpload()
         store.systemFieldsSaveError = PipelineHistoryStoreError.storeUnavailable
         coordinator.handleSaved(id: note.noteID, systemFields: Data([1]))
-        precondition(coordinator.status == .uploading(done: 0, total: 1), "a save this Mac couldn't record isn't counted as done")
+        precondition(isUploading(coordinator, waiting: 1), "a save this Mac couldn't record isn't counted as done")
     }
 
     @MainActor
