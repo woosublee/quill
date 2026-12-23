@@ -353,36 +353,36 @@
         }
       }
     },
-    "Some recordings are only in Google Drive, not on this Mac. To move, turn sync on with Google Drive, then turn it off with Download, Then Turn Off.": {
+    "Some recordings are only in Google Drive, not on this device. To move, turn sync on with Google Drive, then turn it off with Download, Then Turn Off.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Some recordings are only in Google Drive, not on this Mac. To move, turn sync on with Google Drive, then turn it off with Download, Then Turn Off."
+            "value": "Some recordings are only in Google Drive, not on this device. To move, turn sync on with Google Drive, then turn it off with Download, Then Turn Off."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "일부 녹음이 이 Mac에는 없고 Google Drive에만 있어요. 옮기려면 Google Drive로 동기화를 켠 뒤, 끌 때 \"받은 뒤 끄기\"를 고르세요."
+            "value": "일부 녹음이 이 기기에는 없고 Google Drive에만 있어요. 옮기려면 Google Drive로 동기화를 켠 뒤, 끌 때 \"받은 뒤 끄기\"를 고르세요."
           }
         }
       }
     },
-    "Some recordings are only in iCloud, not on this Mac. To move, turn sync on with iCloud, then turn it off with Download, Then Turn Off.": {
+    "Some recordings are only in iCloud, not on this device. To move, turn sync on with iCloud, then turn it off with Download, Then Turn Off.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Some recordings are only in iCloud, not on this Mac. To move, turn sync on with iCloud, then turn it off with Download, Then Turn Off."
+            "value": "Some recordings are only in iCloud, not on this device. To move, turn sync on with iCloud, then turn it off with Download, Then Turn Off."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "일부 녹음이 이 Mac에는 없고 iCloud에만 있어요. 옮기려면 iCloud로 동기화를 켠 뒤, 끌 때 \"받은 뒤 끄기\"를 고르세요."
+            "value": "일부 녹음이 이 기기에는 없고 iCloud에만 있어요. 옮기려면 iCloud로 동기화를 켠 뒤, 끌 때 \"받은 뒤 끄기\"를 고르세요."
           }
         }
       }

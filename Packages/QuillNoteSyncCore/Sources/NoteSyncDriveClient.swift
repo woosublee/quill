@@ -190,3 +190,41 @@ public struct DriveClient: Sendable {
         }
     }
 }
+
+/// What became of what a Turn Off and Delete left behind.
+public enum NoteSyncLeftoverAudio: Equatable, Sendable {
+    case deleted
+    /// Not this device's to delete any more: the place holds notes again
+    /// (another device turned sync on there and uses it).
+    case inUse
+    /// The place couldn't be reached, or something couldn't be deleted.
+    case failed
+}
+
+extension DriveClient {
+    /// Deletes again what an unfinished Turn Off and Delete left in Drive,
+    /// while sync is off: recordings, and notes too, since the format file
+    /// went first. Left alone once the folder holds a format file again:
+    /// another device turned sync on there and may use it. Every file is
+    /// tried even after one fails; one already gone counts as deleted.
+    public func deleteLeftovers() async -> NoteSyncLeftoverAudio {
+        let files: [NoteSyncDriveLayout.File]
+        do {
+            files = try await listAll()
+        } catch {
+            return .failed
+        }
+        let items = files.map { (file: $0, item: NoteSyncDriveLayout.item(of: $0)) }
+        if items.contains(where: { $0.item == .format }) { return .inUse }
+        var failed = false
+        for entry in items where entry.item != nil {
+            do {
+                try await delete(fileID: entry.file.id)
+            } catch NoteSyncDriveError.drive(.notFound) {
+            } catch {
+                failed = true
+            }
+        }
+        return failed ? .failed : .deleted
+    }
+}

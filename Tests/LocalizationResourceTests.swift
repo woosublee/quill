@@ -644,7 +644,7 @@ struct LocalizationResourceTests {
             [copy.titleOneFormatKey, copy.titleManyFormatKey, copy.messageKey, copy.progressFormatKey,
              copy.progressDetailKey, copy.notEnoughSpaceMessageFormatKey, copy.downloadFailedMessageKey,
              copy.cannotCheckTitleKey, copy.cannotCheckMessageKey, copy.syncPausedMessageKey]
-        }
+        } + NoteSyncPlaceMove.allCopyKeys + NoteSyncDriveCopy.allKeys
         let missing = keys.filter { key in
             let localizations = (strings[key] as? [String: Any])?["localizations"] as? [String: Any]
             return ["en", "ko"].contains { language in
