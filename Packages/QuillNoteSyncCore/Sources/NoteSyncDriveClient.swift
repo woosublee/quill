@@ -207,7 +207,9 @@ extension DriveClient {
     /// went first and a device turning sync on would read them back. Left
     /// alone once the folder holds a format file again: another device
     /// turned sync on there and uses it. The folder is listed again before
-    /// the notes, so one turned on meanwhile keeps them. Every file is
+    /// the notes, and the format file looked for again before each note,
+    /// so one turned on meanwhile keeps them (all but the one being
+    /// deleted then: Drive has no delete that checks first). Every file is
     /// tried even after one fails; one already gone counts as deleted. A
     /// note left counts as a failure too, so it is tried again before sync
     /// turns on.
@@ -217,7 +219,12 @@ extension DriveClient {
             switch await leftovers(kind) {
             case .unreachable: return .failed
             case .inUse: return .inUse
-            case .files(let files): if await deleteAll(files) { failed = true }
+            case .files(let files):
+                switch await deleteAll(files, checkingFormat: kind == .note) {
+                case .deleted: break
+                case .failed: failed = true
+                case .inUse: return .inUse
+                }
             }
         }
         return failed ? .failed : .deleted
@@ -245,10 +252,16 @@ extension DriveClient {
         })
     }
 
-    /// True when a file couldn't be deleted.
-    private func deleteAll(_ files: [NoteSyncDriveLayout.File]) async -> Bool {
+    /// Deletes the files; with `checkingFormat`, stops with `.inUse` once
+    /// the format file is there before the next one, and with `.failed`
+    /// when it can't be looked for.
+    private func deleteAll(_ files: [NoteSyncDriveLayout.File], checkingFormat: Bool) async -> NoteSyncLeftoverAudio {
         var failed = false
         for file in files {
+            if checkingFormat {
+                guard let formats = try? await find(name: NoteSyncDriveLayout.formatFileName) else { return .failed }
+                if !formats.isEmpty { return .inUse }
+            }
             do {
                 try await delete(fileID: file.id)
             } catch NoteSyncDriveError.drive(.notFound) {
@@ -256,6 +269,6 @@ extension DriveClient {
                 failed = true
             }
         }
-        return failed
+        return failed ? .failed : .deleted
     }
 }
