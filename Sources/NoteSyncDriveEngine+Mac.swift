@@ -17,6 +17,10 @@ extension NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching {
         }
         adapter.attach(coordinator)
     }
+
+    func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) {
+        (Set(pendingNoteSaves()), Set(pendingAudioSaves().map(\.noteID)))
+    }
 }
 
 /// Hands the engine's reports to the coordinator, and tells the

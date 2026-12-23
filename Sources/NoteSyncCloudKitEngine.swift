@@ -153,12 +153,16 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         activeEngine()?.state.pendingRecordZoneChanges.count ?? 0
     }
 
-    func pendingNoteSaves() -> [UUID] {
-        guard let engine = activeEngine() else { return [] }
-        return engine.state.pendingRecordZoneChanges.compactMap { change in
-            guard case .saveRecord(let id) = change, NoteAudioCloudRecord.part(from: id) == nil else { return nil }
-            return NoteSyncCloudRecord.noteID(from: id)
+    /// A part's record name begins with its note's ID; a note's is the ID.
+    func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) {
+        var text: Set<UUID> = [], audio: Set<UUID> = []
+        for change in activeEngine()?.state.pendingRecordZoneChanges ?? [] {
+            guard case .saveRecord(let recordID) = change else { continue }
+            let name = recordID.recordName
+            guard let id = UUID(uuidString: String(name.prefix(36))) else { continue }
+            if name.utf8.count == 36 { text.insert(id) } else { audio.insert(id) }
         }
+        return (text, audio)
     }
 
     func pendingNoteDeletes() -> [UUID] {
@@ -494,10 +498,27 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         do {
             try await engine.fetchChanges()
         } catch {
-            await report { $0.askedFetchEnded() }
+            await reportFetchEnded(engine)
             throw error
         }
-        await report { $0.askedFetchEnded() }
+        await reportFetchEnded(engine)
+    }
+
+    private func reportFetchEnded(_ engine: CKSyncEngine) async {
+        // A change stays in the queue until it is sent.
+        let nothingToSend = engine.state.pendingRecordZoneChanges.isEmpty && engine.state.pendingDatabaseChanges.isEmpty
+        await report { $0.askedFetchEnded(nothingToSend: nothingToSend) }
+    }
+
+    private func sendChanges(_ engine: CKSyncEngine) async throws {
+        await report { $0.askedSendBegan() }
+        do {
+            try await engine.sendChanges()
+        } catch {
+            await report { $0.askedSendEnded() }
+            throw error
+        }
+        await report { $0.askedSendEnded() }
     }
 
     /// Keeps what runs, and tells sync; read on the main actor as it is
@@ -517,7 +538,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         guard let engine = activeEngine() else { return }
         do {
             try await fetchChanges(engine)
-            try await engine.sendChanges()
+            try await sendChanges(engine)
         } catch {
             print("[NoteSync] Sync Now didn't finish")
         }
@@ -578,7 +599,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         do {
             engine.state.remove(pendingRecordZoneChanges: droppedUploads)
             engine.state.add(pendingDatabaseChanges: [.deleteZone(notesZone)])
-            try await engine.sendChanges()
+            try await sendChanges(engine)
             let stillPending = engine.state.pendingDatabaseChanges.contains {
                 if case .deleteZone(let zoneID) = $0 { return zoneID == notesZone }
                 return false
@@ -1009,6 +1030,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         let sendFailures = failures
         let stopForDeletion = zoneDeletedElsewhere
         let audioFailureList = audioFailures
+        let partsUp = savedParts
         let wentThrough = !saved.isEmpty || !deleted.isEmpty || !savedParts.isEmpty || !deletedParts.isEmpty
         await MainActor.run {
             guard let coordinator else { return }
@@ -1016,6 +1038,8 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
                 coordinator.handleZoneDeleted()
                 return
             }
+            // Before the count that follows, so it doesn't drop meanwhile.
+            coordinator.handleAudioPartsWentUp(partsUp)
             if wentThrough { coordinator.handleChangesWentThrough() }
             for (id, fields) in savedRecords { coordinator.handleSaved(id: id, systemFields: fields) }
             for id in deletedIDs { coordinator.handleDeleted(id: id) }

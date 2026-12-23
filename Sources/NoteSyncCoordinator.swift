@@ -106,8 +106,9 @@ protocol NoteSyncEngineClient: AnyObject {
     func pendingAudioDeletes() -> [NoteAudioPartID]
     /// Changes of any kind still waiting to go up.
     func pendingChangeCount() -> Int
-    /// Note saves waiting in the engine.
-    func pendingNoteSaves() -> [UUID]
+    /// The notes whose text, and whose recording parts, wait to go up, from
+    /// one read of the queue.
+    func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>)
     /// Note deletes waiting in the engine.
     func pendingNoteDeletes() -> [UUID]
     func cancelAudioSaves(noteID: UUID)
@@ -163,7 +164,8 @@ extension NoteSyncStatus {
     /// and the spinner while a pass runs, else the last sync's time (nil
     /// before the first) with Sync Now. So a first sync that keeps failing
     /// shows Sync Now between its tries. Nil while sync is off or paused,
-    /// whose sentence shows instead.
+    /// whose sentence shows instead. A recording that downloads with no pass
+    /// running shows its count, beside Sync Now.
     func line(traffic: NoteSyncTraffic, isRunning: Bool, isSyncingNow: Bool) -> NoteSyncLine? {
         let lastSynced: Date?
         switch self {
@@ -171,7 +173,10 @@ extension NoteSyncStatus {
         case .starting, .uploading: lastSynced = nil
         case .upToDate(let date): lastSynced = date
         }
-        guard isRunning || isSyncingNow else { return .upToDate(lastSynced) }
+        guard isRunning || isSyncingNow else {
+            let downloads = NoteSyncTraffic(up: 0, down: traffic.down)
+            return downloads.isEmpty ? .upToDate(lastSynced) : .syncing(downloads)
+        }
         return .make(
             accountNeedsAttention: false, isOnline: true, isStorageFull: false, failingNotes: 0,
             pendingUploads: traffic.up, pendingDownloads: traffic.down,
@@ -182,20 +187,28 @@ extension NoteSyncStatus {
 }
 
 /// Whether CKSyncEngine is fetching or sending now. It says when its own
-/// passes begin and end; a fetch asked for here also ends when its call
-/// returns or throws, so one that failed without a word doesn't read as
-/// still running.
+/// passes begin and end; a fetch or send asked for here also ends when its
+/// call returns or throws, so one that failed without a word doesn't read as
+/// still running. A send the engine began itself also ends once a fetch
+/// asked for here finds nothing left to send.
 struct NoteSyncPassActivity {
     private var askedFetches = 0
+    private var askedSends = 0
     private var isFetching = false
     private var isSending = false
 
-    var isRunning: Bool { askedFetches > 0 || isFetching || isSending }
+    var isRunning: Bool { askedFetches > 0 || askedSends > 0 || isFetching || isSending }
 
     mutating func askedFetchBegan() { askedFetches += 1 }
-    mutating func askedFetchEnded() {
+    mutating func askedFetchEnded(nothingToSend: Bool) {
         askedFetches = max(0, askedFetches - 1)
         if askedFetches == 0 { isFetching = false }
+        if nothingToSend { isSending = false }
+    }
+    mutating func askedSendBegan() { askedSends += 1 }
+    mutating func askedSendEnded() {
+        askedSends = max(0, askedSends - 1)
+        if askedSends == 0 { isSending = false }
     }
     mutating func fetching(_ isOn: Bool) { isFetching = isOn }
     mutating func sending(_ isOn: Bool) { isSending = isOn }
@@ -274,6 +287,7 @@ final class NoteSyncCoordinator {
     /// Notes whose last part is up and whose marker isn't written yet, so
     /// the count doesn't drop and come back when the marker goes up.
     private var finishingAudio: Set<UUID> = []
+    private var isCountScheduled = false
     /// A fetched record couldn't be saved locally while the engine moved
     /// past it, so sync must start over from the beginning.
     var onNeedsFullRefetch: (() -> Void)?
@@ -384,14 +398,24 @@ final class NoteSyncCoordinator {
 
     /// Counts again what waits to go up: note saves and recording parts in
     /// the engine, and notes held until their marker is checked. A change
-    /// waiting for its next try is counted once it is sent again.
+    /// waiting for its next try is counted once it is sent again. Reading a
+    /// long queue takes a while, so everything that changes in one turn of
+    /// the main loop is counted once, after it.
     private func countSending() {
+        guard !isCountScheduled else { return }
+        isCountScheduled = true
+        DispatchQueue.main.async { [weak self] in self?.countSendingNow() }
+    }
+
+    private func countSendingNow() {
+        isCountScheduled = false
         if isStopped {
             sendingText = []
             sendingAudio = []
         } else {
-            sendingText = Set(engine.pendingNoteSaves()).union(savesAfterCheck)
-            sendingAudio = Set(engine.pendingAudioSaves().map(\.noteID)).union(finishingAudio)
+            let waiting = engine.notesWaitingToGoUp()
+            sendingText = waiting.text.union(savesAfterCheck)
+            sendingAudio = waiting.audio.union(finishingAudio)
         }
         sendingCount = sendingText.union(sendingAudio).count
     }
@@ -399,8 +423,8 @@ final class NoteSyncCoordinator {
     /// A note's text went up: counted at once, without reading the engine's
     /// queue for every note.
     private func textSent(_ id: UUID) {
-        guard sendingText.remove(id) != nil else { return }
-        sendingCount = sendingText.union(sendingAudio).count
+        guard sendingText.remove(id) != nil, !sendingAudio.contains(id) else { return }
+        sendingCount -= 1
     }
 
     func handleEngineBusy(_ isBusy: Bool) {
@@ -1043,10 +1067,21 @@ final class NoteSyncCoordinator {
         return NoteSyncOutgoingAudio(part: part, fileURL: file.url, byteCount: file.bytes)
     }
 
+    /// These parts are up, and `handleAudioPartSaved` follows for each: their
+    /// notes stay counted until then.
+    func handleAudioPartsWentUp(_ parts: [NoteAudioPartID]) {
+        finishingAudio.formUnion(parts.map(\.noteID))
+    }
+
     /// After the last part of a note is up, checks that iCloud holds every
     /// part and writes the marker.
     func handleAudioPartSaved(_ part: NoteAudioPartID) async {
         let id = part.noteID
+        finishingAudio.insert(id)
+        defer {
+            finishingAudio.remove(id)
+            countSending()
+        }
         audioSaveRetries.forget(part)
         guard !isStopped else { return }
         reportUploadProgress()
@@ -1054,25 +1089,16 @@ final class NoteSyncCoordinator {
         case false?:
             // Deleted here while the part was in flight.
             engine.enqueueAudioDeletes([part])
-            countSending()
             return
         case nil:
             // Can't tell: checked again after the next sync.
             audioToCheck.insert(id)
-            countSending()
             return
         case true?:
             break
         }
-        guard !notesWithAudioInFlight().contains(id) else {
-            countSending()
-            return
-        }
-        finishingAudio.insert(id)
-        countSending()
+        guard !notesWithAudioInFlight().contains(id) else { return }
         await checkAudio([id], verifyMarked: false)
-        finishingAudio.remove(id)
-        countSending()
     }
 
     /// A download found a part of this note's audio missing. A note's audio
@@ -1165,6 +1191,8 @@ final class NoteSyncCoordinator {
     /// that send's failures, which may show the notice again.
     func handleChangesWentThrough() {
         accountWorks()
+        // A stale part the engine dropped says no more than this.
+        countSending()
     }
 
     /// An audio part delete went through: a retry of it goes.

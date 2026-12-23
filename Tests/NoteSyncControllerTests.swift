@@ -204,7 +204,7 @@ struct NoteSyncControllerTests {
         func enqueueAudioDeletes(_ parts: [NoteAudioPartID]) {}
         func pendingAudioSaves() -> [NoteAudioPartID] { [] }
         func pendingAudioDeletes() -> [NoteAudioPartID] { [] }
-        func pendingNoteSaves() -> [UUID] { saves }
+        func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) { (Set(saves), []) }
         func pendingNoteDeletes() -> [UUID] { deletes }
         var pendingCount = 0
         func pendingChangeCount() -> Int { pendingCount }
@@ -350,6 +350,8 @@ struct NoteSyncControllerTests {
         precondition(controller.isEnabled && defaults.bool(forKey: NoteSyncController.enabledKey))
         precondition(engine()?.started == 1 && Set(engine()?.saves ?? []) == Set(store.ids))
         precondition(controller.status == .uploading)
+        // Counted once this turn of the main loop ends.
+        precondition(expectation { await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } } })
         precondition(controller.traffic(downloading: []) == NoteSyncTraffic(up: 2, down: 0))
     }
 
@@ -367,6 +369,11 @@ struct NoteSyncControllerTests {
             engine()?.coordinator?.handleEngineBusy(false)
             precondition(controller.status == .starting && controller.line(downloading: []) == .upToDate(nil))
         }
+        // A recording downloading by itself: its count, and Sync Now stays.
+        precondition(controller.line(downloading: [UUID()]) == .syncing(NoteSyncTraffic(up: 0, down: 1)) && !controller.isPassRunning)
+        engine()?.coordinator?.handleEngineBusy(true)
+        precondition(controller.isPassRunning)
+        engine()?.coordinator?.handleEngineBusy(false)
         var whileSyncing: NoteSyncLine?
         engine()?.whileSyncing = { whileSyncing = controller.line(downloading: []) }
         precondition(expectation { await controller.syncNow() })

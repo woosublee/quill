@@ -332,7 +332,8 @@ final class FakeSink: NoteSyncDriveEngineSink {
     }
     func handleDeleted(id: UUID) { deleted.append(id) }
     func handleSendFailures(_ failures: [NoteSyncSendFailure]) { self.failures += failures }
-    func handleChangesWentThrough() {}
+    var onWentThrough: (() -> Void)?
+    func handleChangesWentThrough() { onWentThrough?() }
     func handleSendApplied() {}
     func handleZoneDeleted() { zoneDeleted = true }
     func handleNetworkChange(isOnline: Bool) { offline = !isOnline }
@@ -506,6 +507,7 @@ struct NoteSyncDriveEngineTests {
         await testNotTakenDeletionComesAgain()
         await testSkippedCopyLosesItsApproval()
         await testAudioPartUploadsInChunks()
+        await testADroppedStalePartIsTold()
         await testCutOffUploadIsSentAgain()
         await testPartAlreadyThereIsNotSentAgain()
         await testOnePartAPass()
@@ -1304,6 +1306,21 @@ struct NoteSyncDriveEngineTests {
         expect(drive.requests.filter { $0 == "PUT chunk" }.count == 3, "in 2 MiB chunks")
         expect(sink.savedParts == [part], "saved reported")
         expect(engine.currentState.pendingAudioSaves.isEmpty, "queue emptied")
+    }
+
+    /// A stale part leaves the queue before sync hears of it, so its count
+    /// is right then and not only after the next pass (#1032).
+    @MainActor
+    static func testADroppedStalePartIsTold() async {
+        let drive = FakeDrive()
+        let (engine, sink) = make(drive)
+        await engine.run()
+        var waiting: [Int] = []
+        sink.onWentThrough = { waiting.append(engine.pendingAudioSaves().count) }
+        engine.enqueueAudioSaves([NoteAudioPartID(noteID: UUID(), key: "0123456789abcdef", index: 0)])
+        await engine.run()
+        await engine.audioSent()
+        expect(waiting == [0] && sink.savedParts.isEmpty, "told once, after it left: \(waiting)")
     }
 
     @MainActor

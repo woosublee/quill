@@ -479,6 +479,8 @@ struct SettingsLocalizationTests {
         assert(NoteSyncStatusText.spoken(traffic, language: "ko", bundle: bundle) == "올리는 중 2개, 받는 중 5개")
         assert(NoteSyncStatusText.spoken(NoteSyncTraffic(up: 0, down: 5), language: "ko", bundle: bundle) == "받는 중 5개")
         assert(view.contains("switch controller.line(downloading: downloader.downloadingNotes) {"))
+        // Without a pass running, Sync Now stays beside the count.
+        assert(view.contains("if controller.isPassRunning {\n                    ProgressView()"))
         assert(view.contains("Text(verbatim: traffic.text)") && view.contains("Text(verbatim: NoteSyncStatusText.spoken(traffic))"))
         assert(!view.contains("Up to date") && !view.contains("\"Uploading") && !view.contains("Text(verbatim: \"·"))
         // The switch already says off; while sync is off, why it stopped sits

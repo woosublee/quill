@@ -148,7 +148,9 @@ struct NoteSyncCoordinatorTests {
         try await testConfirmingLeavesOutWhatChangedWhileWaiting()
         try await testConfirmingNeedsICloudsNoteToNameTheRecording()
         try await testConfirmingReadsICloudsNoteWithATimeLimit()
-        try testReceivingNeverCountsAsSending()
+        try await testReceivingNeverCountsAsSending()
+        await testADroppedPartIsCountedOut()
+        await testOneTurnCountsTheQueueOnce()
         try await testSendingCountsNotesWithTheirRecordings()
         try await testCheckingRecordingsIsNotSending()
         testLineShowsCountsThenTheLastSync()
@@ -231,7 +233,12 @@ struct NoteSyncCoordinatorTests {
         /// Note saves still waiting, as CKSyncEngine keeps them.
         var pendingNotes: [UUID] = []
         func enqueueSaves(_ ids: [UUID]) { saves += ids; pendingNotes += ids }
-        func pendingNoteSaves() -> [UUID] { pendingNotes }
+        /// How often the queue was read to count it.
+        var queueCounts = 0
+        func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) {
+            queueCounts += 1
+            return (Set(pendingNotes), Set(pendingAudio.map(\.noteID)))
+        }
         func enqueueDeletes(_ ids: [UUID]) { deletes += ids }
         var cancelledDeletes: [UUID] = []
         func cancelDeletes(_ ids: [UUID]) { cancelledDeletes += ids }
@@ -317,6 +324,14 @@ struct NoteSyncCoordinatorTests {
         }
         /// And when a note is.
         func finishNote(_ id: UUID) { pendingNotes.removeAll { $0 == id } }
+    }
+
+    /// Lets this turn of the main loop end, after which what goes up is counted.
+    @MainActor
+    static func endTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
     }
 
     /// The first upload runs, with this many notes not all up yet.
@@ -492,14 +507,16 @@ struct NoteSyncCoordinatorTests {
     /// A new Mac with no notes only receives (#1032): the spinner alone
     /// while the engine can't say how many come, and never an upload.
     @MainActor
-    static func testReceivingNeverCountsAsSending() throws {
+    static func testReceivingNeverCountsAsSending() async throws {
         let (coordinator, store, engine) = make()
         coordinator.startInitialUpload()
+        await endTurn()
         precondition(coordinator.status == .starting && coordinator.sendingCount == 0)
         store.applyResult = .updated(needsUpload: false)
         let coming = (0..<3).map { _ in record() }
         coordinator.handleNotesComing(Set(coming.map(\.noteID)))
         _ = coordinator.handleFetched(try coming.map { try fetched($0) }, deletions: [])
+        await endTurn()
         precondition(coordinator.sendingCount == 0 && engine.saves.isEmpty)
         precondition(coordinator.comingNotes.count == 3)
         coordinator.handleNotesComing([])
@@ -518,6 +535,7 @@ struct NoteSyncCoordinatorTests {
         store.syncable.insert(textOnly.noteID)
         coordinator.handleLocalChanges([.saved(withAudio), .saved(textOnly.noteID)])
         await coordinator.lastAudioCheck?.value
+        await endTurn()
         precondition(coordinator.sendingCount == 2)
         var counts: [Int] = []
         coordinator.onTrafficChange = { counts.append(coordinator.sendingCount) }
@@ -526,15 +544,66 @@ struct NoteSyncCoordinatorTests {
             coordinator.handleSaved(id: id, systemFields: Data([1]))
         }
         coordinator.handleSendApplied()
+        await endTurn()
         precondition(coordinator.sendingCount == 1, "its recording still goes up")
+        // As the CloudKit engine reports a send: the batch first, and the
+        // part's own check only later, after the batch was counted.
         let part = parts(withAudio, 1)[0]
         engine.finish(part)
+        coordinator.handleAudioPartsWentUp([part])
+        coordinator.handleChangesWentThrough()
+        coordinator.handleSendApplied()
+        await endTurn()
+        precondition(coordinator.sendingCount == 1, "its check hasn't run yet")
+        engine.whileLookingUp = { await endTurn() }
         await coordinator.handleAudioPartSaved(part)
+        await endTurn()
         precondition(coordinator.sendingCount == 1, "its marker still goes up")
         engine.finishNote(withAudio)
         coordinator.handleSaved(id: withAudio, systemFields: Data([2]))
         coordinator.handleFetchFinished(pending: 0)
+        await endTurn()
         precondition(counts == [1, 0], "\(counts)")
+    }
+
+    /// A stale part the Drive engine drops from its queue is told only as a
+    /// change that went through: it leaves the count then.
+    @MainActor
+    static func testADroppedPartIsCountedOut() async {
+        let (coordinator, _, engine) = make()
+        engine.pendingAudio = parts(UUID(), 1)
+        coordinator.handleSendApplied()
+        await endTurn()
+        precondition(coordinator.sendingCount == 1)
+        engine.pendingAudio = []
+        coordinator.handleChangesWentThrough()
+        await endTurn()
+        precondition(coordinator.sendingCount == 0)
+    }
+
+    /// However much changes in one turn of the main loop, the queue is read
+    /// once to count it, after the last change.
+    @MainActor
+    static func testOneTurnCountsTheQueueOnce() async {
+        let (coordinator, store, engine) = make()
+        let notes = (0..<20).map { _ in record() }
+        for note in notes {
+            store.records[note.noteID] = note
+            store.syncable.insert(note.noteID)
+            coordinator.handleLocalChanges([.saved(note.noteID)])
+        }
+        coordinator.handleSendApplied()
+        coordinator.handleFetchFinished(pending: 20)
+        await endTurn()
+        precondition(engine.queueCounts == 1 && coordinator.sendingCount == 20, "\(engine.queueCounts)")
+        for note in notes {
+            engine.finishNote(note.noteID)
+            coordinator.handleSaved(id: note.noteID, systemFields: Data([1]))
+        }
+        precondition(engine.queueCounts == 1 && coordinator.sendingCount == 0, "saves count down without reading it")
+        coordinator.handleSendApplied()
+        await endTurn()
+        precondition(engine.queueCounts == 2 && coordinator.sendingCount == 0)
     }
 
     /// Asking iCloud which recordings it holds is neither up nor down.
@@ -545,10 +614,14 @@ struct NoteSyncCoordinatorTests {
         let id = noteWithAudio(store)
         engine.iCloud = Set(parts(id, 1))
         var whileChecking: [Int] = []
-        engine.whileLookingUp = { whileChecking.append(coordinator.sendingCount) }
+        engine.whileLookingUp = {
+            await endTurn()
+            whileChecking.append(coordinator.sendingCount)
+        }
         coordinator.resumeAudioUploads()
         await coordinator.lastAudioCheck?.value
         precondition(whileChecking == [0], "\(whileChecking)")
+        await endTurn()
         precondition(engine.audioSaves.isEmpty && coordinator.sendingCount == 1, "only its marker goes up")
     }
 
@@ -573,6 +646,8 @@ struct NoteSyncCoordinatorTests {
         precondition(line(.starting, running: false) == .upToDate(nil))
         precondition(line(.uploading, up: 2, running: false) == .upToDate(nil))
         precondition(line(.upToDate(t0), up: 1, running: false) == .upToDate(t0))
+        // A recording that downloads with no pass running keeps its count.
+        precondition(line(.upToDate(t0), up: 1, down: 1, running: false) == .syncing(.init(up: 0, down: 1)))
         precondition(line(.starting, running: false, syncingNow: true) == .syncing(.init(up: 0, down: 0)))
     }
 
@@ -585,14 +660,23 @@ struct NoteSyncCoordinatorTests {
         activity.askedFetchBegan()
         activity.fetching(true)
         precondition(activity.isRunning)
-        activity.askedFetchEnded()
+        activity.askedFetchEnded(nothingToSend: false)
         precondition(!activity.isRunning, "the failed fetch ended")
         activity.sending(true)
         activity.askedFetchBegan()
-        activity.askedFetchEnded()
+        activity.askedFetchEnded(nothingToSend: false)
         precondition(activity.isRunning, "a send still runs")
         activity.sending(false)
         precondition(!activity.isRunning)
+        activity.askedSendBegan()
+        activity.sending(true)
+        precondition(activity.isRunning)
+        activity.askedSendEnded()
+        precondition(!activity.isRunning, "a send asked for ended with its call")
+        activity.sending(true)
+        activity.askedFetchBegan()
+        activity.askedFetchEnded(nothingToSend: true)
+        precondition(!activity.isRunning, "nothing is left to send")
         activity.fetching(true)
         precondition(activity.isRunning, "a fetch after a push")
         activity.fetching(false)
@@ -1383,7 +1467,7 @@ struct NoteSyncCoordinatorTests {
         }
         coordinator.startInitialUpload()
         await coordinator.lastAudioCheck?.value
-        precondition(engine.pendingAudioReads <= 5, "not once per note: \(engine.pendingAudioReads)")
+        precondition(engine.pendingAudioReads <= 2, "not once per note: \(engine.pendingAudioReads)")
     }
 
     @MainActor

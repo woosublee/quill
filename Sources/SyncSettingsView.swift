@@ -540,7 +540,8 @@ private struct NoteSyncSettingsCard: View {
         }
     }
 
-    /// The counts and the spinner while a pass runs, else the last sync's
+    /// The counts and the spinner while a pass runs (a recording that
+    /// downloads without one shows its count and Sync Now), else the last sync's
     /// time and Sync Now; with a warning, or before the first sync got
     /// through, Sync Now alone.
     @ViewBuilder
@@ -552,14 +553,17 @@ private struct NoteSyncSettingsCard: View {
                     Text(verbatim: traffic.text)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .accessibilityLabel(Text(verbatim: NoteSyncStatusText.spoken(traffic)))
                 }
-                ProgressView()
-                    .controlSize(.small)
+                if controller.isPassRunning {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(usesDrive ? Text("Checking Google Drive…") : Text("Checking iCloud…"))
+                        .accessibilityHidden(!traffic.isEmpty)
+                } else {
+                    syncNowButton
+                }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(traffic.isEmpty
-                ? (usesDrive ? Text("Checking Google Drive…") : Text("Checking iCloud…"))
-                : Text(verbatim: NoteSyncStatusText.spoken(traffic)))
         case .upToDate(let date?)?:
             HStack(spacing: 6) {
                 TimelineView(.periodic(from: .now, by: 30)) { context in

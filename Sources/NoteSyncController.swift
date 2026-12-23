@@ -122,11 +122,14 @@ final class NoteSyncController: ObservableObject {
         NoteSyncTraffic(up: sendingCount, down: comingNotes.union(downloading).count)
     }
 
+    /// A pass runs, so the row shows the spinner in place of Sync Now.
+    var isPassRunning: Bool { isEngineBusy || isTurningOn || isSyncingNow }
+
     /// The right side of the sync row: see `NoteSyncStatus.line`.
     func line(downloading: Set<UUID>) -> NoteSyncLine? {
         status.line(
             traffic: traffic(downloading: downloading),
-            isRunning: isEngineBusy || isTurningOn || !downloading.isEmpty,
+            isRunning: isPassRunning,
             isSyncingNow: isSyncingNow
         )
     }
