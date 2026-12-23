@@ -492,6 +492,7 @@ struct NoteSyncDriveEngineTests {
         await testReplacedInOnePageKeepsTheNote()
         await testFindReadsEveryPage()
         await testAQueuedDeleteOutlastsAMergeOfCopies()
+        await testANoteBackAfterAMergeWaitedIsSaved()
         await testDeleteAllStoppedAfterTheFormatWaits()
         await testNotTakenFetchComesAgain()
         await testNotTakenDeletionComesAgain()
@@ -1106,6 +1107,25 @@ struct NoteSyncDriveEngineTests {
         engine.enqueueDeletes([a])
         await engine.run()
         expect(!drive.files.values.contains { $0.name == name }, "every copy of the deleted note goes")
+    }
+
+    /// The note comes back while its delete waited behind a merge: it is
+    /// saved again, so the merge reaches its kept file and the copies go.
+    @MainActor
+    static func testANoteBackAfterAMergeWaitedIsSaved() async {
+        let drive = FakeDrive()
+        drive.offline = true
+        let a = UUID(), b = UUID()
+        var waiting = NoteSyncDriveEngineState()
+        waiting.pendingDeletes = [a, b]
+        waiting.extraCopies = [a: ["f002", "f003"]]
+        let url = stateURL()
+        try? JSONEncoder().encode(waiting).write(to: url)
+        let (engine, _) = make(drive, url: url)
+        engine.cancelDeletes([a, b])
+        expect(engine.currentState.pendingDeletes.isEmpty, "the deletes are off")
+        expect(engine.currentState.pendingSaves == [a], "the note whose copies were merged is saved; the other isn't")
+        engine.stop(forgetState: false)
     }
 
     @MainActor

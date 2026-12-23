@@ -268,11 +268,18 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
 
     /// Saves the notes whose copies were merged, each to its kept file. A
     /// note whose delete is queued isn't saved: the delete goes on, and
-    /// removes every copy.
+    /// removes every copy. Checked and queued together, so a delete asked
+    /// meanwhile isn't dropped.
     private func enqueueMergedSaves(_ ids: [UUID]) {
-        let deleting = Set(state.pendingDeletes)
-        let saves = ids.filter { !deleting.contains($0) }
-        if !saves.isEmpty { enqueueSaves(saves) }
+        var queued = false
+        mutate { state in
+            for id in ids where !state.pendingDeletes.contains(id) {
+                saveGenerations[id, default: 0] += 1
+                if !state.pendingSaves.contains(id) { state.pendingSaves.append(id) }
+                queued = true
+            }
+        }
+        if queued { fetchNow() }
     }
 
     public func enqueueDeletes(_ ids: [UUID]) {
@@ -302,8 +309,20 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         }
     }
 
+    /// A note back here keeps its file. One whose second copies were merged
+    /// while its delete waited is saved now, so the merge reaches its kept
+    /// file and the copies go.
     public func cancelDeletes(_ ids: [UUID]) {
-        mutate { $0.pendingDeletes.removeAll { ids.contains($0) } }
+        var queued = false
+        mutate { state in
+            for id in ids where state.pendingDeletes.contains(id) && state.extraCopies[id] != nil {
+                saveGenerations[id, default: 0] += 1
+                if !state.pendingSaves.contains(id) { state.pendingSaves.append(id) }
+                queued = true
+            }
+            state.pendingDeletes.removeAll { ids.contains($0) }
+        }
+        if queued { fetchNow() }
     }
 
     public func enqueueAudioSaves(_ parts: [NoteAudioPartID]) {
