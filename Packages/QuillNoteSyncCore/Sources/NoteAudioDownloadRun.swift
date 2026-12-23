@@ -177,7 +177,9 @@ public final class NoteAudioDownloadRun<DeleteFailure: Equatable & Sendable>: Ob
                 // Nothing was being downloaded when only checking.
                 if !fetched { return finish(asksBeforeDownloading ? .cannotCheck : .downloadFailed) }
             }
-            guard var listed = await work.recordingsOnlyInICloud() else { return finish(.cannotCheck) }
+            let read = await work.recordingsOnlyInICloud()
+            if cancelRequested { return finish(.cancelled) }
+            guard var listed = read else { return finish(.cannotCheck) }
             if listed.isEmpty {
                 // Only an empty list read straight after a fetch asks the place.
                 guard fetchFirst else {
@@ -189,7 +191,9 @@ public final class NoteAudioDownloadRun<DeleteFailure: Equatable & Sendable>: Ob
                 // Still `.checking`, set for the fetch just done.
                 let verdict = await work.confirmWithICloud()
                 if cancelRequested { return finish(.cancelled) }
-                guard let after = await work.recordingsOnlyInICloud() else { return finish(.cannotCheck) }
+                let reread = await work.recordingsOnlyInICloud()
+                if cancelRequested { return finish(.cancelled) }
+                guard let after = reread else { return finish(.cannotCheck) }
                 switch verdict {
                 case .cannotBeSure:
                     return finish(.cannotCheck)

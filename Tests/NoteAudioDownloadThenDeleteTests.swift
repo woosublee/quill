@@ -20,6 +20,7 @@ struct NoteAudioDownloadThenDeleteTests {
         await testAFailedFirstFetchDeletesNothing()
         await testAFailedFetchAfterTheDownloadsDeletesNothing()
         await testCancelDuringAFetchDeletesNothing()
+        await testCancelWhileTheListIsReadDownloadsNothingMore()
         await testARecordingThatBecameICloudOnlyMeanwhileIsDownloadedToo()
         await testSpaceIsCheckedAgainBeforeEachDownload()
         await testCancelStopsTheDownloadAndDeletesNothing()
@@ -88,6 +89,9 @@ struct NoteAudioDownloadThenDeleteTests {
         /// Runs during a fetch, with the 1-based fetch number.
         var onRefresh: ((Int) -> Void)?
         var onDelete: (() -> Void)?
+        /// Runs while the list is read, with the 1-based read number.
+        var onList: ((Int) -> Void)?
+        var lists = 0
         var deleteResult = true
         var turnOffResult = true
         /// What each check with iCloud returns, in order; once used up, `.safeToDelete`.
@@ -111,7 +115,11 @@ struct NoteAudioDownloadThenDeleteTests {
         func work() -> NoteAudioDownloadThenDelete.Work {
             .init(
                 canDownload: { self.canDownload },
-                recordingsOnlyInICloud: { self.list },
+                recordingsOnlyInICloud: {
+                    self.lists += 1
+                    self.onList?(self.lists)
+                    return self.list
+                },
                 refresh: {
                     self.log.append("refresh")
                     self.refreshes += 1
@@ -353,6 +361,23 @@ struct NoteAudioDownloadThenDeleteTests {
             let expected = cancelAt == 1 ? ["refresh"] : ["refresh", "download a", "refresh"]
             precondition(fake.log == expected, "\(fake.log)")
             precondition(runner.notice == nil)
+            precondition(runner.phase == .idle && !runner.isRunning)
+        }
+    }
+
+    /// Cancel while the list is read, after a fetch and between downloads:
+    /// no download starts after it.
+    @MainActor
+    static func testCancelWhileTheListIsReadDownloadsNothingMore() async {
+        for cancelAt in [1, 2] {
+            let fake = Fake()
+            fake.ids([a, b])
+            let runner = NoteAudioDownloadThenDelete(work: fake.work())
+            fake.onList = { count in if count == cancelAt { runner.cancel() } }
+            let outcome = await runner.run()
+            precondition(outcome == .cancelled, "\(outcome)")
+            let expected = cancelAt == 1 ? ["refresh"] : ["refresh", "download a", "cancel a"]
+            precondition(fake.log == expected, "\(fake.log)")
             precondition(runner.phase == .idle && !runner.isRunning)
         }
     }
