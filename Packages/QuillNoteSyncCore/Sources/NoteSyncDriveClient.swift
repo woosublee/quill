@@ -190,3 +190,85 @@ public struct DriveClient: Sendable {
         }
     }
 }
+
+/// What became of what a Turn Off and Delete left behind.
+public enum NoteSyncLeftoverAudio: Equatable, Sendable {
+    case deleted
+    /// Not this device's to delete any more: the place holds notes again
+    /// (another device turned sync on there and uses it).
+    case inUse
+    /// The place couldn't be reached, or something couldn't be deleted.
+    case failed
+}
+
+extension DriveClient {
+    /// Deletes again what an unfinished Turn Off and Delete left in Drive,
+    /// while sync is off: recordings, then notes, since the format file
+    /// went first and a device turning sync on would read them back. Left
+    /// alone once the folder holds a format file again: another device
+    /// turned sync on there and uses it. The folder is listed again before
+    /// the notes, and the format file looked for again before each note,
+    /// so one turned on meanwhile keeps them (all but the one being
+    /// deleted then: Drive has no delete that checks first). Every file is
+    /// tried even after one fails; one already gone counts as deleted. A
+    /// note left counts as a failure too, so it is tried again before sync
+    /// turns on.
+    public func deleteLeftovers() async -> NoteSyncLeftoverAudio {
+        var failed = false
+        for kind in [LeftoverKind.audio, .note] {
+            switch await leftovers(kind) {
+            case .unreachable: return .failed
+            case .inUse: return .inUse
+            case .files(let files):
+                switch await deleteAll(files, checkingFormat: kind == .note) {
+                case .deleted: break
+                case .failed: failed = true
+                case .inUse: return .inUse
+                }
+            }
+        }
+        return failed ? .failed : .deleted
+    }
+
+    private enum LeftoverKind { case audio, note }
+
+    private enum Leftovers {
+        case unreachable
+        /// A format file is there.
+        case inUse
+        case files([NoteSyncDriveLayout.File])
+    }
+
+    /// The folder listed now: its files of one kind.
+    private func leftovers(_ kind: LeftoverKind) async -> Leftovers {
+        guard let files = try? await listAll() else { return .unreachable }
+        let items = files.map { (file: $0, item: NoteSyncDriveLayout.item(of: $0)) }
+        if items.contains(where: { $0.item == .format }) { return .inUse }
+        return .files(items.compactMap { entry in
+            switch (entry.item, kind) {
+            case (.audio?, .audio), (.note?, .note): entry.file
+            default: nil
+            }
+        })
+    }
+
+    /// Deletes the files; with `checkingFormat`, stops with `.inUse` once
+    /// the format file is there before the next one, and with `.failed`
+    /// when it can't be looked for.
+    private func deleteAll(_ files: [NoteSyncDriveLayout.File], checkingFormat: Bool) async -> NoteSyncLeftoverAudio {
+        var failed = false
+        for file in files {
+            if checkingFormat {
+                guard let formats = try? await find(name: NoteSyncDriveLayout.formatFileName) else { return .failed }
+                if !formats.isEmpty { return .inUse }
+            }
+            do {
+                try await delete(fileID: file.id)
+            } catch NoteSyncDriveError.drive(.notFound) {
+            } catch {
+                failed = true
+            }
+        }
+        return failed ? .failed : .deleted
+    }
+}

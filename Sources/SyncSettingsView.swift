@@ -506,7 +506,7 @@ private struct NoteSyncSettingsCard: View {
             .font(.body.weight(.semibold))
     }
 
-    static let driveOffloadDetailKey = "Recordings you haven't used for a week are removed from this device and kept in Google Drive. You can download them again."
+    static let driveOffloadDetailKey = NoteSyncDriveCopy.optimizeStorageDetailKey
     static let offloadNeedsSyncKey = "Turn on sync to use this."
 
     /// Where sync goes: the place it runs in, or was last chosen.
@@ -518,30 +518,15 @@ private struct NoteSyncSettingsCard: View {
 
     private var failedOnDrive: Bool { (failedPlace ?? place) == .googleDrive }
 
-    /// Why the other place can't be chosen yet. Audio a Turn Off and Delete
-    /// left is deleted again in the place it was left in, which is the
-    /// last place as long as the place can't change while it is left; and
-    /// recordings only in the last place would be lost by moving.
+    /// Why the other place can't be chosen yet (the shared `NoteSyncPlaceMove`).
     private var switchBlockedReason: Text? {
-        guard chosenPlace != place else { return nil }
-        // Audio left only in another account waits for that account, which
-        // may never sign in again here: it doesn't hold the place.
-        if controller.audioLeftInICloud && !controller.audioLeftOnlyInOtherAccounts {
-            return usesDrive
-                ? Text("Some recordings couldn't be deleted from Google Drive yet, and Quill keeps trying. Choose Google Drive until they're gone.")
-                : Text("Some recordings couldn't be deleted from iCloud yet, and Quill keeps trying. Choose iCloud until they're gone.")
-        }
-        guard let recordingsOnlyInPlace else {
-            return usesDrive
-                ? Text("Note history can't be opened, so Quill can't check which recordings are only in Google Drive. Choose Google Drive for now.")
-                : Text("Note history can't be opened, so Quill can't check which recordings are only in iCloud. Choose iCloud for now.")
-        }
-        if recordingsOnlyInPlace > 0 {
-            return usesDrive
-                ? Text("Some recordings are only in Google Drive, not on this Mac. To move, turn sync on with Google Drive, then turn it off with Download, Then Turn Off.")
-                : Text("Some recordings are only in iCloud, not on this Mac. To move, turn sync on with iCloud, then turn it off with Download, Then Turn Off.")
-        }
-        return nil
+        NoteSyncPlaceMove.blocked(
+            moving: place,
+            to: chosenPlace,
+            audioLeft: controller.audioLeftInICloud,
+            audioLeftOnlyInOtherAccounts: controller.audioLeftOnlyInOtherAccounts,
+            recordingsOnlyInLast: recordingsOnlyInPlace
+        ).map { Text(localizedCatalogString(NoteSyncPlaceMove.copyKey($0, last: place))) }
     }
 
     /// While on: the place, and for Google Drive the account.

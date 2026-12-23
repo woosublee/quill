@@ -2,6 +2,10 @@ import Combine
 import Foundation
 import QuillNoteSyncCore
 
+/// The Mac's run (`Sources/NoteAudioDownloadThenDelete.swift`): the shared
+/// run whose failed delete says no more.
+typealias NoteAudioDownloadThenDelete = NoteAudioDownloadRun<NoteAudioDeleteFailed>
+
 @main
 struct NoteAudioDownloadThenDeleteTests {
     @MainActor
@@ -16,6 +20,7 @@ struct NoteAudioDownloadThenDeleteTests {
         await testAFailedFirstFetchDeletesNothing()
         await testAFailedFetchAfterTheDownloadsDeletesNothing()
         await testCancelDuringAFetchDeletesNothing()
+        await testCancelWhileTheListIsReadDownloadsNothingMore()
         await testARecordingThatBecameICloudOnlyMeanwhileIsDownloadedToo()
         await testSpaceIsCheckedAgainBeforeEachDownload()
         await testCancelStopsTheDownloadAndDeletesNothing()
@@ -47,6 +52,9 @@ struct NoteAudioDownloadThenDeleteTests {
         await testTurningOffWithTooLittleSpaceLeavesSyncOn()
         await testAFailedTurnOffIsReported()
         await testCancelWhileTurningOffKeepsSyncOn()
+        await testWaitingForWiFiStopsAndDeletesNothing()
+        await testWaitingForWiFiWhileTurningOffLeavesSyncOn()
+        await testReportCannotCheckSaysSoUnlessARunRuns()
         testFreeBytesOfARealFolderIsPositive()
         print("NoteAudioDownloadThenDeleteTests passed")
     }
@@ -70,6 +78,8 @@ struct NoteAudioDownloadThenDeleteTests {
         var log: [String] = []
         /// What a download returns; absent means true.
         var results: [UUID: Bool] = [:]
+        /// Recordings whose download stops to wait for Wi-Fi.
+        var waitsForWiFi: Set<UUID> = []
         /// Recordings a finished download leaves in the list.
         var keepsListed: Set<UUID> = []
         var onDownload: ((UUID) -> Void)?
@@ -79,6 +89,9 @@ struct NoteAudioDownloadThenDeleteTests {
         /// Runs during a fetch, with the 1-based fetch number.
         var onRefresh: ((Int) -> Void)?
         var onDelete: (() -> Void)?
+        /// Runs while the list is read, with the 1-based read number.
+        var onList: ((Int) -> Void)?
+        var lists = 0
         var deleteResult = true
         var turnOffResult = true
         /// What each check with iCloud returns, in order; once used up, `.safeToDelete`.
@@ -102,7 +115,11 @@ struct NoteAudioDownloadThenDeleteTests {
         func work() -> NoteAudioDownloadThenDelete.Work {
             .init(
                 canDownload: { self.canDownload },
-                recordingsOnlyInICloud: { self.list },
+                recordingsOnlyInICloud: {
+                    self.lists += 1
+                    self.onList?(self.lists)
+                    return self.list
+                },
                 refresh: {
                     self.log.append("refresh")
                     self.refreshes += 1
@@ -123,8 +140,9 @@ struct NoteAudioDownloadThenDeleteTests {
                     if self.holdDownloads {
                         result = await withCheckedContinuation { self.waiting = $0 }
                     }
+                    if self.waitsForWiFi.contains(id) { return .waitingForWiFi }
                     if result && !self.keepsListed.contains(id) { self.list?.removeAll { $0.id == id } }
-                    return result
+                    return result ? .downloaded : .failed
                 },
                 cancelDownload: { id in
                     self.log.append("cancel \(NoteAudioDownloadThenDeleteTests.names[id] ?? "?")")
@@ -133,7 +151,7 @@ struct NoteAudioDownloadThenDeleteTests {
                 deleteFromICloud: {
                     self.log.append("delete")
                     self.onDelete?()
-                    return self.deleteResult
+                    return self.deleteResult ? nil : NoteAudioDeleteFailed()
                 },
                 turnOff: {
                     self.log.append("turn off")
@@ -141,6 +159,56 @@ struct NoteAudioDownloadThenDeleteTests {
                 }
             )
         }
+    }
+
+    /// Cellular data off for recordings stops the downloads without a
+    /// failure, and nothing is deleted (the iPhone, #366).
+    @MainActor
+    static func testWaitingForWiFiStopsAndDeletesNothing() async {
+        let fake = Fake()
+        fake.ids([a, b])
+        fake.waitsForWiFi = [b]
+        let runner = NoteAudioDownloadThenDelete(work: fake.work())
+        let outcome = await runner.run()
+        precondition(outcome == .waitingForWiFi, "\(outcome)")
+        precondition(fake.log == ["refresh", "download a", "download b"], "\(fake.log)")
+        precondition(runner.notice == .waitingForWiFi)
+        precondition(!runner.isRunning && runner.phase == .idle)
+    }
+
+    @MainActor
+    static func testWaitingForWiFiWhileTurningOffLeavesSyncOn() async {
+        let fake = Fake()
+        fake.ids([a])
+        fake.waitsForWiFi = [a]
+        let runner = NoteAudioDownloadThenDelete(work: fake.work())
+        let outcome = await runner.run(then: .turnOff)
+        precondition(outcome == .waitingForWiFi, "\(outcome)")
+        precondition(!fake.log.contains("turn off"), "\(fake.log)")
+    }
+
+    /// A press whose list couldn't be read says so as the delete's notice,
+    /// and leaves a running run alone.
+    @MainActor
+    static func testReportCannotCheckSaysSoUnlessARunRuns() async {
+        let fake = Fake()
+        fake.ids([a])
+        fake.waitsForWiFi = [a]
+        let runner = NoteAudioDownloadThenDelete(work: fake.work())
+        _ = await runner.run(then: .turnOff)
+        runner.reportCannotCheck()
+        precondition(runner.notice == .cannotCheck && runner.ending == .delete)
+
+        let held = Fake()
+        held.ids([a])
+        held.holdDownloads = true
+        let running = NoteAudioDownloadThenDelete(work: held.work())
+        let run = Task { await running.run() }
+        await waitUntil { running.isRunning && held.waiting != nil }
+        running.reportCannotCheck()
+        precondition(running.notice == nil)
+        held.release(true)
+        _ = await run.value
     }
 
     @MainActor
@@ -297,6 +365,23 @@ struct NoteAudioDownloadThenDeleteTests {
         }
     }
 
+    /// Cancel while the list is read, after a fetch and between downloads:
+    /// no download starts after it.
+    @MainActor
+    static func testCancelWhileTheListIsReadDownloadsNothingMore() async {
+        for cancelAt in [1, 2] {
+            let fake = Fake()
+            fake.ids([a, b])
+            let runner = NoteAudioDownloadThenDelete(work: fake.work())
+            fake.onList = { count in if count == cancelAt { runner.cancel() } }
+            let outcome = await runner.run()
+            precondition(outcome == .cancelled, "\(outcome)")
+            let expected = cancelAt == 1 ? ["refresh"] : ["refresh", "download a", "cancel a"]
+            precondition(fake.log == expected, "\(fake.log)")
+            precondition(runner.phase == .idle && !runner.isRunning)
+        }
+    }
+
     @MainActor
     static func testARecordingThatBecameICloudOnlyMeanwhileIsDownloadedToo() async {
         let fake = Fake()
@@ -398,8 +483,8 @@ struct NoteAudioDownloadThenDeleteTests {
         fake.deleteResult = false
         let runner = NoteAudioDownloadThenDelete(work: fake.work())
         let outcome = await runner.run()
-        precondition(outcome == .deleteFailed)
-        precondition(runner.notice == .deleteFailed)
+        precondition(outcome == .deleteFailed(NoteAudioDeleteFailed()))
+        precondition(runner.notice == .deleteFailed(NoteAudioDeleteFailed()))
         precondition(runner.phase == .idle)
     }
 
@@ -452,13 +537,13 @@ struct NoteAudioDownloadThenDeleteTests {
         fake.deleteResult = false
         let runner = NoteAudioDownloadThenDelete(work: fake.work())
         _ = await runner.run()
-        precondition(runner.notice == .deleteFailed)
+        precondition(runner.notice == .deleteFailed(NoteAudioDeleteFailed()))
         fake.deleteResult = true
         _ = await runner.run()
         precondition(runner.notice == nil)
         fake.deleteResult = false
         _ = await runner.run()
-        precondition(runner.notice == .deleteFailed)
+        precondition(runner.notice == .deleteFailed(NoteAudioDeleteFailed()))
         runner.dismissNotice()
         precondition(runner.notice == nil)
     }

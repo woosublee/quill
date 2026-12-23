@@ -99,24 +99,9 @@ enum NoteSyncDriveSetup {
         try await engine(stateURL: stateURL, events: NoteSyncEngineEvents(remoteChange: { _ in })).deleteAllFromICloud()
     }
 
-    /// Audio a Turn Off and Delete left in Drive, deleted again while sync
-    /// is off. Left alone once the folder holds a format file again:
-    /// another device turned sync on there and may use it.
+    /// What a Turn Off and Delete left in Drive, deleted again while sync
+    /// is off (the shared `DriveClient.deleteLeftovers`).
     static func deleteLeftoverAudio() async -> NoteSyncLeftoverAudio {
-        let client = DriveClient(transport: NoteSyncDriveURLSession(), tokens: tokens())
-        do {
-            let files = try await client.listAll()
-            if files.contains(where: { NoteSyncDriveLayout.item(of: $0) == .format }) { return .inUse }
-            for file in files {
-                guard case .audio? = NoteSyncDriveLayout.item(of: file) else { continue }
-                do {
-                    try await client.delete(fileID: file.id)
-                } catch NoteSyncDriveError.drive(.notFound) {
-                }
-            }
-            return .deleted
-        } catch {
-            return .failed
-        }
+        await DriveClient(transport: NoteSyncDriveURLSession(), tokens: tokens()).deleteLeftovers()
     }
 }

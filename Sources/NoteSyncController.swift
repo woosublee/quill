@@ -50,16 +50,6 @@ enum NoteSyncTurnOnFailure: Error, Equatable {
     case notReady
 }
 
-/// What became of audio a Turn Off and Delete from iCloud left behind.
-enum NoteSyncLeftoverAudio: Equatable {
-    case deleted
-    /// Not this Mac's to delete any more: iCloud holds notes again (another
-    /// Mac turned sync on and uses the audio zone).
-    case inUse
-    /// iCloud couldn't be reached.
-    case failed
-}
-
 /// Why Turn Off and Delete from iCloud deleted nothing, leaving sync on.
 enum NoteSyncTurnOffFailure: Error, Equatable {
     case unreachable

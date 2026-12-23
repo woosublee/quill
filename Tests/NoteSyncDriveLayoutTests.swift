@@ -40,11 +40,38 @@ struct NoteSyncDriveLayoutTests {
         testDuplicatesMatchFixture()
         testProperties()
         testDestinationRawValues()
+        testPlaceMoveBlocks()
+        testShortStatusKeys()
         if failures > 0 {
             print("NoteSyncDriveLayoutTests: \(failures) failure(s)")
             exit(1)
         }
         print("NoteSyncDriveLayoutTests passed")
+    }
+
+    static func testShortStatusKeys() {
+        let lines: [NoteSyncLine] = [.uploading(done: 1, total: 2), .offline, .storageFull, .accountNeedsAttention,
+                                     .couldNotReachICloud, .couldNotSync, .notesFailed(3)]
+        let keys = lines.compactMap(\.shortCopyKey) + lines.compactMap(\.shortDetailCopyKey)
+        expect(keys.count == 8 && Set(keys) == Set(NoteSyncLine.allShortCopyKeys), "every short key is listed once")
+        expect(NoteSyncLine.upToDate(nil).shortCopyKey == nil && NoteSyncLine.waitingForWiFi(1).shortCopyKey == nil,
+               "up to date and Wi-Fi keep their own line")
+        expect(Set(NoteSyncDriveCopy.allKeys).count == NoteSyncDriveCopy.allKeys.count, "no Drive key twice")
+    }
+
+    static func testPlaceMoveBlocks() {
+        typealias M = NoteSyncPlaceMove
+        func blocked(_ chosen: NoteSyncDestination, left: Bool = false, otherAccounts: Bool = false, only: Int? = 0) -> M.Blocked? {
+            M.blocked(moving: .iCloud, to: chosen, audioLeft: left, audioLeftOnlyInOtherAccounts: otherAccounts, recordingsOnlyInLast: only)
+        }
+        expect(blocked(.iCloud, left: true, only: nil) == nil, "the same place is never blocked")
+        expect(blocked(.googleDrive) == nil, "nothing left and nothing only there moves")
+        expect(blocked(.googleDrive, left: true, only: 3) == .audioLeft, "left audio comes first")
+        expect(blocked(.googleDrive, left: true, otherAccounts: true) == nil, "audio left only in another account doesn't hold the place")
+        expect(blocked(.googleDrive, only: nil) == .cannotCheck, "an unreadable count blocks")
+        expect(blocked(.googleDrive, only: 2) == .recordingsOnlyInPlace, "recordings only in the last place block")
+        expect(Set(M.allCopyKeys).count == 6, "a key per reason and place")
+        expect(M.copyKey(.recordingsOnlyInPlace, last: .googleDrive).contains("only in Google Drive, not on this device"), "names the last place")
     }
 
     static func testNamesMatchFixture() {
