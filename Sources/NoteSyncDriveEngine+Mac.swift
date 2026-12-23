@@ -48,6 +48,7 @@ final class NoteSyncDriveCoordinatorSink: NoteSyncDriveEngineSink, @unchecked Se
     }
 
     func handleNotesComing(_ ids: Set<UUID>) { coordinator?.handleNotesComing(ids) }
+    func handleEngineBusy(_ isBusy: Bool) { coordinator?.handleEngineBusy(isBusy) }
     func handleFetchFinished(pending: Int) { coordinator?.handleFetchFinished(pending: pending) }
     func outgoing(for id: UUID) -> NoteSyncOutgoing? { coordinator?.outgoing(for: id) }
     func handleSaved(id: UUID, systemFields: Data) { coordinator?.handleSaved(id: id, systemFields: systemFields) }

@@ -152,6 +152,7 @@ struct NoteSyncCoordinatorTests {
         try await testSendingCountsNotesWithTheirRecordings()
         try await testCheckingRecordingsIsNotSending()
         testLineShowsCountsThenTheLastSync()
+        testAFailedFetchDoesNotReadAsRunning()
         print("NoteSyncCoordinatorTests passed")
     }
 
@@ -554,8 +555,8 @@ struct NoteSyncCoordinatorTests {
     /// The row's right side (#1032): counts, the spinner alone, or the time.
     @MainActor
     static func testLineShowsCountsThenTheLastSync() {
-        func line(_ status: NoteSyncStatus, up: Int = 0, down: Int = 0, syncingNow: Bool = false) -> NoteSyncLine? {
-            status.line(traffic: NoteSyncTraffic(up: up, down: down), isSyncingNow: syncingNow)
+        func line(_ status: NoteSyncStatus, up: Int = 0, down: Int = 0, running: Bool = true, syncingNow: Bool = false) -> NoteSyncLine? {
+            status.line(traffic: NoteSyncTraffic(up: up, down: down), isRunning: running, isSyncingNow: syncingNow)
         }
         precondition(line(.starting) == .syncing(.init(up: 0, down: 0)), "the spinner alone")
         precondition(line(.starting, down: 24) == .syncing(.init(up: 0, down: 24)))
@@ -567,6 +568,35 @@ struct NoteSyncCoordinatorTests {
             precondition(line(.paused(reason), up: 2, down: 5) == nil, "a warning shows first")
         }
         precondition(line(.off, up: 1) == nil)
+        // Nothing runs between tries: Sync Now, with the last sync's time
+        // once there was one, never a spinner that doesn't end.
+        precondition(line(.starting, running: false) == .upToDate(nil))
+        precondition(line(.uploading, up: 2, running: false) == .upToDate(nil))
+        precondition(line(.upToDate(t0), up: 1, running: false) == .upToDate(t0))
+        precondition(line(.starting, running: false, syncingNow: true) == .syncing(.init(up: 0, down: 0)))
+    }
+
+    /// CloudKit's fetch that throws has ended, even when the engine never
+    /// said so; a send of its own goes on.
+    @MainActor
+    static func testAFailedFetchDoesNotReadAsRunning() {
+        var activity = NoteSyncPassActivity()
+        precondition(!activity.isRunning)
+        activity.askedFetchBegan()
+        activity.fetching(true)
+        precondition(activity.isRunning)
+        activity.askedFetchEnded()
+        precondition(!activity.isRunning, "the failed fetch ended")
+        activity.sending(true)
+        activity.askedFetchBegan()
+        activity.askedFetchEnded()
+        precondition(activity.isRunning, "a send still runs")
+        activity.sending(false)
+        precondition(!activity.isRunning)
+        activity.fetching(true)
+        precondition(activity.isRunning, "a fetch after a push")
+        activity.fetching(false)
+        precondition(!activity.isRunning)
     }
 
     /// During the first upload, a note whose audio keeps failing shows as

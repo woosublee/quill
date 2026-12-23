@@ -10,6 +10,9 @@ public protocol NoteSyncDriveEngineSink: AnyObject, Sendable {
     /// The notes this run still has to read, known from Drive's listing;
     /// empty once the read ended. What this device wrote itself isn't one.
     func handleNotesComing(_ ids: Set<UUID>) async
+    /// Whether the engine reads or sends right now: false between tries,
+    /// also after one that failed.
+    func handleEngineBusy(_ isBusy: Bool) async
     func handleFetchFinished(pending: Int) async
     func outgoing(for id: UUID) async -> NoteSyncOutgoing?
     func handleSaved(id: UUID, systemFields: Data) async
@@ -32,6 +35,8 @@ public protocol NoteSyncDriveEngineSink: AnyObject, Sendable {
 extension NoteSyncDriveEngineSink {
     /// For an app that doesn't show how many notes come.
     public func handleNotesComing(_ ids: Set<UUID>) async {}
+    /// For an app that doesn't show when a pass runs.
+    public func handleEngineBusy(_ isBusy: Bool) async {}
 }
 
 /// What the coordinator made of fetched records, as far as the engine
@@ -653,6 +658,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
     /// who joins during a pass waits for the next. A pass may ask for
     /// another itself (more audio to send) without holding anyone up.
     private func lead() async {
+        await reportBusy()
         while true {
             let batch: [CheckedContinuation<Bool, Never>] = lock.withLock {
                 defer { waiters = [] }
@@ -674,6 +680,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
                 return waiters
             }
             if let finished {
+                await reportBusy()
                 for waiter in finished { waiter.resume(returning: false) }
                 return
             }
@@ -712,12 +719,24 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         return fetched
     }
 
+    /// Read on the main actor as it is told, so of two reports the later one
+    /// always holds.
+    private func reportBusy() async {
+        await onSink { sink in
+            await sink.handleEngineBusy(self.lock.withLock { self.isRunning || self.audioLane != nil })
+        }
+    }
+
     /// Starts sending queued parts unless that is under way already.
     private func startAudioLane() {
         lock.withLock {
             guard audioLane == nil, !isStopped, !isDeletingAll, !state.deleteAllIncomplete,
                   !state.pendingAudioSaves.isEmpty else { return }
-            audioLane = Task { await self.sendAudio() }
+            audioLane = Task {
+                await self.reportBusy()
+                await self.sendAudio()
+                await self.reportBusy()
+            }
         }
     }
 

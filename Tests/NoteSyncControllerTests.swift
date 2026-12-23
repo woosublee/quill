@@ -12,6 +12,7 @@ struct NoteSyncControllerTests {
         testStartsOffAndStaysOffWhenUnavailable()
         testTurnOnUploadsEverySyncableNote()
         testTrafficCountsNotesAndRecordingsComing()
+        testAStuckFirstSyncShowsSyncNow()
         testRelaunchResumesWithoutUploadingAgain()
         testTurnOffKeepsNotesAndForgetsEngineState()
         testTurnOffAndDeleteFromICloud()
@@ -350,6 +351,26 @@ struct NoteSyncControllerTests {
         precondition(engine()?.started == 1 && Set(engine()?.saves ?? []) == Set(store.ids))
         precondition(controller.status == .uploading)
         precondition(controller.traffic(downloading: []) == NoteSyncTraffic(up: 2, down: 0))
+    }
+
+    /// A first sync whose passes keep failing stays at `starting`: the
+    /// spinner shows during each pass, and Sync Now between them (#1032).
+    @MainActor
+    static func testAStuckFirstSyncShowsSyncNow() {
+        let (controller, store, engine, _) = make(enabled: true)
+        store.ids = []
+        controller.attach(store: store)
+        let spinner = NoteSyncLine.syncing(NoteSyncTraffic(up: 0, down: 0))
+        for _ in 0..<2 {
+            engine()?.coordinator?.handleEngineBusy(true)
+            precondition(controller.status == .starting && controller.line(downloading: []) == spinner)
+            engine()?.coordinator?.handleEngineBusy(false)
+            precondition(controller.status == .starting && controller.line(downloading: []) == .upToDate(nil))
+        }
+        var whileSyncing: NoteSyncLine?
+        engine()?.whileSyncing = { whileSyncing = controller.line(downloading: []) }
+        precondition(expectation { await controller.syncNow() })
+        precondition(whileSyncing == spinner && controller.line(downloading: []) == .upToDate(nil))
     }
 
     /// Down is the notes coming and the recordings downloading, each note

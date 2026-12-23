@@ -316,6 +316,9 @@ final class FakeSink: NoteSyncDriveEngineSink {
         for id in deletions { notes[id] = nil }
         return change
     }
+    /// Each time the engine began or ended work.
+    var busy: [Bool] = []
+    func handleEngineBusy(_ isBusy: Bool) { if busy.last != isBusy { busy.append(isBusy) } }
     /// Each count of coming notes the engine told.
     var coming: [Int] = []
     func handleNotesComing(_ ids: Set<UUID>) { coming.append(ids.count) }
@@ -461,6 +464,7 @@ struct NoteSyncDriveEngineTests {
         testFetchIntervals()
         await testNoRunAfterDeleteAll()
         await testForgetStateReadsEverythingAgain()
+        await testAFailingFirstPassEnds()
         await testComingNotesAreCounted()
         await testChangesAfterFirstRun()
         await testSaveCreatesThenUpdates()
@@ -534,6 +538,22 @@ struct NoteSyncDriveEngineTests {
         expect(NoteSyncDriveFileTag.decode(sink.tags[a]) == NoteSyncDriveFileTag(fileID: fileA, version: 1), "tag names the file and version")
         expect(engine.currentState.pageToken != nil && engine.currentState.formatChecked, "token and format saved")
         expect(drive.files.values.contains { $0.name == "photo.jpg" }, "unknown files left alone")
+    }
+
+    /// A first pass that keeps failing (a newer format here) says it ended
+    /// each time, so the app can offer Sync Now between tries (#1032).
+    @MainActor
+    static func testAFailingFirstPassEnds() async {
+        let drive = FakeDrive()
+        _ = drive.put(NoteSyncDriveLayout.formatFileName, content: Data(#"{"format": 99}"#.utf8))
+        let (engine, sink) = make(drive)
+        for tries in 1...2 {
+            let ok = await engine.run()
+            // The pass answers its caller just before it says it ended.
+            for _ in 0..<500 where sink.busy.count < tries * 2 { try? await Task.sleep(for: .milliseconds(2)) }
+            expect(!ok && sink.busy == Array(repeating: [true, false], count: tries).flatMap { $0 }, "began and ended: \(sink.busy)")
+        }
+        expect(!sink.offline && sink.failures.isEmpty, "nothing else tells the app")
     }
 
     /// Notes to read are counted from Drive's listing (#1032); what this

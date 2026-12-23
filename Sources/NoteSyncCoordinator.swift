@@ -160,15 +160,18 @@ enum NoteSyncStatus: Equatable {
 
 extension NoteSyncStatus {
     /// What Settings shows at the right of the sync row (#1032): the counts
-    /// and the spinner, or the last sync's time. Nil while sync is off or
-    /// paused, whose sentence shows instead.
-    func line(traffic: NoteSyncTraffic, isSyncingNow: Bool) -> NoteSyncLine? {
+    /// and the spinner while a pass runs, else the last sync's time (nil
+    /// before the first) with Sync Now. So a first sync that keeps failing
+    /// shows Sync Now between its tries. Nil while sync is off or paused,
+    /// whose sentence shows instead.
+    func line(traffic: NoteSyncTraffic, isRunning: Bool, isSyncingNow: Bool) -> NoteSyncLine? {
         let lastSynced: Date?
         switch self {
         case .off, .paused: return nil
         case .starting, .uploading: lastSynced = nil
         case .upToDate(let date): lastSynced = date
         }
+        guard isRunning || isSyncingNow else { return .upToDate(lastSynced) }
         return .make(
             accountNeedsAttention: false, isOnline: true, isStorageFull: false, failingNotes: 0,
             pendingUploads: traffic.up, pendingDownloads: traffic.down,
@@ -176,6 +179,26 @@ extension NoteSyncStatus {
             lastSynced: lastSynced
         )
     }
+}
+
+/// Whether CKSyncEngine is fetching or sending now. It says when its own
+/// passes begin and end; a fetch asked for here also ends when its call
+/// returns or throws, so one that failed without a word doesn't read as
+/// still running.
+struct NoteSyncPassActivity {
+    private var askedFetches = 0
+    private var isFetching = false
+    private var isSending = false
+
+    var isRunning: Bool { askedFetches > 0 || isFetching || isSending }
+
+    mutating func askedFetchBegan() { askedFetches += 1 }
+    mutating func askedFetchEnded() {
+        askedFetches = max(0, askedFetches - 1)
+        if askedFetches == 0 { isFetching = false }
+    }
+    mutating func fetching(_ isOn: Bool) { isFetching = isOn }
+    mutating func sending(_ isOn: Bool) { isSending = isOn }
 }
 
 struct NoteSyncRemoteChange: Equatable {
@@ -237,6 +260,12 @@ final class NoteSyncCoordinator {
     private(set) var comingNotes: Set<UUID> = [] {
         didSet {
             if comingNotes != oldValue { onTrafficChange?() }
+        }
+    }
+    /// The engine reads or sends right now; false between tries.
+    private(set) var isEngineBusy = false {
+        didSet {
+            if isEngineBusy != oldValue { onTrafficChange?() }
         }
     }
     var onTrafficChange: (() -> Void)?
@@ -354,17 +383,15 @@ final class NoteSyncCoordinator {
     }
 
     /// Counts again what waits to go up: note saves and recording parts in
-    /// the engine, notes held until their marker is checked, and changes
-    /// that wait quietly for another try.
+    /// the engine, and notes held until their marker is checked. A change
+    /// waiting for its next try is counted once it is sent again.
     private func countSending() {
         if isStopped {
             sendingText = []
             sendingAudio = []
         } else {
-            sendingText = Set(engine.pendingNoteSaves()).union(savesAfterCheck).union(saveRetries.waitingQuietly)
-            sendingAudio = Set(engine.pendingAudioSaves().map(\.noteID))
-                .union(audioSaveRetries.waitingQuietly.map(\.noteID))
-                .union(finishingAudio)
+            sendingText = Set(engine.pendingNoteSaves()).union(savesAfterCheck)
+            sendingAudio = Set(engine.pendingAudioSaves().map(\.noteID)).union(finishingAudio)
         }
         sendingCount = sendingText.union(sendingAudio).count
     }
@@ -374,6 +401,11 @@ final class NoteSyncCoordinator {
     private func textSent(_ id: UUID) {
         guard sendingText.remove(id) != nil else { return }
         sendingCount = sendingText.union(sendingAudio).count
+    }
+
+    func handleEngineBusy(_ isBusy: Bool) {
+        guard !isRetired else { return }
+        isEngineBusy = isBusy
     }
 
     /// The notes the Drive engine still has to read; empty once it's done.

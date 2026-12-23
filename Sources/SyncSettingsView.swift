@@ -540,14 +540,12 @@ private struct NoteSyncSettingsCard: View {
         }
     }
 
-    /// The counts and the spinner while sync works, else the last sync's
-    /// time and Sync Now; with a warning, Sync Now alone.
+    /// The counts and the spinner while a pass runs, else the last sync's
+    /// time and Sync Now; with a warning, or before the first sync got
+    /// through, Sync Now alone.
     @ViewBuilder
     private var syncActivity: some View {
-        switch controller.status.line(
-            traffic: controller.traffic(downloading: downloader.downloadingNotes),
-            isSyncingNow: controller.isSyncingNow
-        ) {
+        switch controller.line(downloading: downloader.downloadingNotes) {
         case .syncing(let traffic)?:
             HStack(spacing: 6) {
                 if !traffic.isEmpty {

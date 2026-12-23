@@ -101,6 +101,8 @@ final class NoteSyncController: ObservableObject {
     /// Notes this Mac still sends, and notes the engine is about to read.
     @Published private var sendingCount = 0
     @Published private var comingNotes: Set<UUID> = []
+    /// The engine reads or sends right now.
+    @Published private var isEngineBusy = false
     @Published private(set) var isEnabled: Bool
     @Published private(set) var isTurningOn = false
     @Published private(set) var isSyncingNow = false
@@ -118,6 +120,15 @@ final class NoteSyncController: ObservableObject {
     /// recordings download now; one whose text also comes counts once.
     func traffic(downloading: Set<UUID>) -> NoteSyncTraffic {
         NoteSyncTraffic(up: sendingCount, down: comingNotes.union(downloading).count)
+    }
+
+    /// The right side of the sync row: see `NoteSyncStatus.line`.
+    func line(downloading: Set<UUID>) -> NoteSyncLine? {
+        status.line(
+            traffic: traffic(downloading: downloading),
+            isRunning: isEngineBusy || isTurningOn || !downloading.isEmpty,
+            isSyncingNow: isSyncingNow
+        )
     }
 
     /// With sync on, a purge here can send a delete to iCloud, so each
@@ -836,6 +847,7 @@ final class NoteSyncController: ObservableObject {
             guard let self, let coordinator, self.coordinator === coordinator else { return }
             self.sendingCount = coordinator.sendingCount
             self.comingNotes = coordinator.comingNotes
+            self.isEngineBusy = coordinator.isEngineBusy
         }
         coordinator.onNeedsFullRefetch = { [weak self] in
             // Restart after the engine's current event returns.
@@ -897,6 +909,7 @@ final class NoteSyncController: ObservableObject {
         coordinator = nil
         sendingCount = 0
         comingNotes = []
+        isEngineBusy = false
     }
 
     private func coordinatorStatusChanged(_ newStatus: NoteSyncStatus) {

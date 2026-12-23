@@ -25,13 +25,14 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     private let database: CKDatabase
     private var syncEngine: CKSyncEngine?
     private weak var coordinator: NoteSyncCoordinator?
-    /// Guards `syncEngine`, `isStopped`, `isFetching`, `deleteHold`,
+    /// Guards `syncEngine`, `isStopped`, `isFetching`, `activity`, `deleteHold`,
     /// `zoneDeleteFailed` and `deletedZones`, which
     /// CloudKit's queues and the main thread share.
     /// Timers and observers are touched on the main thread only.
     private let lock = NSLock()
     private var isStopped = false
     private var isFetching = false
+    private var activity = NoteSyncPassActivity()
     private var deleteHold = NoteSyncDeleteHold<CKSyncEngine.PendingRecordZoneChange>()
     private var zoneDeleteFailed = false
     /// Zones this Mac's delete removed, or found already gone.
@@ -488,6 +489,26 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         return notes
     }
 
+    private func fetchChanges(_ engine: CKSyncEngine) async throws {
+        await report { $0.askedFetchBegan() }
+        do {
+            try await engine.fetchChanges()
+        } catch {
+            await report { $0.askedFetchEnded() }
+            throw error
+        }
+        await report { $0.askedFetchEnded() }
+    }
+
+    /// Keeps what runs, and tells sync; read on the main actor as it is
+    /// told, so of two reports the later one always holds.
+    private func report(_ change: (inout NoteSyncPassActivity) -> Void) async {
+        lock.withLock { change(&activity) }
+        await MainActor.run {
+            coordinator?.handleEngineBusy(lock.withLock { activity.isRunning })
+        }
+    }
+
     /// Sync Now: fetches, then sends what is waiting. The fetch reaches the
     /// server only when the engine knows of a change; pushes bring the
     /// rest, so Sync Now is mainly for sending changes that failed again.
@@ -495,7 +516,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     func syncNow() async {
         guard let engine = activeEngine() else { return }
         do {
-            try await engine.fetchChanges()
+            try await fetchChanges(engine)
             try await engine.sendChanges()
         } catch {
             print("[NoteSync] Sync Now didn't finish")
@@ -511,7 +532,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     func fetchChangesAndWait() async -> Bool {
         guard let engine = activeEngine() else { return false }
         do {
-            try await engine.fetchChanges()
+            try await fetchChanges(engine)
             return true
         } catch {
             return false
@@ -530,7 +551,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         lock.unlock()
         Task {
             do {
-                try await engine.fetchChanges()
+                try await fetchChanges(engine)
             } catch {
                 print("[NoteSync] Fetch failed")
             }
@@ -780,9 +801,20 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
                 }
             }
 
+        case .willFetchChanges:
+            await report { $0.fetching(true) }
+
+        case .willSendChanges:
+            await report { $0.sending(true) }
+
         case .didFetchChanges, .didSendChanges:
             let pending = syncEngine.state.pendingRecordZoneChanges.count
             await MainActor.run { coordinator?.handleFetchFinished(pending: pending) }
+            if case .didFetchChanges = event {
+                await report { $0.fetching(false) }
+            } else {
+                await report { $0.sending(false) }
+            }
 
         default:
             break
