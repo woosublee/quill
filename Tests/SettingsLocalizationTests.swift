@@ -422,24 +422,31 @@ struct SettingsLocalizationTests {
         assert(NoteSyncProblem.accountNeedsAttention.outranks(.offline))
         assert(!NoteSyncProblem.offline.outranks(.storageFull) && !NoteSyncProblem.offline.outranks(.offline))
         // One fixed order on both apps (decision y2): storage > account >
-        // offline > failed notes > Wi-Fi > uploading > fetch failure > up to date.
+        // offline > failed notes > Wi-Fi > syncing > fetch failure > up to date.
         func line(
             account: Bool = false, online: Bool = true, full: Bool = false, failing: Int = 0, wifi: Int = 0,
-            pending: Int = 0, total: Int = 0, fetch: NoteSyncLine.FetchFailure? = nil, moved: Bool = false
+            up: Int = 0, down: Int = 0, working: Bool = false, fetch: NoteSyncLine.FetchFailure? = nil, moved: Bool = false
         ) -> NoteSyncLine {
             NoteSyncLine.make(
                 accountNeedsAttention: account, isOnline: online, isStorageFull: full, failingNotes: failing,
-                waitingForWiFi: wifi, pendingUploads: pending, uploadTotal: total, fetchFailure: fetch,
+                waitingForWiFi: wifi, pendingUploads: up, pendingDownloads: down, isWorking: working, fetchFailure: fetch,
                 uploadsMovedSinceFetchFailure: moved, lastSynced: now
             )
         }
         precondition(line(account: true, online: false, full: true, failing: 2) == .storageFull)
         precondition(line(account: true, online: false, failing: 2) == .accountNeedsAttention)
-        precondition(line(online: false, failing: 2, pending: 3) == .offline)
-        precondition(line(failing: 2, wifi: 1, pending: 3, total: 5) == .notesFailed(2))
-        precondition(line(wifi: 1, pending: 3, total: 5) == .waitingForWiFi(1))
-        precondition(line(pending: 3, total: 5, fetch: .network, moved: true) == .uploading(done: 2, total: 5))
-        precondition(line(pending: 3, total: 5, fetch: .network) == .couldNotReachICloud)
+        precondition(line(online: false, failing: 2, up: 3) == .offline)
+        precondition(line(failing: 2, wifi: 1, up: 3) == .notesFailed(2))
+        precondition(line(wifi: 1, up: 3) == .waitingForWiFi(1))
+        precondition(line(up: 3, down: 1, fetch: .network, moved: true) == .syncing(.init(up: 3, down: 1)))
+        precondition(line(up: 3, fetch: .network) == .couldNotReachICloud)
+        precondition(line(down: 3, fetch: .network, moved: true) == .couldNotReachICloud)
+        // A new device that only receives never reads as uploading (#1032).
+        precondition(line(down: 24) == .syncing(.init(up: 0, down: 24)))
+        precondition(NoteSyncTraffic(up: 0, down: 24).text == "↓24" && NoteSyncTraffic(up: 2, down: 5).text == "↑2 ↓5")
+        precondition(NoteSyncTraffic(up: 2, down: 5).spokenParts.map(\.copyKey) == NoteSyncTraffic.allCopyKeys)
+        // Working before a count is known: the spinner alone.
+        precondition(line(working: true) == .syncing(.init(up: 0, down: 0)) && NoteSyncTraffic(up: 0, down: 0).text.isEmpty)
         precondition(line(fetch: .other) == .couldNotSync)
         precondition(line(fetch: .account) == .accountNeedsAttention)
         precondition(line() == .upToDate(now))
