@@ -466,6 +466,7 @@ struct NoteSyncDriveEngineTests {
         await testDeleteLeftoversDeletesNotesAndRecordings()
         await testDeleteLeftoversLeavesAFolderInUse()
         await testDeleteLeftoversThatCantReachDriveFails()
+        await testDeleteLeftoversKeepsNotesOfAFolderTurnedOnMeanwhile()
         await testOfflineKeepsChanges()
         await testStorageFullAndAccount()
         await testExpiredTokenRefreshesOnce()
@@ -638,6 +639,25 @@ struct NoteSyncDriveEngineTests {
         let result = await client.deleteLeftovers()
         precondition(result == .inUse, "\(result)")
         precondition(drive.files.count == 2)
+    }
+
+    /// Another device turns sync on there while the recordings go: its
+    /// notes stay.
+    static func testDeleteLeftoversKeepsNotesOfAFolderTurnedOnMeanwhile() async {
+        let drive = FakeDrive()
+        let note = drive.put(NoteSyncDriveLayout.noteFileName(UUID()), content: Data("{}".utf8))
+        let part = NoteAudioPartID(noteID: UUID(), key: "0123456789abcdef", index: 1)
+        _ = drive.put(NoteSyncDriveLayout.audioFileName(part), content: Data([1, 2, 3]))
+        var turnedOn = false
+        drive.beforeDelete = {
+            guard !turnedOn else { return }
+            turnedOn = true
+            _ = drive.put(NoteSyncDriveLayout.formatFileName, content: NoteSyncDriveLayout.formatFileContent())
+        }
+        let client = DriveClient(transport: drive, tokens: FakeTokens(drive: drive))
+        let result = await client.deleteLeftovers()
+        precondition(result == .inUse, "\(result)")
+        precondition(drive.files[note] != nil, "the note another device now reads stays")
     }
 
     static func testDeleteLeftoversThatCantReachDriveFails() async {
