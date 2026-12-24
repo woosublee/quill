@@ -21863,18 +21863,18 @@
         }
       }
     },
-    "Turn on iCloud sync to download this audio.": {
+    "Turn on sync to download this audio.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on iCloud sync to download this audio."
+            "value": "Turn on sync to download this audio."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 오디오를 받으려면 iCloud 동기화를 켜 주세요."
+            "value": "이 오디오를 받으려면 동기화를 켜 주세요."
           }
         }
       }

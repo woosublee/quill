@@ -18,7 +18,7 @@ extension NoteAudioAvailability {
         case .notUploadedYet:
             return localizedCatalogString("It can be downloaded once the device that recorded it uploads it to iCloud.")
         case .syncOff:
-            return localizedCatalogString("Turn on iCloud sync to download this audio.")
+            return localizedCatalogString("Turn on sync to download this audio.")
         // The Mac passes `waitsForWiFi: false`; a network wait reads as offline.
         case .offline, .waitingForWiFi:
             return localizedCatalogString("Connect to the internet to download this audio.")

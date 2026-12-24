@@ -343,7 +343,7 @@ struct SettingsLocalizationTests {
             "It can be downloaded once the device that recorded it uploads it to iCloud.": "녹음한 기기에서 iCloud로 올리면 받을 수 있어요.",
             "Waiting for upload": "업로드 대기 중",
             "Sync off": "동기화 꺼짐",
-            "Turn on iCloud sync to download this audio.": "이 오디오를 받으려면 iCloud 동기화를 켜 주세요.",
+            "Turn on sync to download this audio.": "이 오디오를 받으려면 동기화를 켜 주세요.",
             "Connect to the internet to download this audio.": "이 오디오를 받으려면 인터넷에 연결해 주세요.",
             "Couldn't download this audio. Try again.": "오디오를 받지 못했어요. 다시 시도해 주세요.",
             "Download Audio": "오디오 받기",
