@@ -23,37 +23,13 @@ private struct MeetingSummaryByteTokenCounter: LocalAITokenCounting {
 /// is running but can't count; a server that won't start fails as it would
 /// for the request itself.
 private struct MeetingSummaryLocalTokenCounter: LocalAITokenCounting {
-    private static let requestTimeout: TimeInterval = 10
-
     let executor: AIProcessingBackendExecutor
     let transport: MeetingSummaryService.Transport
 
     func tokenCount(forRenderedChatPrompt prompt: String) async throws -> Int {
         try await executor.withEndpoint { [transport] endpoint in
-            do {
-                // llama-server serves /tokenize beside /v1, not under it.
-                let url = endpoint.baseURL
-                    .deletingLastPathComponent()
-                    .appendingPathComponent("tokenize")
-                var request = URLRequest(url: url)
-                request.httpMethod = "POST"
-                request.timeoutInterval = Self.requestTimeout
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = try JSONSerialization.data(
-                    withJSONObject: ["content": prompt]
-                )
-                let (data, response) = try await transport(request)
-                guard let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
-                      let object = try? JSONSerialization.jsonObject(with: data),
-                      let tokens = (object as? [String: Any])?["tokens"] as? [Any] else {
-                    return prompt.utf8.count
-                }
-                return tokens.count
-            } catch {
-                if AIProcessingFallbackPolicy.isCancellation(error) { throw error }
-                return prompt.utf8.count
-            }
+            try await LocalAIEndpointTokenCounter(endpoint: endpoint, transport: transport)
+                .tokenCount(forRenderedChatPrompt: prompt)
         }
     }
 }

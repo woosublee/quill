@@ -8,6 +8,8 @@ struct PostProcessingChunkingTests {
     static func main() async throws {
         try testParagraphsArePreferredAndRemainOrdered()
         try testSentencesSplitWhenParagraphExceedsBudget()
+        try testDotsInsideNumbersAndAddressesDoNotSplit()
+        try await testLongVocabularyUsesTheModelsOwnWindow()
         try testLongTokenFallsBackToSafeByteBoundaries()
         try testMultibyteCharactersRespectSafeBoundaries()
         try testLargeUnbrokenTokenPreservesOrderAndBudget()
@@ -45,6 +47,67 @@ struct PostProcessingChunkingTests {
             chunks.map(\.text) == ["First sentence.", "Second sentence."],
             "sentence chunks avoid splitting within a sentence"
         )
+    }
+
+    /// A period inside a number or an address ends no sentence (#1004).
+    private static func testDotsInsideNumbersAndAddressesDoNotSplit() throws {
+        let last = "We ship version 3.5 from https://example.com today."
+        let source = (1...24).map { "This is made-up sentence number \($0) of the plan." }.joined(separator: " ") + " " + last
+        for bytes in [80, 200, 700] {
+            let chunks = PostProcessingTranscriptSplitter(maximumSourceBytes: bytes).chunks(for: source).map(\.text)
+            try expect(chunks.joined(separator: " ") == source, "nothing changes at \(bytes) bytes")
+            try expect(chunks.allSatisfy { $0.utf8.count <= bytes }, "each chunk fits \(bytes) bytes")
+        }
+        let korean = PostProcessingTranscriptSplitter(maximumSourceBytes: 40)
+            .chunks(for: "첫 문장이에요。둘째 문장이에요！셋째예요.").map(\.text)
+        try expect(korean == ["첫 문장이에요。", "둘째 문장이에요！ 셋째예요."], "full-width marks end a sentence: \(korean)")
+        // Chinese often has half-width marks and no spaces.
+        let chinese = PostProcessingTranscriptSplitter(maximumSourceBytes: 22)
+            .chunks(for: "你好吗?我很好!今天去公园.版本3.5好").map(\.text)
+        try expect(chinese == ["你好吗? 我很好!", "今天去公园.", "版本3.5好"], "\(chinese)")
+        let summaryChinese = MeetingSummaryTextChunker(maximumSourceBytes: 24).chunks(for: "你好吗?我很好!今天去公园.明天见")
+        try expect(summaryChinese.first?.text == "你好吗?我很好!", "\(summaryChinese.map(\.text))")
+        // The summary's chunker cuts at the same kind of end.
+        let summary = MeetingSummaryTextChunker(maximumSourceBytes: 40).chunks(for: "One is done. Now version 3.5 from example.com ships.")
+        try expect(summary.map(\.text).allSatisfy { !$0.hasSuffix("3.") && !$0.hasSuffix("example.") }, "\(summary.map(\.text))")
+    }
+
+    /// Enough vocabulary used to turn cleanup off: the careful byte count
+    /// left no room, whatever the model really reads (#1003).
+    private static func testLongVocabularyUsesTheModelsOwnWindow() async throws {
+        let vocabulary = (0..<400).map { "Synthetic\($0)" }
+        func run(_ runner: PostProcessingChunkRunner, terms: [String]) async throws -> EchoCleanupRequester {
+            let requester = EchoCleanupRequester()
+            _ = try await runner.run(
+                transcript: "hello there", contextSummary: "", customVocabulary: terms, customSystemPrompt: "",
+                outputLanguage: "", expectedSourceLanguage: "en", requester: requester
+            )
+            return requester
+        }
+        do {
+            _ = try await run(PostProcessingChunkRunner(), terms: vocabulary)
+            throw PostProcessingChunkingTestFailure("without the model's window it still fails")
+        } catch PostProcessingError.contextBudgetExceeded {}
+        let cloud = try await run(
+            PostProcessingChunkRunner(modelWindow: PostProcessingChunkRunner.cloudModelWindow), terms: vocabulary
+        )
+        try expect(cloud.prompts.count == 1, "one request")
+        try expect(cloud.budgets.map(\.sourceTokenLimit) == [2_048], "only the room it needs: \(cloud.budgets)")
+
+        // On the device the model's own count decides, in its own window.
+        let fits = SetTokenCounter(tokens: 4_000)
+        let local = try await run(PostProcessingChunkRunner(modelWindow: 16_384, modelTokenCounter: fits), terms: vocabulary)
+        try expect(local.prompts.count == 1, "the real count fits")
+        do {
+            let full = SetTokenCounter(tokens: 16_000)
+            _ = try await run(PostProcessingChunkRunner(modelWindow: 16_384, modelTokenCounter: full), terms: vocabulary)
+            throw PostProcessingChunkingTestFailure("a prompt the model can't read must fail")
+        } catch PostProcessingError.contextBudgetExceeded {}
+
+        // An ordinary vocabulary is counted as before, without asking.
+        let unused = DenseTokenCounter(fixedCost: 0)
+        _ = try await run(PostProcessingChunkRunner(modelWindow: 16_384, modelTokenCounter: unused), terms: [])
+        try expect(unused.calls == 0, "not asked while the careful count leaves room")
     }
 
     private static func testLongTokenFallsBackToSafeByteBoundaries() throws {
@@ -423,6 +486,12 @@ private final class EchoCleanupRequester: PostProcessingChunkRequesting, @unchec
 /// One token a byte, as a model counts emoji- or CJK-dense text. Each
 /// `costlyMarker` adds `cost` tokens, every prompt adds `fixedCost`, and
 /// with `failAfter` set, calls after that many throw.
+/// A model that counts any prompt as this many tokens.
+private struct SetTokenCounter: LocalAITokenCounting {
+    let tokens: Int
+    func tokenCount(forRenderedChatPrompt prompt: String) async throws -> Int { tokens }
+}
+
 private final class DenseTokenCounter: LocalAITokenCounting, @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
