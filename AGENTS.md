@@ -63,7 +63,7 @@ otherwise.
   status reads (`NoteSyncStatusPresentation`): which problem shows first
   (`NoteSyncProblem`: full iCloud storage, then an account to look at, then
   offline), the whole line's order after them (`NoteSyncLine`: notes that
-  couldn't sync, recordings waiting for Wi-Fi, uploading, a failed fetch,
+  couldn't sync, recordings waiting for Wi-Fi, notes going up and down (`NoteSyncTraffic`, #1032), a failed fetch,
   up to date; offline isn't a warning), its copy keys, and the "x min. ago"
   text in the locale the app passes, and the notices above a saved meeting
   summary (`NoteSummaryNotice`, #697): which show and in what order, each

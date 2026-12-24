@@ -7,6 +7,12 @@ import Foundation
 public protocol NoteSyncDriveEngineSink: AnyObject, Sendable {
     /// Applies what arrived. `notTaken` makes the engine read it again.
     func handleFetched(_ records: [NoteSyncFetched], deletions: [UUID]) async -> NoteSyncDriveApplied
+    /// The notes this run still has to read, known from Drive's listing;
+    /// empty once the read ended. What this device wrote itself isn't one.
+    func handleNotesComing(_ ids: Set<UUID>) async
+    /// Whether the engine reads or sends right now: false between tries,
+    /// also after one that failed.
+    func handleEngineBusy(_ isBusy: Bool) async
     func handleFetchFinished(pending: Int) async
     func outgoing(for id: UUID) async -> NoteSyncOutgoing?
     func handleSaved(id: UUID, systemFields: Data) async
@@ -24,6 +30,13 @@ public protocol NoteSyncDriveEngineSink: AnyObject, Sendable {
     func handleAudioPartSaved(_ part: NoteAudioPartID) async
     func handleAudioSendFailures(_ failures: [NoteAudioSendFailure]) async
     func handleAudioPartDeleted(_ part: NoteAudioPartID) async
+}
+
+extension NoteSyncDriveEngineSink {
+    /// For an app that doesn't show how many notes come.
+    public func handleNotesComing(_ ids: Set<UUID>) async {}
+    /// For an app that doesn't show when a pass runs.
+    public func handleEngineBusy(_ isBusy: Bool) async {}
 }
 
 /// What the coordinator made of fetched records, as far as the engine
@@ -173,6 +186,12 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
     private var isDeletingAll = false
     /// The coordinator was told this device is offline.
     private var reportedOffline = false
+    /// The version of each note file as this device last wrote or read it,
+    /// by file: the store's tags, read once, then every save. The changes
+    /// feed also lists this device's own saves, which aren't coming notes.
+    private var knownVersions: [String: Int64]?
+    /// What the sink was last told is coming.
+    private var comingNotes: Set<UUID> = []
     /// Sends recording parts one after another, beside the runs, so text
     /// never waits behind a long upload.
     private var audioLane: Task<Void, Never>?
@@ -353,6 +372,10 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
 
     public func pendingChangeCount() -> Int {
         lock.withLock { state.pendingCount }
+    }
+
+    public func pendingNoteSaves() -> [UUID] {
+        lock.withLock { state.pendingSaves }
     }
 
     public func pendingNoteDeletes() -> [UUID] {
@@ -635,6 +658,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
     /// who joins during a pass waits for the next. A pass may ask for
     /// another itself (more audio to send) without holding anyone up.
     private func lead() async {
+        await reportBusy()
         while true {
             let batch: [CheckedContinuation<Bool, Never>] = lock.withLock {
                 defer { waiters = [] }
@@ -656,6 +680,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
                 return waiters
             }
             if let finished {
+                await reportBusy()
                 for waiter in finished { waiter.resume(returning: false) }
                 return
             }
@@ -675,7 +700,9 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         var fetched = true
         do {
             try await fetch(client)
+            await reportComing([])
         } catch {
+            await reportComing([])
             await report(error)
             switch error {
             case NoteSyncDriveError.offline, NoteSyncDriveError.signedOut, NoteSyncDriveError.emptiedElsewhere:
@@ -692,12 +719,24 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         return fetched
     }
 
+    /// Read on the main actor as it is told, so of two reports the later one
+    /// always holds.
+    private func reportBusy() async {
+        await onSink { sink in
+            await sink.handleEngineBusy(self.lock.withLock { self.isRunning || self.audioLane != nil })
+        }
+    }
+
     /// Starts sending queued parts unless that is under way already.
     private func startAudioLane() {
         lock.withLock {
             guard audioLane == nil, !isStopped, !isDeletingAll, !state.deleteAllIncomplete,
                   !state.pendingAudioSaves.isEmpty else { return }
-            audioLane = Task { await self.sendAudio() }
+            audioLane = Task {
+                await self.reportBusy()
+                await self.sendAudio()
+                await self.reportBusy()
+            }
         }
     }
 
@@ -866,6 +905,36 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         }
     }
 
+    /// Tells sync which of these note files hold something this device
+    /// hasn't: only what is known, so none when the store's tags or a file's
+    /// version can't be read.
+    private func reportComing(files: [(id: UUID, file: NoteSyncDriveLayout.File)]) async {
+        guard !files.isEmpty else { return }
+        if lock.withLock({ knownVersions == nil }) {
+            guard let tags = await onSink({ await $0.notesWithSyncTags() }) ?? nil else { return }
+            var versions: [String: Int64] = [:]
+            for tag in tags.values.compactMap(NoteSyncDriveFileTag.decode) { versions[tag.fileID] = tag.version }
+            let read = versions
+            lock.withLock { knownVersions = read }
+        }
+        let known = lock.withLock { knownVersions ?? [:] }
+        await reportComing(Set(files.filter { $0.file.version != nil && $0.file.version != known[$0.file.id] }.map(\.id)))
+    }
+
+    /// This device now has this version of a note file.
+    private func know(_ tag: NoteSyncDriveFileTag) {
+        guard let version = tag.version else { return }
+        lock.withLock { knownVersions?[tag.fileID] = version }
+    }
+
+    private func reportComing(_ ids: Set<UUID>) async {
+        let changed: Bool = lock.withLock {
+            defer { comingNotes = ids }
+            return comingNotes != ids
+        }
+        if changed { await onSink { await $0.handleNotesComing(ids) } }
+    }
+
     private func fetch(_ client: DriveClient) async throws {
         let token = lock.withLock { state.pageToken }
         if let token {
@@ -885,6 +954,11 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         // Asked first, so a change made while listing is read next time.
         let startToken = try await client.startPageToken()
         let sorted = NoteSyncDriveLayout.sort(try await client.listAll())
+        await reportComing(files: (sorted.kept.map { ($0.key, $0.value) } + sorted.extra.flatMap { item, group in group.map { (item, $0) } })
+            .compactMap { item, file in
+                guard case .note(let id) = item else { return nil }
+                return (id, file)
+            })
         var records: [NoteSyncFetched] = []
         var files: [String: UUID] = [:]
         var extras: [UUID: [String]] = [:]
@@ -941,6 +1015,10 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         var pageToken = token
         while true {
             let page = try await client.changes(pageToken: pageToken)
+            await reportComing(files: page.changes.compactMap { change in
+                guard !change.removed, let file = change.file, case .note(let id)? = NoteSyncDriveLayout.item(of: file) else { return nil }
+                return (id, file)
+            })
             var records: [NoteSyncFetched] = []
             var removed: Set<UUID> = []
             var extras: [UUID: [String]] = [:]
@@ -1014,8 +1092,10 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         do {
             payload = try await client.download(fileID: file.id)
         } catch NoteSyncDriveError.drive(.notFound) {
+            await reportComing(lock.withLock { comingNotes }.subtracting([id]))
             return nil
         }
+        await reportComing(lock.withLock { comingNotes }.subtracting([id]))
         // A copy merged into the kept file carries no version, so the next
         // save of the note reads the kept file before writing it.
         let tag = kept.map { NoteSyncDriveFileTag(fileID: $0.id, version: nil) }
@@ -1030,6 +1110,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         guard !records.isEmpty || !deletions.isEmpty else { return NoteSyncDriveApplied() }
         let change = await onSink { await $0.handleFetched(records, deletions: deletions) }
         guard let change, !change.notTaken else { throw NoteSyncDriveError.notApplied }
+        for tag in records.compactMap({ NoteSyncDriveFileTag.decode($0.systemFields) }) { know(tag) }
         return change
     }
 
@@ -1310,6 +1391,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
                 )
             }
             mutate { $0.noteFiles[saved.id] = id }
+            know(NoteSyncDriveFileTag(fileID: saved.id, version: saved.version))
             let fields = NoteSyncDriveFileTag(fileID: saved.id, version: saved.version).encoded()
             await onSink { await $0.handleSaved(id: id, systemFields: fields) }
             await removeExtraCopies(client, of: id, keeping: saved.id)
@@ -1324,6 +1406,7 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
     private func conflict(_ client: DriveClient, id: UUID, file: NoteSyncDriveLayout.File) async throws -> SendOutcome {
         let payload = try await client.download(fileID: file.id)
         mutate { $0.noteFiles[file.id] = id }
+        know(NoteSyncDriveFileTag(fileID: file.id, version: file.version))
         return .drop(.serverChanged(
             noteID: id,
             serverPayload: payload,

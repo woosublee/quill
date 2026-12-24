@@ -312,9 +312,8 @@ struct SettingsLocalizationTests {
             "%lld notes": "노트 %lld개",
             "Off": "끔",
             "Checking iCloud…": "iCloud 확인 중…",
-            "Up to date · %@": "최신 상태 · %@",
-            "Uploading · %lld of %lld notes": "올리는 중 · 노트 %lld/%lld",
-            "You can keep using Quill while it uploads.": "그동안 Quill은 평소처럼 쓸 수 있어요.",
+            NoteSyncTraffic.uploadingKey: "올리는 중 %lld개",
+            NoteSyncTraffic.downloadingKey: "받는 중 %lld개",
             "Paused · Syncs again when you're online": "잠시 멈춤 · 인터넷에 연결되면 이어서 맞춰요",
             "Notes on this Mac still work as usual.": "노트는 이 Mac에서 그대로 쓸 수 있어요.",
             "iCloud storage is full, so uploads are paused": "iCloud 저장 공간이 부족해서 올리기를 멈췄어요",
@@ -385,11 +384,11 @@ struct SettingsLocalizationTests {
         assert(localizedCatalogString("AI Tools", language: "ko", bundle: bundle) == "AI 도구")
         assert(localizedCatalogString("Allow AI tools like Claude Code to connect to Quill", language: "ko", bundle: bundle) == "Claude Code 같은 AI 도구가 Quill에 연결하도록 허용")
         let view = try String(contentsOfFile: "Sources/SyncSettingsView.swift", encoding: .utf8)
-        assert(localizedCatalogString("Just now", language: "ko", bundle: bundle) == "방금 전")
+        assert(localizedCatalogString("Just now", language: "ko", bundle: bundle) == "방금")
         // A sync that just finished reads "Just now", never "in 0 seconds",
         // and later times stay in the same language as "Just now".
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        for (language, justNow) in [("en", "Just now"), ("ko", "방금 전")] {
+        for (language, justNow) in [("en", "Just now"), ("ko", "방금")] {
             let text = { (offset: TimeInterval) in
                 NoteSyncStatusText.relativeTime(now.addingTimeInterval(offset), now: now, language: language, bundle: bundle)
             }
@@ -404,7 +403,7 @@ struct SettingsLocalizationTests {
         // The shared rule (#283) follows the locale it's given, not the
         // system's: the same date reads in Korean and in English.
         let sharedKo = NoteSyncStatusPresentation.relativeTime(
-            now.addingTimeInterval(-180), now: now, locale: Locale(identifier: "ko"), justNow: "방금 전"
+            now.addingTimeInterval(-180), now: now, locale: Locale(identifier: "ko"), justNow: "방금"
         )
         assert(sharedKo == threeMinutesKo, sharedKo)
         let sharedEn = NoteSyncStatusPresentation.relativeTime(
@@ -422,24 +421,31 @@ struct SettingsLocalizationTests {
         assert(NoteSyncProblem.accountNeedsAttention.outranks(.offline))
         assert(!NoteSyncProblem.offline.outranks(.storageFull) && !NoteSyncProblem.offline.outranks(.offline))
         // One fixed order on both apps (decision y2): storage > account >
-        // offline > failed notes > Wi-Fi > uploading > fetch failure > up to date.
+        // offline > failed notes > Wi-Fi > syncing > fetch failure > up to date.
         func line(
             account: Bool = false, online: Bool = true, full: Bool = false, failing: Int = 0, wifi: Int = 0,
-            pending: Int = 0, total: Int = 0, fetch: NoteSyncLine.FetchFailure? = nil, moved: Bool = false
+            up: Int = 0, down: Int = 0, working: Bool = false, fetch: NoteSyncLine.FetchFailure? = nil, moved: Bool = false
         ) -> NoteSyncLine {
             NoteSyncLine.make(
                 accountNeedsAttention: account, isOnline: online, isStorageFull: full, failingNotes: failing,
-                waitingForWiFi: wifi, pendingUploads: pending, uploadTotal: total, fetchFailure: fetch,
+                waitingForWiFi: wifi, pendingUploads: up, pendingDownloads: down, isWorking: working, fetchFailure: fetch,
                 uploadsMovedSinceFetchFailure: moved, lastSynced: now
             )
         }
         precondition(line(account: true, online: false, full: true, failing: 2) == .storageFull)
         precondition(line(account: true, online: false, failing: 2) == .accountNeedsAttention)
-        precondition(line(online: false, failing: 2, pending: 3) == .offline)
-        precondition(line(failing: 2, wifi: 1, pending: 3, total: 5) == .notesFailed(2))
-        precondition(line(wifi: 1, pending: 3, total: 5) == .waitingForWiFi(1))
-        precondition(line(pending: 3, total: 5, fetch: .network, moved: true) == .uploading(done: 2, total: 5))
-        precondition(line(pending: 3, total: 5, fetch: .network) == .couldNotReachICloud)
+        precondition(line(online: false, failing: 2, up: 3) == .offline)
+        precondition(line(failing: 2, wifi: 1, up: 3) == .notesFailed(2))
+        precondition(line(wifi: 1, up: 3) == .waitingForWiFi(1))
+        precondition(line(up: 3, down: 1, fetch: .network, moved: true) == .syncing(.init(up: 3, down: 1)))
+        precondition(line(up: 3, fetch: .network) == .couldNotReachICloud)
+        precondition(line(down: 3, fetch: .network, moved: true) == .couldNotReachICloud)
+        // A new device that only receives never reads as uploading (#1032).
+        precondition(line(down: 24) == .syncing(.init(up: 0, down: 24)))
+        precondition(NoteSyncTraffic(up: 0, down: 24).text == "↓24" && NoteSyncTraffic(up: 2, down: 5).text == "↑2 ↓5")
+        precondition(NoteSyncTraffic(up: 2, down: 5).spokenParts.map(\.copyKey) == NoteSyncTraffic.allCopyKeys)
+        // Working before a count is known: the spinner alone.
+        precondition(line(working: true) == .syncing(.init(up: 0, down: 0)) && NoteSyncTraffic(up: 0, down: 0).text.isEmpty)
         precondition(line(fetch: .other) == .couldNotSync)
         precondition(line(fetch: .account) == .accountNeedsAttention)
         precondition(line() == .upToDate(now))
@@ -465,10 +471,22 @@ struct SettingsLocalizationTests {
         assert(view.contains("let failure = await controller.turnOn()"))
         assert(view.contains("failedPlace = destination\n                destinationRaw = previous"))
         assert(view.contains(".alert(failedOnDrive ? \"Couldn't turn on Google Drive sync\" : \"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
-        // The switch already says off, and the status sits beside the title,
-        // dropping below it only when the line is too narrow.
-        assert(view.contains("case .off:\n            EmptyView()"))
-        assert(view.contains("ViewThatFits(in: .horizontal) {\n                        HStack(alignment: .firstTextBaseline, spacing: 8) {\n                            title\n                            statusLine\n                        }"))
+        // The counts read in words (#1032), and the row draws them with the
+        // spinner, or the last sync's time with Sync Now: no progress bar,
+        // no "Up to date", no middle dots.
+        let traffic = NoteSyncTraffic(up: 2, down: 5)
+        assert(NoteSyncStatusText.spoken(traffic, language: "en", bundle: bundle) == "Uploading 2, Downloading 5")
+        assert(NoteSyncStatusText.spoken(traffic, language: "ko", bundle: bundle) == "올리는 중 2개, 받는 중 5개")
+        assert(NoteSyncStatusText.spoken(NoteSyncTraffic(up: 0, down: 5), language: "ko", bundle: bundle) == "받는 중 5개")
+        assert(view.contains("switch controller.line(downloading: downloader.downloadingNotes) {"))
+        // Without a pass running, Sync Now stays beside the count.
+        assert(view.contains("if controller.isPassRunning {\n                    ProgressView()"))
+        assert(view.contains("Text(verbatim: traffic.text)") && view.contains("Text(verbatim: NoteSyncStatusText.spoken(traffic))"))
+        assert(!view.contains("Up to date") && !view.contains("\"Uploading") && !view.contains("Text(verbatim: \"·"))
+        // The switch already says off; while sync is off, why it stopped sits
+        // beside the title, dropping below it when the line is too narrow.
+        assert(view.contains("case .off, .starting, .uploading, .upToDate:\n            EmptyView()"))
+        assert(view.contains("ViewThatFits(in: .horizontal) {\n                        HStack(alignment: .firstTextBaseline, spacing: 8) {\n                            title\n                            if !showsPlace { statusLine }\n                        }"))
         // On, the card is the status line and Sync Now; what goes to iCloud
         // is said once, when turning on. Off, one line says what it does.
         assert(!view.contains("Screenshots and window details stay on this Mac."))

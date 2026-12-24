@@ -67,7 +67,7 @@ public enum NoteSyncStatusPresentation {
 /// What the sync status line shows while sync is on, in one fixed order on
 /// both apps (the owner's 2026-11-08 decision y2, the iPhone's order): a
 /// full iCloud > an account to look at > offline > notes that couldn't sync
-/// > recordings waiting for Wi-Fi > uploading > a fetch that failed > up to
+/// > recordings waiting for Wi-Fi > syncing > a fetch that failed > up to
 /// date. The first three follow `NoteSyncProblem`. A device passes only what
 /// it has (the Mac never waits for Wi-Fi).
 public enum NoteSyncLine: Equatable, Sendable {
@@ -76,7 +76,9 @@ public enum NoteSyncLine: Equatable, Sendable {
     case offline
     case notesFailed(Int)
     case waitingForWiFi(Int)
-    case uploading(done: Int, total: Int)
+    /// Notes going up or coming down, or working before either count is
+    /// known (`NoteSyncTraffic.isEmpty`: the spinner alone, no numbers).
+    case syncing(NoteSyncTraffic)
     /// The last fetch couldn't reach iCloud.
     case couldNotReachICloud
     /// iCloud refused the last fetch for another reason.
@@ -95,6 +97,14 @@ public enum NoteSyncLine: Equatable, Sendable {
     /// A fetch failure shows behind uploads that are still going up; with no
     /// upload since it failed, it shows first. A fetch refused for the
     /// account or for space shows that notice.
+    ///
+    /// `pendingUploads` is notes this device still sends, with their
+    /// recordings; `pendingDownloads` is notes known to be coming, with
+    /// their recordings. Only looking at what iCloud or Drive holds is
+    /// neither: a new device that only receives never reads as uploading
+    /// (#1032). `isWorking` is the first sync, or one asked for, while no
+    /// count is known; a quiet background check isn't, or the row would
+    /// blink at every check.
     public static func make(
         accountNeedsAttention: Bool,
         isOnline: Bool,
@@ -102,7 +112,8 @@ public enum NoteSyncLine: Equatable, Sendable {
         failingNotes: Int,
         waitingForWiFi: Int = 0,
         pendingUploads: Int,
-        uploadTotal: Int,
+        pendingDownloads: Int,
+        isWorking: Bool,
         fetchFailure: FetchFailure? = nil,
         uploadsMovedSinceFetchFailure: Bool = false,
         lastSynced: Date?
@@ -124,12 +135,9 @@ public enum NoteSyncLine: Equatable, Sendable {
         case .other?: .couldNotSync
         case .account?, .storageFull?, nil: nil
         }
-        if pendingUploads > 0 {
-            if let fetchLine, !uploadsMovedSinceFetchFailure { return fetchLine }
-            let total = max(uploadTotal, pendingUploads)
-            return .uploading(done: total - pendingUploads, total: total)
-        }
-        if let fetchLine { return fetchLine }
+        let traffic = NoteSyncTraffic(up: pendingUploads, down: pendingDownloads)
+        if let fetchLine, traffic.up == 0 || !uploadsMovedSinceFetchFailure { return fetchLine }
+        if !traffic.isEmpty || isWorking { return .syncing(traffic) }
         return .upToDate(lastSynced)
     }
 
@@ -139,7 +147,37 @@ public enum NoteSyncLine: Equatable, Sendable {
     public var isWarning: Bool {
         switch self {
         case .storageFull, .accountNeedsAttention, .notesFailed, .couldNotReachICloud, .couldNotSync: true
-        case .offline, .waitingForWiFi, .uploading, .upToDate: false
+        case .offline, .waitingForWiFi, .syncing, .upToDate: false
         }
     }
+}
+
+/// How many notes go up and come down (#1032), drawn at the right of the
+/// sync row beside the spinner, and alone on Settings' first page.
+public struct NoteSyncTraffic: Equatable, Sendable {
+    public let up: Int
+    public let down: Int
+
+    public init(up: Int, down: Int) {
+        self.up = max(0, up)
+        self.down = max(0, down)
+    }
+
+    public var isEmpty: Bool { up == 0 && down == 0 }
+
+    /// "↑2 ↓5": a side with nothing is left out, and nothing at all is
+    /// empty text.
+    public var text: String {
+        [up > 0 ? "↑\(up)" : nil, down > 0 ? "↓\(down)" : nil].compactMap(\.self).joined(separator: " ")
+    }
+
+    /// What VoiceOver reads for `text`, in order: a copy key and its count.
+    /// The app translates each and joins them with ", ".
+    public var spokenParts: [(copyKey: String, count: Int)] {
+        [(Self.uploadingKey, up), (Self.downloadingKey, down)].filter { $0.count > 0 }
+    }
+
+    public static let uploadingKey = "Uploading %lld"
+    public static let downloadingKey = "Downloading %lld"
+    public static let allCopyKeys = [uploadingKey, downloadingKey]
 }

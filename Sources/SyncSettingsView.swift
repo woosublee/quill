@@ -15,7 +15,8 @@ struct SyncSettingsView: View {
                 if let controller = appState.noteSyncController {
                     NoteSyncSettingsCard(
                         controller: controller,
-                        downloadThenDelete: appState.noteAudioDownloadThenDelete
+                        downloadThenDelete: appState.noteAudioDownloadThenDelete,
+                        downloader: appState.noteAudioDownloader
                     )
                 }
             }
@@ -32,6 +33,7 @@ private struct NoteSyncSettingsCard: View {
     @EnvironmentObject var appState: AppState
     @ObservedObject var controller: NoteSyncController
     @ObservedObject var downloadThenDelete: NoteAudioDownloadThenDelete
+    @ObservedObject var downloader: NoteAudioDownloader
     @State private var isConfirmingTurnOff = false
     @State private var isTurningOff = false
     @State private var turnOffFailed = false
@@ -95,30 +97,14 @@ private struct NoteSyncSettingsCard: View {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             title
-                            statusLine
+                            if !showsPlace { statusLine }
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             title
-                            statusLine
+                            if !showsPlace { statusLine }
                         }
                     }
                     Spacer(minLength: 0)
-                    if showsSyncNow {
-                        Button {
-                            Task { @MainActor in await controller.syncNow() }
-                        } label: {
-                            if controller.isSyncingNow {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(controller.isSyncingNow)
-                        .help("Sync Now")
-                        .accessibilityLabel(Text("Sync Now"))
-                    }
                     Toggle(isOn: switchBinding) {
                         Text("Sync this Mac's notes")
                     }
@@ -128,10 +114,10 @@ private struct NoteSyncSettingsCard: View {
                         || downloadThenDelete.isRunning || isStartingSync)
                 }
 
-                statusDetail
-
-                if controller.isEnabled {
+                if showsPlace {
                     placeRow
+                } else {
+                    statusDetail
                 }
 
                 if isChoosingPlace, !controller.isEnabled {
@@ -529,28 +515,86 @@ private struct NoteSyncSettingsCard: View {
         ).map { Text(localizedCatalogString(NoteSyncPlaceMove.copyKey($0, last: place))) }
     }
 
-    /// While on: the place, and for Google Drive the account.
+    /// The place shows while on, and while turning on.
+    private var showsPlace: Bool { controller.isEnabled || controller.isTurningOn }
+
+    /// The place, for Google Drive the account under it, and what needs a
+    /// look; at the right, what goes up and comes down (#1032).
     private var placeRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: usesDrive ? "externaldrive" : "icloud")
-                    .foregroundStyle(.secondary)
-                if usesDrive {
-                    Text("Google Drive")
-                        .font(.callout.weight(.medium))
-                    if let email = NoteSyncDriveSetup.signedInEmail {
-                        Text(verbatim: "· \(email)")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text("iCloud")
-                        .font(.callout.weight(.medium))
-                    Text("· this Mac's iCloud account")
-                        .font(.callout)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: usesDrive ? "externaldrive" : "icloud")
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                (usesDrive ? Text("Google Drive") : Text("iCloud"))
+                    .font(.callout.weight(.medium))
+                if usesDrive, let email = NoteSyncDriveSetup.signedInEmail {
+                    Text(verbatim: email)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                statusLine
+                statusDetail
             }
+            Spacer(minLength: 12)
+            syncActivity
+        }
+    }
+
+    /// The counts and the spinner while a pass runs (what waits to go up, or
+    /// downloads, without one shows its count and Sync Now), else the last sync's
+    /// time and Sync Now; with a warning, or before the first sync got
+    /// through, Sync Now alone.
+    @ViewBuilder
+    private var syncActivity: some View {
+        switch controller.line(downloading: downloader.downloadingNotes) {
+        case .syncing(let traffic)?:
+            HStack(spacing: 6) {
+                if !traffic.isEmpty {
+                    Text(verbatim: traffic.text)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(Text(verbatim: NoteSyncStatusText.spoken(traffic)))
+                }
+                if controller.isPassRunning {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(usesDrive ? Text("Checking Google Drive…") : Text("Checking iCloud…"))
+                        .accessibilityHidden(!traffic.isEmpty)
+                } else {
+                    syncNowButton
+                }
+            }
+        case .upToDate(let date?)?:
+            HStack(spacing: 6) {
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    Text(verbatim: NoteSyncStatusText.relativeTime(date, now: context.date))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                syncNowButton
+            }
+        default:
+            syncNowButton
+        }
+    }
+
+    @ViewBuilder
+    private var syncNowButton: some View {
+        if showsSyncNow {
+            Button {
+                Task { @MainActor in await controller.syncNow() }
+            } label: {
+                if controller.isSyncingNow {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .buttonStyle(.borderless)
+            .disabled(controller.isSyncingNow)
+            .help("Sync Now")
+            .accessibilityLabel(Text("Sync Now"))
         }
     }
 
@@ -839,27 +883,9 @@ private struct NoteSyncSettingsCard: View {
     @ViewBuilder
     private var availableStatusLine: some View {
         switch controller.status {
-        case .off:
+        // Working or up to date reads at the row's right (`syncActivity`).
+        case .off, .starting, .uploading, .upToDate:
             EmptyView()
-        case .starting:
-            (usesDrive ? Text("Checking Google Drive…") : Text("Checking iCloud…"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        case .uploading(let done, let total):
-            Text("Uploading · \(done) of \(total) notes")
-                .font(.caption)
-                .foregroundStyle(Color.accentColor)
-        case .upToDate(let date):
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                // Without the note count, as on the iPhone (decision y3).
-                Label {
-                    Text("Up to date · \(NoteSyncStatusText.relativeTime(date, now: context.date))")
-                } icon: {
-                    Image(systemName: "checkmark.circle.fill")
-                }
-                .font(.caption)
-                .foregroundStyle(QuillColor.statusDone)
-            }
         case .paused(.offline):
             Text("Paused · Syncs again when you're online")
                 .font(.caption)
@@ -903,11 +929,6 @@ private struct NoteSyncSettingsCard: View {
     private var statusDetail: some View {
         if controller.unavailableReason == nil {
             switch controller.status {
-            case .uploading(let done, let total):
-                ProgressView(value: Double(done), total: Double(max(total, 1)))
-                Text("You can keep using Quill while it uploads.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             case .paused(.offline):
                 Text("Notes on this Mac still work as usual.")
                     .font(.caption)
@@ -967,7 +988,7 @@ private struct NoteSyncSettingsCard: View {
                 Text("Syncing continues once note history opens again.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            case .off, .starting, .upToDate:
+            case .off, .starting, .uploading, .upToDate:
                 EmptyView()
             }
         }
