@@ -540,8 +540,8 @@ private struct NoteSyncSettingsCard: View {
         }
     }
 
-    /// The counts and the spinner while a pass runs (a recording that
-    /// downloads without one shows its count and Sync Now), else the last sync's
+    /// The counts and the spinner while a pass runs (what waits to go up, or
+    /// downloads, without one shows its count and Sync Now), else the last sync's
     /// time and Sync Now; with a warning, or before the first sync got
     /// through, Sync Now alone.
     @ViewBuilder

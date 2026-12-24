@@ -164,8 +164,10 @@ extension NoteSyncStatus {
     /// and the spinner while a pass runs, else the last sync's time (nil
     /// before the first) with Sync Now. So a first sync that keeps failing
     /// shows Sync Now between its tries. Nil while sync is off or paused,
-    /// whose sentence shows instead. A recording that downloads with no pass
-    /// running shows its count, beside Sync Now.
+    /// whose sentence shows instead. With no pass running, what waits to go
+    /// up (its next try, say) and a recording that downloads show their
+    /// counts beside Sync Now, as on the iPhone: the time alone would read
+    /// as all sent.
     func line(traffic: NoteSyncTraffic, isRunning: Bool, isSyncingNow: Bool) -> NoteSyncLine? {
         let lastSynced: Date?
         switch self {
@@ -174,8 +176,7 @@ extension NoteSyncStatus {
         case .upToDate(let date): lastSynced = date
         }
         guard isRunning || isSyncingNow else {
-            let downloads = NoteSyncTraffic(up: 0, down: traffic.down)
-            return downloads.isEmpty ? .upToDate(lastSynced) : .syncing(downloads)
+            return traffic.isEmpty ? .upToDate(lastSynced) : .syncing(traffic)
         }
         return .make(
             accountNeedsAttention: false, isOnline: true, isStorageFull: false, failingNotes: 0,
@@ -397,8 +398,8 @@ final class NoteSyncCoordinator {
     }
 
     /// Counts again what waits to go up: note saves and recording parts in
-    /// the engine, and notes held until their marker is checked. A change
-    /// waiting for its next try is counted once it is sent again. Reading a
+    /// the engine, ones that failed and wait for their next try, and notes
+    /// held until their marker is checked. Reading a
     /// long queue takes a while, so everything that changes in one turn of
     /// the main loop is counted once, after it.
     private func countSending() {
@@ -414,8 +415,9 @@ final class NoteSyncCoordinator {
             sendingAudio = []
         } else {
             let waiting = engine.notesWaitingToGoUp()
-            sendingText = waiting.text.union(savesAfterCheck)
+            sendingText = waiting.text.union(savesAfterCheck).union(saveRetries.waiting)
             sendingAudio = waiting.audio.union(finishingAudio)
+                .union(audioSaveRetries.waiting.map(\.noteID))
         }
         sendingCount = sendingText.union(sendingAudio).count
     }

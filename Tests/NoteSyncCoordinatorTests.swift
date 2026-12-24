@@ -150,6 +150,7 @@ struct NoteSyncCoordinatorTests {
         try await testConfirmingReadsICloudsNoteWithATimeLimit()
         try await testReceivingNeverCountsAsSending()
         await testADroppedPartIsCountedOut()
+        await testAFailedChangeWaitingForItsNextTryIsCounted()
         await testOneTurnCountsTheQueueOnce()
         try await testSendingCountsNotesWithTheirRecordings()
         try await testCheckingRecordingsIsNotSending()
@@ -581,6 +582,33 @@ struct NoteSyncCoordinatorTests {
         precondition(coordinator.sendingCount == 0)
     }
 
+    /// A note, or a recording, that failed once stays in the count until its
+    /// next try goes through (#1032): the row reads "↑1" beside Sync Now.
+    @MainActor
+    static func testAFailedChangeWaitingForItsNextTryIsCounted() async {
+        let (coordinator, store, engine) = make()
+        let note = record()
+        store.records[note.noteID] = note
+        store.syncable = [note.noteID]
+        coordinator.handleSendFailures([.other(noteID: note.noteID)])
+        await endTurn()
+        precondition(engine.saves.isEmpty && coordinator.sendingCount == 1)
+        passTime()
+        coordinator.handleFetchFinished(pending: 0)
+        await endTurn()
+        precondition(engine.saves == [note.noteID] && coordinator.sendingCount == 1, "still one while it goes again")
+        engine.finishNote(note.noteID)
+        coordinator.handleSaved(id: note.noteID, systemFields: Data([1]))
+        await endTurn()
+        precondition(coordinator.sendingCount == 0)
+        coordinator.handleSendFailures([.other(noteID: note.noteID)])
+        store.records[note.noteID] = nil
+        store.syncable = []
+        coordinator.handleLocalChanges([.deleted(note.noteID, wasSynced: false)])
+        await endTurn()
+        precondition(coordinator.sendingCount == 0, "a note deleted for good leaves the count")
+    }
+
     /// However much changes in one turn of the main loop, the queue is read
     /// once to count it, after the last change.
     @MainActor
@@ -644,10 +672,12 @@ struct NoteSyncCoordinatorTests {
         // Nothing runs between tries: Sync Now, with the last sync's time
         // once there was one, never a spinner that doesn't end.
         precondition(line(.starting, running: false) == .upToDate(nil))
-        precondition(line(.uploading, up: 2, running: false) == .upToDate(nil))
-        precondition(line(.upToDate(t0), up: 1, running: false) == .upToDate(t0))
-        // A recording that downloads with no pass running keeps its count.
-        precondition(line(.upToDate(t0), up: 1, down: 1, running: false) == .syncing(.init(up: 0, down: 1)))
+        precondition(line(.upToDate(t0), running: false) == .upToDate(t0))
+        // What waits to go up, and a recording that downloads with no pass
+        // running, keep their counts.
+        precondition(line(.uploading, up: 2, running: false) == .syncing(.init(up: 2, down: 0)))
+        precondition(line(.upToDate(t0), up: 1, running: false) == .syncing(.init(up: 1, down: 0)))
+        precondition(line(.upToDate(t0), up: 1, down: 1, running: false) == .syncing(.init(up: 1, down: 1)))
         precondition(line(.starting, running: false, syncingNow: true) == .syncing(.init(up: 0, down: 0)))
     }
 
