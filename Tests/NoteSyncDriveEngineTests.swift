@@ -450,11 +450,29 @@ struct NoteSyncDriveEngineTests {
         expect(ok && engine.currentState.formatChecked, "and read again")
     }
 
-    /// Drive sends no push: every 30 seconds with Quill in front, every five
-    /// minutes behind.
-    static func testFetchIntervals() {
-        expect(NoteSyncDriveEngine.fetchInterval(isActive: true) == 30, "30 seconds in front")
-        expect(NoteSyncDriveEngine.fetchInterval(isActive: false) == 5 * 60, "five minutes behind")
+    /// Drive sends no push: every 30 seconds, in the background too (#1028).
+    /// The test process is never the active app.
+    @MainActor
+    static func testMacWakeupsRepeatInTheBackground() async {
+        expect(NoteSyncDriveEngine.fetchInterval == 30, "every 30 seconds")
+        let fires = WakeupCount()
+        let wakeups = NoteSyncDriveMacWakeups(interval: 0.05)
+        wakeups.start { fires.add() }
+        // The network monitor may add a wakeup of its own, so wait for more.
+        for _ in 0..<100 where fires.count < 5 { try? await Task.sleep(nanoseconds: 50_000_000) }
+        expect(fires.count >= 5, "it keeps firing while Quill isn't active")
+        wakeups.stop()
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        let stopped = fires.count
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        expect(fires.count == stopped, "and not after it stops")
+    }
+
+    private final class WakeupCount: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        var count: Int { lock.withLock { value } }
+        func add() { lock.withLock { value += 1 } }
     }
 
     static func main() async {
@@ -462,7 +480,7 @@ struct NoteSyncDriveEngineTests {
         await testMacSinkWithoutCoordinatorTakesNothing()
         await testSinkIsHeldWeaklyUnlessOwned()
         await testUnreadableStoreWritesNoFormat()
-        testFetchIntervals()
+        await testMacWakeupsRepeatInTheBackground()
         await testNoRunAfterDeleteAll()
         await testForgetStateReadsEverythingAgain()
         await testAFailingFirstPassEnds()
