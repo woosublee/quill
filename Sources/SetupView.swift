@@ -9,11 +9,12 @@ import QuillNoteCore
 /// `SetupController` does the work; this draws the frame.
 struct SetupView: View {
     @EnvironmentObject private var appState: AppState
-    /// Kept by the window's owner, which stops it when the window closes:
-    /// this view may outlive that.
+    /// Stops itself when the window closes (`stop(whenClosing:)`): this view
+    /// may outlive that.
     @ObservedObject var controller: SetupController
     /// Moves VoiceOver to the new step's title after Back or Continue.
     /// Only assistive technologies observe this focus.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var isStepTitleFocused: Bool
 
     var onComplete: @MainActor () -> Void = {}
@@ -39,7 +40,7 @@ struct SetupView: View {
             }
             bottomBar
         }
-        .animation(QuillCurve.standard.animation, value: step)
+        .animation(reduceMotion ? nil : QuillCurve.standard.animation, value: step)
         // The window sets the smallest size (`minSize`): a minimum here would
         // grow by the title bar.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -256,7 +257,7 @@ struct SetupView: View {
     private func showAudioSource(with scroll: ScrollViewProxy) {
         guard step == .transcribe, controller.processingLocation == .recordOnly else { return }
         DispatchQueue.main.async {
-            withAnimation(QuillCurve.standard.animation) { scroll.scrollTo("end", anchor: .bottom) }
+            withAnimation(reduceMotion ? nil : QuillCurve.standard.animation) { scroll.scrollTo("end", anchor: .bottom) }
         }
     }
 

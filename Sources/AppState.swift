@@ -2278,14 +2278,21 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     /// After Don't Allow, macOS neither lists Quill in the Calendars pane nor
     /// shows the prompt again, so reset Quill's own decision and ask again.
-    /// Declining again leaves the row in the Ask Again state.
+    /// Declining again leaves the row in the Ask Again state. `isWanted` is
+    /// asked after the reset, before anything new shows: setup's window may
+    /// have closed.
     @MainActor
-    func askForAppleCalendarAccessAgain() {
+    func askForAppleCalendarAccessAgain(isWanted: @escaping @MainActor () -> Bool = { true }) {
         guard !isAskingForAppleCalendarAccess else { return }
         isAskingForAppleCalendarAccess = true
         Task { @MainActor in
             defer { isAskingForAppleCalendarAccess = false }
-            guard await AppleCalendarAccessReset.run() else {
+            let isReset = await AppleCalendarAccessReset.run()
+            guard isWanted() else {
+                refreshAppleCalendarAuthorization()
+                return
+            }
+            guard isReset else {
                 // Without a reset macOS will not prompt again.
                 guidePermission(.calendars)
                 return

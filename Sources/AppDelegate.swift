@@ -21,7 +21,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var newSettingsWindow: NSWindow?
     private var newSettingsModel: ConnectionsChoicesModel?
     private var shouldRestoreAfterSetupWindowClose = false
-    private var setupController: SetupController?
     /// False while setup, first or run again, still holds them back.
     private var didStartPostSetupServices = false
 
@@ -421,13 +420,15 @@ private func showNoteBrowserWindow() {
         // A re-run that Quill was quit in the middle of is still one.
         let isRerun = isRerun || UserDefaults.standard.bool(forKey: SetupFlow.rerunKey)
         let controller = SetupController(appState: appState, isRerun: isRerun)
-        setupController = controller
         let setupView = SetupView(controller: controller, onComplete: { [weak self] in
             self?.completeSetup()
         })
         .environmentObject(appState)
 
         let window = makeSetupWindow(setupView)
+        // Nothing that finishes after it closes may save or apply. The
+        // controller listens itself, whatever the observers below do first.
+        controller.stop(whenClosing: window)
         window.makeKeyAndOrderFront(nil)
 
         clearInitialFocus(in: window)
@@ -444,8 +445,6 @@ private func showNoteBrowserWindow() {
         ) { [weak self, weak window] _ in
             guard let self, let window, self.setupWindow === window else { return }
             self.isSetupWindowOpen = false
-            // Nothing that finishes later may save or apply.
-            MainActor.assumeIsolated { self.setupController?.stop() }
         }
         // Restore prior state if the user closes the wizard without completing.
         // completeSetup() flips hasCompletedSetup back to true before window.close(),
@@ -566,16 +565,26 @@ private func showNoteBrowserWindow() {
                 print("[NoteSync] New settings left sync off: recordings are only in Google Drive")
                 return
             }
-            NoteSyncDestinationPreference.set(.iCloud)
+        }
+        // The place is set as sync starts: Settings may be turning on
+        // Google Drive meanwhile, and then it stays.
+        let previous = NoteSyncDestinationPreference.current()
+        func turnOnICloud() async -> NoteSyncTurnOnFailure? {
+            let outcome = await controller.turnOn(
+                prepare: { NoteSyncDestinationPreference.set(.iCloud) },
+                undo: { NoteSyncDestinationPreference.set(previous) }
+            )
+            if case .failed(let failure) = outcome { return failure }
+            return nil
         }
         Task { @MainActor [weak self] in
             // Right after launch the note store may still be loading.
-            var failure = await controller.turnOn()
+            var failure = await turnOnICloud()
             var attempts = 0
             while failure == .notReady, attempts < 10, !controller.isEnabled {
                 attempts += 1
                 try? await Task.sleep(for: .seconds(1))
-                failure = await controller.turnOn()
+                failure = await turnOnICloud()
             }
             // Sync may have been turned on in Settings meanwhile.
             if let failure, !controller.isEnabled {

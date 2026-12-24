@@ -193,6 +193,8 @@ enum DesignSceneFixture {
         /// The longest text the sync step can have: what goes up, and why the
         /// other place can't be chosen yet.
         case syncUpload, syncUploadDrive, syncBlocked, syncBlockedDrive
+        /// Four keys, and five with sides, the longest a card can hold.
+        case shortcutLong, shortcutLongest
         /// Accessibility granted with pasting still off.
         case pasteOff
 
@@ -208,7 +210,7 @@ enum DesignSceneFixture {
             case .calendar, .calendarRefused: return .calendar
             case .reminders: return .reminders
             case .sync, .syncDrive, .syncUpload, .syncUploadDrive, .syncBlocked, .syncBlockedDrive: return .sync
-            case .shortcut: return .shortcut
+            case .shortcut, .shortcutLong, .shortcutLongest: return .shortcut
             case .ready: return .ready
             }
         }
@@ -266,7 +268,7 @@ enum DesignSceneFixture {
             isCalendarInUse: { isConnected },
             refreshCalendar: {},
             connectCalendar: {},
-            askForCalendarAgain: {},
+            askForCalendarAgain: { _ in },
             chooseCalendars: {},
             areRemindersOn: { picture == .ready },
             turnOnReminders: {},
@@ -306,6 +308,17 @@ enum DesignSceneFixture {
         case .macAudioRequired:
             controller.processingLocation = .recordOnly
             controller.recordOnlyAudioSource = .systemAudio
+        case .shortcutLong, .shortcutLongest:
+            // Only this build's own settings, cleared at each launch.
+            let space = { (modifiers: ShortcutModifiers, exact: Set<UInt16>?) in
+                ShortcutBinding(
+                    keyCode: 49, keyDisplay: "Space", modifiers: modifiers, kind: .key, preset: nil, exactModifierKeyCodes: exact
+                )
+            }
+            _ = appState.setShortcut(space([.command, .control, .shift], nil), for: .toggle)
+            if picture == .shortcutLongest {
+                _ = appState.setShortcut(space([.command, .control, .option, .shift], [54, 62, 61, 60]), for: .hold)
+            }
         case .apiKey:
             controller.processingLocation = .apiProvider
             controller.apiKeyInput = "synthetic-synthetic-synthetic"

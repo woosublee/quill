@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import QuillNoteSyncCore
@@ -21,11 +22,15 @@ struct SetupControllerTests {
         try await withFake(testRerunSurvivesAQuitAndChangesNothing)
         try await withFake(testRerunKeepsALegacyModel)
         try await withFake(testRerunKeepsTheAutomaticSwitch)
+        try await withFake(testAModelTakingOverIsNoChange)
+        try await withFake(testAnExplicitChoiceBeatsTheTakeover)
         try await withFake(testRerunWithAnotherChoiceAppliesIt)
         try await withFake(testFirstRunAppliesAppleSpeech)
         try await withFake(testKeyCheckAfterClosingSavesNothing)
         try await withFake(testRemindersAfterClosingStayOff)
         try await withFake(testNothingIsWrittenAfterClosing)
+        try await withFake(testClosingStopsWhateverObserverRunsFirst)
+        try await withFake(testCalendarIsNotAskedForAgainAfterClosing)
         try await withFake(testAStoppedDownloadStaysStopped)
         try await withFake(testADownloadStoppedInSettingsStaysStopped)
         try await withFake(testARunningDownloadGoesOnAfterARelaunch)
@@ -170,6 +175,63 @@ struct SetupControllerTests {
         expect(fake.pending == nil, "the later choice wins")
     }
 
+    /// The download finishes while setup is open: the app switches by itself.
+    private static func testAModelTakingOverIsNoChange(_ fake: Fake) async throws {
+        for isHeard in [true, false] {
+            fake.reset()
+            fake.pending = .nativeWhisper
+            fake.downloads["whisper"] = .downloading
+            let setup = fake.open(isRerun: true)
+            expect(setup.modelTakingOver == .nativeWhisper && setup.localModel == .appleSpeech, "the summary can say it")
+            setup.goForward()
+            fake.pending = nil
+            fake.downloads["whisper"] = .ready
+            fake.presetInUse = .localNativeWhisper
+            if isHeard {
+                fake.appState.hasScreenRecordingPermission.toggle()
+                await settle()
+                expect(setup.localModel == .nativeWhisper, "the list shows the model now in use")
+            }
+            // Also when Continue comes before setup heard of it.
+            setup.confirmTranscription()
+            expect(setup.step == .microphone && setup.situation.requiredPermissions == [.microphone], "Whisper needs no Speech Recognition")
+            finish(setup)
+            expect(fake.applied.isEmpty && fake.forgotPending == 0 && fake.presetInUse == .localNativeWhisper,
+                   "Apple Speech doesn't come back, and cleanup stays")
+        }
+
+        // After the microphone step, and across a relaunch that follows.
+        fake.reset()
+        fake.pending = .nativeWhisper
+        let setup = fake.open(isRerun: true)
+        advance(setup, to: .paste)
+        fake.pending = nil
+        fake.presetInUse = .localNativeWhisper
+        fake.appState.hasScreenRecordingPermission.toggle()
+        await settle()
+        let relaunched = fake.relaunch()
+        expect(relaunched.step == .paste && relaunched.localModel == .nativeWhisper, "progress names the model in use")
+        while relaunched.step != .transcribe { relaunched.goBack() }
+        relaunched.confirmTranscription()
+        expect(fake.applied.isEmpty, "going back and on changes nothing either")
+    }
+
+    private static func testAnExplicitChoiceBeatsTheTakeover(_ fake: Fake) async throws {
+        fake.pending = .nativeWhisper
+        let setup = fake.open(isRerun: true)
+        setup.goForward()
+        setup.processingLocation = .apiProvider
+        fake.pending = nil
+        fake.presetInUse = .localNativeWhisper
+        fake.appState.hasScreenRecordingPermission.toggle()
+        await settle()
+        expect(setup.processingLocation == .apiProvider, "the row picked meanwhile stays")
+        setup.processingLocation = .onThisMac
+        setup.localModel = .appleSpeech
+        setup.confirmTranscription()
+        expect(fake.applied == [.localAppleSpeech], "Apple Speech picked after that is a choice")
+    }
+
     private static func testRerunWithAnotherChoiceAppliesIt(_ fake: Fake) async throws {
         fake.presetInUse = .apiStandard
         let setup = fake.open(isRerun: true)
@@ -250,6 +312,51 @@ struct SetupControllerTests {
         expect(!fake.isPasteOn && setup.step == .paste && !setup.isActive, "a closed setup does nothing")
         expect(SetupFlow.loadSavedProgress(from: fake.defaults) == nil, "and writes no progress")
         expect(!setup.finish(), "and can't finish")
+    }
+
+    /// The re-run's own close handler clears things first; the controller
+    /// still stops, before a late key check could save.
+    private static func testClosingStopsWhateverObserverRunsFirst(_ fake: Fake) async throws {
+        for controllerListensFirst in [true, false] {
+            fake.reset()
+            let window = NSObject()
+            fake.holdsKeyCheck = true
+            let setup = fake.open()
+            if controllerListensFirst { setup.stop(whenClosing: window) }
+            var wasHandled = false
+            let other = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: window, queue: nil
+            ) { _ in wasHandled = true }
+            if !controllerListensFirst { setup.stop(whenClosing: window) }
+            defer { NotificationCenter.default.removeObserver(other) }
+            let before = fake.appState.apiKey
+            setup.goForward()
+            setup.processingLocation = .apiProvider
+            setup.confirmTranscription()
+            setup.apiKeyInput = "synthetic-key-for-tests"
+            setup.confirmAPIKey()
+            await settle()
+            NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: NSObject())
+            expect(setup.isActive, "another window's closing is nothing to it")
+            NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+            expect(wasHandled && !setup.isActive, "stopped by the time closing returns")
+            fake.holdsKeyCheck = false
+            await settle()
+            expect(fake.appState.apiKey == before && fake.applied.isEmpty, "a late answer saves nothing")
+        }
+    }
+
+    private static func testCalendarIsNotAskedForAgainAfterClosing(_ fake: Fake) async throws {
+        fake.calendar = .needsAccess
+        let setup = fake.open()
+        advance(setup, to: .calendar)
+        setup.connectCalendar()
+        expect(fake.calendarAskIsWanted?() == true, "wanted while the window is open")
+        setup.stop()
+        expect(fake.calendarAskIsWanted?() == false, "no prompt comes up after it closed")
+        fake.calendar = .notConnected
+        setup.connectCalendar()
+        expect(fake.calendarConnections == 0, "and nothing new starts")
     }
 
     // MARK: 5. Downloads
@@ -370,6 +477,8 @@ struct SetupControllerTests {
         private var controller: SetupController?
         var hasAccessibility = false, hasScreenRecording = false, isPasteOn = false
         var accessibilityRequests = 0
+        var calendar = AppleCalendarRowState.notConnected
+        var calendarAskIsWanted: (() -> Bool)?
         var calendarInUse = false, calendarConnections = 0, remindersOn = false
         var holdsNotifications = false, holdsKeyCheck = false, keyChecks = 0
         var presetInUse = SetupFlow.ProcessingPreset.localAppleSpeech
@@ -394,6 +503,7 @@ struct SetupControllerTests {
             hasAccessibility = false; hasScreenRecording = false; isPasteOn = false
             accessibilityRequests = 0; calendarInUse = false; calendarConnections = 0; remindersOn = false
             holdsNotifications = false; holdsKeyCheck = false; keyChecks = 0
+            calendar = .notConnected; calendarAskIsWanted = nil
             presetInUse = .localAppleSpeech
             applied = []; forgotPending = 0; pending = nil; started = []; switched = []; downloads = [:]
             isTerminating = false; audioSource = .microphone; selectedSources = []
@@ -437,11 +547,11 @@ struct SetupControllerTests {
                 openNotificationSettings: {},
                 isPasteOn: { self.isPasteOn },
                 turnOnPaste: { self.isPasteOn = true },
-                calendar: { .notConnected },
+                calendar: { self.calendar },
                 isCalendarInUse: { self.calendarInUse },
                 refreshCalendar: {},
                 connectCalendar: { self.calendarConnections += 1 },
-                askForCalendarAgain: {},
+                askForCalendarAgain: { self.calendarAskIsWanted = $0 },
                 chooseCalendars: {},
                 areRemindersOn: { self.remindersOn },
                 turnOnReminders: { self.remindersOn = true },

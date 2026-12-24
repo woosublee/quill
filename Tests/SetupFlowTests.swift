@@ -451,7 +451,7 @@ struct SetupFlowTests {
         assert(showSetupBody.contains("self.isSetupWindowOpen = false"))
         // Closing the window ends its work, and a re-run that Quill was quit
         // in the middle of is one again (what both do: SetupControllerTests).
-        assert(showSetupBody.contains("self.setupController?.stop()"))
+        assert(showSetupBody.contains("controller.stop(whenClosing: window)"))
         assert(showSetupBody.contains("isRerun || UserDefaults.standard.bool(forKey: SetupFlow.rerunKey)"))
         assert(showSetupBody.contains("if isRerun {\n            shouldRestoreAfterSetupWindowClose = true"))
         let handleShowSetupBody = sourceBlock(

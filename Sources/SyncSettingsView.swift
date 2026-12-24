@@ -622,7 +622,8 @@ private struct NoteSyncSettingsCard: View {
         // Audio left only in other accounts isn't this account's to delete.
         guard usesDrive, !controller.isEnabled, !controller.isTurningOn,
               !controller.audioLeftInICloud || controller.audioLeftOnlyInOtherAccounts,
-              !turningOn.isSigningIn, !turningOn.isChoosingPlace, NoteSyncDriveSetup.accountID() != nil else { return }
+              !turningOn.isSigningIn, !turningOn.isChoosingPlace, !turningOn.isStartingSync,
+              NoteSyncDriveSetup.accountID() != nil else { return }
         NoteSyncDriveSetup.forgetAccount()
     }
 

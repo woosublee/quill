@@ -38,7 +38,8 @@ struct SetupSystem {
     var isCalendarInUse: () -> Bool
     var refreshCalendar: () -> Void
     var connectCalendar: () -> Void
-    var askForCalendarAgain: () -> Void
+    /// Resets the refusal, then asks again if it is still wanted by then.
+    var askForCalendarAgain: (_ isWanted: @escaping @MainActor () -> Bool) -> Void
     var chooseCalendars: () -> Void
     var areRemindersOn: () -> Bool
     var turnOnReminders: () -> Void
@@ -113,7 +114,7 @@ struct SetupSystem {
             isCalendarInUse: { appState.hasSelectedCalendarSource },
             refreshCalendar: { appState.refreshAppleCalendarAuthorization() },
             connectCalendar: { appState.connectAppleCalendar() },
-            askForCalendarAgain: { appState.askForAppleCalendarAccessAgain() },
+            askForCalendarAgain: { appState.askForAppleCalendarAccessAgain(isWanted: $0) },
             chooseCalendars: { appState.calendarSelectionSheetProvider = .apple },
             areRemindersOn: { appState.calendarRecordingRemindersEnabled },
             turnOnReminders: { appState.calendarRecordingRemindersEnabled = true },
@@ -285,6 +286,8 @@ final class SetupController: ObservableObject {
     /// Someone who had finished setup, or resumed it: another choice that
     /// ends up on what is in use leaves cleanup and Context alone.
     private var keepsChoiceInUse = false
+    /// The model that will take over from the unchanged choice by itself.
+    private var awaitedModel: SetupFlow.LocalModel?
     /// The legacy model in use, which stays offered while the window is open.
     let legacyModel: SetupFlow.LocalModel?
     private var savedDownload: SetupFlow.LocalModel?
@@ -326,6 +329,7 @@ final class SetupController: ObservableObject {
         if inUse == .recordOnly { recordOnlyAudioSource = system.audioSourceInUse() }
         unchangedChoice = choice
         keepsChoiceInUse = true
+        awaitedModel = system.pendingModel()
     }
 
     #if QUILL_DESIGN_SHOTS
@@ -357,6 +361,34 @@ final class SetupController: ObservableObject {
 
     private var choice: SetupFlow.Choice {
         SetupFlow.Choice(location: processingLocation, localModel: localModel)
+    }
+
+    /// A model whose download finished took over from the choice setup
+    /// opened with: that is the app's doing, so it becomes the choice in use,
+    /// and the one shown unless the person picked another meanwhile.
+    private func followAutomaticSwitch() {
+        guard let unchangedChoice else { return }
+        if let pending = system.pendingModel() { awaitedModel = pending }
+        let inUse = system.presetInUse()
+        guard let awaitedModel, inUse != unchangedChoice.preset,
+              inUse == SetupFlow.processingPreset(location: .onThisMac, localModel: awaitedModel) else { return }
+        let isShown = choice == unchangedChoice
+        let next = SetupFlow.choice(for: inUse)
+        self.unchangedChoice = next
+        self.awaitedModel = nil
+        guard isShown else { return }
+        processingLocation = next.location
+        localModel = next.localModel
+        // Progress saved so far names the choice it replaced.
+        guard isActive, var saved = SetupFlow.loadSavedProgress(from: system.progressDefaults) else { return }
+        saved.processingLocation = next.location
+        saved.localModel = next.localModel
+        SetupFlow.saveProgress(saved, to: system.progressDefaults)
+    }
+
+    /// The model that takes over when its download finishes, for the summary.
+    var modelTakingOver: SetupFlow.LocalModel? {
+        processingLocation == .recordOnly ? nil : downloadToKeep
     }
 
     private var isChoiceUnchanged: Bool {
@@ -413,6 +445,14 @@ final class SetupController: ObservableObject {
         appState.refreshNativeWhisperInstallStatus()
         refreshPermissionStatuses()
         restoreSavedProgress()
+    }
+
+    /// Stops when `window` closes, by its own observer: nothing depends on
+    /// what else hears of it, or first.
+    func stop(whenClosing window: AnyObject) {
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.stop() } }
+            .store(in: &changes)
     }
 
     /// The window closed. Called again when its view goes away.
@@ -489,6 +529,7 @@ final class SetupController: ObservableObject {
     /// Continue on the list. Nothing was applied before it; My API key is
     /// applied after its key is checked and its consent given.
     func confirmTranscription() {
+        followAutomaticSwitch()
         guard isActive, SetupFlow.canContinue(from: .transcribe, in: situation),
               let preset = situation.preset else { return }
         waivedPermissions = []
@@ -506,6 +547,7 @@ final class SetupController: ObservableObject {
 
     private func apply(_ preset: SetupFlow.ProcessingPreset) {
         unchangedChoice = nil
+        awaitedModel = nil
         resumingDownload = nil
         system.forgetPendingModel()
         if keepsChoiceInUse, system.presetInUse() == preset { return }
@@ -545,6 +587,7 @@ final class SetupController: ObservableObject {
 
     private func appStateDidChange() {
         guard isActive, !system.isTerminating() else { return }
+        followAutomaticSwitch()
         if showsDownload, localModel != .appleSpeech, system.pendingModel() == nil, download.state == .notDownloaded {
             downloadDidStop()
         } else {
@@ -565,6 +608,7 @@ final class SetupController: ObservableObject {
     /// its provider has none, then saves it and goes on.
     func confirmAPIKey() {
         guard isActive, step == .apiKey, !isValidatingKey else { return }
+        followAutomaticSwitch()
         guard !isAPIKeyValidated, !isAPIKeyUnchanged else {
             if !isChoiceUnchanged { apply(.apiStandard) }
             goForward()
@@ -691,13 +735,14 @@ final class SetupController: ObservableObject {
     /// Allowing it opens the app's own list of calendars, where at least one
     /// is chosen; `calendarSheetDidClose` then goes on.
     func connectCalendar() {
+        guard isActive else { return }
         guard !isCalendarConnected else {
             goForward()
             return
         }
         switch system.calendar() {
         case .notConnected: system.connectCalendar()
-        case .needsAccess: system.askForCalendarAgain()
+        case .needsAccess: system.askForCalendarAgain { [weak self] in self?.isActive == true }
         case .connected(needsSelection: true): system.chooseCalendars()
         case .connected(needsSelection: false): goForward()
         }
@@ -798,6 +843,7 @@ final class SetupController: ObservableObject {
         // It was applied before the relaunch.
         unchangedChoice = choice
         keepsChoiceInUse = true
+        awaitedModel = saved.downloadingModel
         guard step == .welcome else { return }
         let resumed = SetupFlow.resumeStep(savedStep: saved.step, in: situation)
         // Started again before the step is saved, so it is saved with it.

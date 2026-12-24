@@ -200,39 +200,59 @@ struct SetupKeycaps: View {
 
     var body: some View {
         let labels = Self.labels(for: binding)
-        HStack(spacing: 8) {
-            if labels.isEmpty {
-                key(localizedCatalogString("Off")).opacity(0.5)
-            }
-            ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
-                if isPressing, index == labels.count - 1 {
-                    SetupLoop(period: 2.4, still: 0) { t in
-                        key(label).offset(y: 3 * (setupPart(t, 0, 0.2) - setupPart(t, 0.5, 0.7)))
-                    }
-                } else {
-                    key(label)
-                }
+        // The usual one or two keys at full size; more get smaller to stay
+        // inside the card, and then go on two lines.
+        ViewThatFits(in: .horizontal) {
+            row(labels, last: labels.count, scale: 1)
+            row(labels, last: labels.count, scale: 0.85)
+            row(labels, last: labels.count, scale: 0.7)
+            row(labels, last: labels.count, scale: 0.6)
+            VStack(spacing: 5) {
+                let half = (labels.count + 1) / 2
+                row(Array(labels.prefix(half)), last: labels.count, scale: 0.5)
+                row(Array(labels.dropFirst(half)), last: labels.count - half, scale: 0.5)
             }
         }
         .frame(height: 68, alignment: .top)
         .accessibilityHidden(true)
     }
 
-    private func key(_ label: String) -> some View {
-        let shape = RoundedRectangle(cornerRadius: QuillRadius.radius12, style: .continuous)
+    /// `last`: how many keys are left with these; the last of all is pressed.
+    private func row(_ labels: [String], last: Int, scale: CGFloat) -> some View {
+        HStack(spacing: 8 * scale) {
+            if labels.isEmpty {
+                key(localizedCatalogString("Off"), scale: scale).opacity(0.5)
+            }
+            ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
+                if isPressing, index == last - 1 {
+                    SetupLoop(period: 2.4, still: 0) { t in
+                        key(label, scale: scale).offset(y: 3 * scale * (setupPart(t, 0, 0.2) - setupPart(t, 0.5, 0.7)))
+                    }
+                } else {
+                    key(label, scale: scale)
+                }
+            }
+        }
+    }
+
+    private func key(_ label: String, scale: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: QuillRadius.radius12 * scale, style: .continuous)
         return Text(verbatim: label)
-            .font(.system(size: 20, weight: .semibold))
+            .font(.system(size: 20 * scale, weight: .semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .padding(.horizontal, 12)
-            .frame(minWidth: label.count > 1 ? 76 : 64, maxWidth: 110, minHeight: 64, maxHeight: 64)
+            .padding(.horizontal, 12 * scale)
+            .frame(
+                minWidth: (label.count > 1 ? 76 : 64) * scale, maxWidth: 110 * scale,
+                minHeight: 64 * scale, maxHeight: 64 * scale
+            )
             .fixedSize()
             .background {
                 shape.fill(SetupColor.raised(colorScheme))
-                    .shadow(color: .black.opacity(0.1), radius: 12, y: 12)
+                    .shadow(color: .black.opacity(0.1), radius: 12 * scale, y: 12 * scale)
             }
             .overlay(shape.strokeBorder(SetupColor.hairline))
             // The key's thickness.
-            .background(shape.fill(SetupColor.raised(colorScheme)).overlay(shape.fill(Color.primary.opacity(0.18))).offset(y: 3))
+            .background(shape.fill(SetupColor.raised(colorScheme)).overlay(shape.fill(Color.primary.opacity(0.18))).offset(y: 3 * scale))
     }
 }

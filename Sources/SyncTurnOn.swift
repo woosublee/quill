@@ -33,20 +33,33 @@ final class SyncTurnOnModel: ObservableObject {
     let controller: NoteSyncController
     private let defaults: UserDefaults
     private var controllerChanges: AnyCancellable?
+    private var controllerTurnedOn: AnyCancellable?
     private let signInToDrive: @MainActor () async throws -> GoogleDriveAccount
+    private let keepAccount: @MainActor (GoogleDriveAccount) throws -> Void
+    private let forgetAccount: @MainActor () -> Void
 
     init(
         controller: NoteSyncController,
         defaults: UserDefaults = .standard,
         signInToDrive: @escaping @MainActor () async throws -> GoogleDriveAccount = {
             try await NoteSyncDriveSetup.signIn()
-        }
+        },
+        keepAccount: @escaping @MainActor (GoogleDriveAccount) throws -> Void = { try NoteSyncDriveSetup.keep($0) },
+        forgetAccount: @escaping @MainActor () -> Void = { NoteSyncDriveSetup.forgetAccount() }
     ) {
+        self.keepAccount = keepAccount
+        self.forgetAccount = forgetAccount
         self.controller = controller
         self.defaults = defaults
         self.signInToDrive = signInToDrive
         // The blocked reason and the button read the controller too.
         controllerChanges = controller.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+        // Turned on in the other window (Settings or setup): this choice is
+        // over, with a sign-in that still waits.
+        controllerTurnedOn = controller.$isEnabled.dropFirst().filter { $0 }.sink { [weak self] _ in
+            guard let self, isChoosingPlace else { return }
+            cancelChoosing()
+        }
     }
 
     #if QUILL_DESIGN_SHOTS
@@ -66,7 +79,7 @@ final class SyncTurnOnModel: ObservableObject {
     var failedOnDrive: Bool { (failedPlace ?? place) == .googleDrive }
 
     var canTurnOn: Bool {
-        signIn == nil && !isStartingSync && !controller.isTurningOn && switchBlockedReasonKey == nil
+        signIn == nil && !isStartingSync && controller.canStartTurningOn && switchBlockedReasonKey == nil
             && (chosenPlace == .iCloud || NoteSyncDriveSetup.isConfigured)
     }
 
@@ -113,7 +126,7 @@ final class SyncTurnOnModel: ObservableObject {
         recordingsOnlyInPlace = controller.recordingsOnlyInICloud?.count
         guard switchBlockedReasonKey == nil else { return }
         guard destination == .googleDrive else {
-            start(destination)
+            start(destination, account: nil)
             return
         }
         let attempt = UUID()
@@ -130,30 +143,39 @@ final class SyncTurnOnModel: ObservableObject {
             }
             guard signInAttempt == attempt, !Task.isCancelled, isChoosingPlace else { return }
             signIn = nil
-            do {
-                try NoteSyncDriveSetup.keep(account)
-            } catch {
-                signInFailed = true
-                return
-            }
-            start(destination)
+            // Sync may have run in between, in the other window.
+            recordingsOnlyInPlace = controller.recordingsOnlyInICloud?.count
+            guard switchBlockedReasonKey == nil else { return }
+            start(destination, account: account)
         }
     }
 
-    private func start(_ destination: NoteSyncDestination) {
-        let previous = place
+    /// The place and the Google account are set in one step with taking the
+    /// turn on the controller, which the other window shares: where sync
+    /// already runs, or starts, they stay as they are.
+    private func start(_ destination: NoteSyncDestination, account: GoogleDriveAccount?) {
         isStartingSync = true
         isChoosingPlace = false
-        NoteSyncDestinationPreference.set(destination, defaults)
         Task { @MainActor in
-            let failure = await controller.turnOn()
-            isStartingSync = false
-            if failure != nil {
-                failedPlace = destination
+            var previous = place
+            let outcome = await controller.turnOn(prepare: {
+                previous = place
+                if let account { try keepAccount(account) }
+                NoteSyncDestinationPreference.set(destination, defaults)
+            }, undo: {
                 NoteSyncDestinationPreference.set(previous, defaults)
-                if destination == .googleDrive { NoteSyncDriveSetup.forgetAccount() }
+                if account != nil { forgetAccount() }
+            })
+            isStartingSync = false
+            switch outcome {
+            case .turnedOn, .superseded:
+                break
+            case .notPrepared:
+                signInFailed = true
+            case .failed(let failure):
+                failedPlace = destination
+                turnOnFailure = failure
             }
-            turnOnFailure = failure
         }
     }
 }

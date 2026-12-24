@@ -9,6 +9,7 @@ import QuillNoteSyncCore
 struct SetupTranscriptionChoices: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject var controller: SetupController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,7 +39,7 @@ struct SetupTranscriptionChoices: View {
         }
         .modifier(SetupCardBackground())
         .clipShape(RoundedRectangle(cornerRadius: QuillRadius.radius12, style: .continuous))
-        .animation(QuillCurve.setupChoice.animation, value: controller.processingLocation)
+        .animation(reduceMotion ? nil : QuillCurve.setupChoice.animation, value: controller.processingLocation)
     }
 
     /// The ones this Mac has the memory for, the smallest download first.
@@ -543,7 +544,16 @@ struct SetupSummary: View {
         return lines
     }
 
+    /// How it transcribes now, and the model that takes over by itself.
     private var transcription: Line {
+        var line = transcriptionInUse
+        if let model = controller.modelTakingOver, line.detail == nil {
+            line.detail = localizedCatalogFormat("Switches to %@ when the download finishes", SetupText.name(of: model))
+        }
+        return line
+    }
+
+    private var transcriptionInUse: Line {
         switch controller.processingLocation {
         case .recordOnly:
             return Line(label: "Transcription", value: localizedCatalogString("Record only"))
@@ -554,12 +564,7 @@ struct SetupSummary: View {
             switch controller.download.state {
             case .ready:
                 return Line(label: "Transcription", value: SetupText.fullName(of: model))
-            case .downloading:
-                return Line(
-                    label: "Transcription", value: localizedCatalogString("Apple Speech"),
-                    detail: localizedCatalogFormat("Switches to %@ when the download finishes", SetupText.name(of: model))
-                )
-            case .notDownloaded, .failed:
+            case .downloading, .notDownloaded, .failed:
                 return Line(label: "Transcription", value: localizedCatalogString("Apple Speech"))
             }
         }

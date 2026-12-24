@@ -470,8 +470,8 @@ struct SettingsLocalizationTests {
         assert(view.contains("TimelineView(.periodic(from: .now, by: 30))"))
         // Turning on waits for iCloud and says so when it can't be reached.
         // The alert names the place that was tried, not the one restored.
-        assert(view.contains("let failure = await controller.turnOn()"))
-        assert(view.contains("failedPlace = destination\n                NoteSyncDestinationPreference.set(previous, defaults)"))
+        assert(view.contains("let outcome = await controller.turnOn(prepare: {"))
+        assert(view.contains("failedPlace = destination\n                turnOnFailure = failure"))
         assert(view.contains(".alert(model.failedOnDrive ? \"Couldn't turn on Google Drive sync\" : \"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
         // The counts read in words (#1032), and the row draws them with the
         // spinner, or the last sync's time with Sync Now: no progress bar,
