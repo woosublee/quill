@@ -34,12 +34,11 @@ private struct NoteSyncSettingsCard: View {
     @ObservedObject var controller: NoteSyncController
     @ObservedObject var downloadThenDelete: NoteAudioDownloadThenDelete
     @ObservedObject var downloader: NoteAudioDownloader
+    /// Turning on, which setup shares.
+    @StateObject private var turningOn: SyncTurnOnModel
     @State private var isConfirmingTurnOff = false
     @State private var isTurningOff = false
     @State private var turnOffFailed = false
-    @State private var turnOnFailure: NoteSyncTurnOnFailure?
-    @State private var noteCount = 0
-    @State private var audioBytes: Int64 = 0
     /// Read when the switch is flipped off, for the dialog's message, and
     /// again when Turn Off and Delete from iCloud is pressed, for the
     /// prompt. Nil when it can't be checked.
@@ -50,38 +49,27 @@ private struct NoteSyncSettingsCard: View {
     @AppStorage(NoteAudioOffload.isOnKey) private var optimizesStorage = false
     /// Where sync goes while on; the last choice while off.
     @AppStorage(NoteSyncDestinationPreference.key) private var destinationRaw = NoteSyncDestination.iCloud.rawValue
-    /// The switch was flipped on: the card asks where.
-    @State private var isChoosingPlace = false
-    @State private var chosenPlace: NoteSyncDestination = .iCloud
-    /// Google's sign-in is open in the browser.
-    @State private var signIn: Task<Void, Never>?
-    /// Which sign-in may still turn sync on: Cancel or a new one replaces it.
-    @State private var signInAttempt = UUID()
-    @State private var signInFailed = false
-    /// The place a failed turn-on tried, for its alert: the choice itself
-    /// goes back to the last place at once.
-    @State private var failedPlace: NoteSyncDestination?
-    /// Recordings only in the last place, read when the switch is flipped
-    /// on: moving to the other place would lose them (Optimize Storage).
-    /// Nil when note history can't be opened, so they can't be counted.
-    @State private var recordingsOnlyInPlace: Int? = 0
-    /// The choice closed and the place is turning on: the switch stays on
-    /// until it is on (or failed), with no blink to off in between.
-    @State private var isStartingSync = false
+
+    init(
+        controller: NoteSyncController,
+        downloadThenDelete: NoteAudioDownloadThenDelete,
+        downloader: NoteAudioDownloader
+    ) {
+        self.controller = controller
+        self.downloadThenDelete = downloadThenDelete
+        self.downloader = downloader
+        _turningOn = StateObject(wrappedValue: SyncTurnOnModel(controller: controller))
+    }
 
     private var switchBinding: Binding<Bool> {
         Binding(
             // On while choosing the place, so turning it off cancels.
-            get: { controller.isEnabled || isChoosingPlace || isStartingSync },
+            get: { controller.isEnabled || turningOn.isChoosingPlace || turningOn.isStartingSync },
             set: { wantsOn in
                 if wantsOn {
-                    noteCount = controller.syncableNoteCount
-                    audioBytes = controller.uploadAudioByteCount
-                    recordingsOnlyInPlace = controller.recordingsOnlyInICloud?.count
-                    chosenPlace = place
-                    isChoosingPlace = true
-                } else if isChoosingPlace {
-                    cancelChoosing()
+                    turningOn.startChoosing()
+                } else if turningOn.isChoosingPlace {
+                    turningOn.cancelChoosing()
                 } else {
                     audioOnlyInICloud = controller.recordingsOnlyInICloud
                     isConfirmingTurnOff = true
@@ -111,7 +99,7 @@ private struct NoteSyncSettingsCard: View {
                     .toggleStyle(.switch)
                     .labelsHidden()
                     .disabled(controller.unavailableReason != nil || isTurningOff || controller.isTurningOn
-                        || downloadThenDelete.isRunning || isStartingSync)
+                        || downloadThenDelete.isRunning || turningOn.isStartingSync)
                 }
 
                 if showsPlace {
@@ -120,14 +108,14 @@ private struct NoteSyncSettingsCard: View {
                     statusDetail
                 }
 
-                if isChoosingPlace, !controller.isEnabled {
+                if turningOn.isChoosingPlace, !controller.isEnabled {
                     choosePlace
                 }
 
                 downloadThenDeleteRow
 
                 // What goes where is said once, when turning on.
-                if !controller.isEnabled, !isChoosingPlace, controller.unavailableReason == nil {
+                if !controller.isEnabled, !turningOn.isChoosingPlace, controller.unavailableReason == nil {
                     Text("Keeps your notes the same on your devices.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -163,12 +151,8 @@ private struct NoteSyncSettingsCard: View {
             await controller.deleteLeftoverAudio()
             await signOutOfDriveIfDone()
         }
-        .onDisappear { cancelChoosing() }
-        .alert("Couldn't sign in to Google", isPresented: $signInFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Check your internet connection and try again. Sync is still off.")
-        }
+        .onDisappear { turningOn.cancelChoosing() }
+        .syncTurnOnAlerts(turningOn)
         .confirmationDialog(usesDrive ? "Turn off Google Drive sync?" : "Turn off iCloud sync?", isPresented: $isConfirmingTurnOff, titleVisibility: .visible) {
             Button("Turn Off Sync") {
                 turnOffPressed()
@@ -236,20 +220,6 @@ private struct NoteSyncSettingsCard: View {
         // notice left while Settings was closed shows here.
         .onAppear { followUp(downloadThenDelete.notice) }
         .onChange(of: downloadThenDelete.notice) { followUp($0) }
-        .alert(failedOnDrive ? "Couldn't turn on Google Drive sync" : "Couldn't turn on iCloud sync", isPresented: isShowingTurnOnFailure) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            switch turnOnFailure {
-            case .signedOut? where failedOnDrive:
-                Text("Sign in to Google again, then try again.")
-            case .signedOut?:
-                Text("Check your iCloud account in System Settings, then try again.")
-            case .notReady?:
-                Text("Notes can't sync right now. If history recovery is running, try again after it finishes.")
-            case .unreachable?, nil:
-                Text("Check your internet connection and try again. Sync is still off.")
-            }
-        }
         .alert(usesDrive ? "Couldn't delete from Google Drive" : "Couldn't delete from iCloud", isPresented: $turnOffFailed) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -475,18 +445,6 @@ private struct NoteSyncSettingsCard: View {
         )
     }
 
-    private var isShowingTurnOnFailure: Binding<Bool> {
-        Binding(
-            get: { turnOnFailure != nil },
-            set: {
-                if !$0 {
-                    turnOnFailure = nil
-                    failedPlace = nil
-                }
-            }
-        )
-    }
-
     private var title: some View {
         Text("Sync this Mac's notes")
             .font(.body.weight(.semibold))
@@ -501,19 +459,6 @@ private struct NoteSyncSettingsCard: View {
     }
 
     private var usesDrive: Bool { place == .googleDrive }
-
-    private var failedOnDrive: Bool { (failedPlace ?? place) == .googleDrive }
-
-    /// Why the other place can't be chosen yet (the shared `NoteSyncPlaceMove`).
-    private var switchBlockedReason: Text? {
-        NoteSyncPlaceMove.blocked(
-            moving: place,
-            to: chosenPlace,
-            audioLeft: controller.audioLeftInICloud,
-            audioLeftOnlyInOtherAccounts: controller.audioLeftOnlyInOtherAccounts,
-            recordingsOnlyInLast: recordingsOnlyInPlace
-        ).map { Text(localizedCatalogString(NoteSyncPlaceMove.copyKey($0, last: place))) }
-    }
 
     /// The place shows while on, and while turning on.
     private var showsPlace: Bool { controller.isEnabled || controller.isTurningOn }
@@ -618,28 +563,16 @@ private struct NoteSyncSettingsCard: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.1)))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                .disabled(signIn != nil)
+                .disabled(turningOn.isSigningIn)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                (turnOnSummary + Text(" ") + Text("Choose the same place on your other devices."))
-                Text("Screenshots, window titles, selected text, and AI instructions aren't uploaded.")
-                // Choosing a place and turning on is the consent to this (#530).
-                calendarDisclosure
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            if let reason = switchBlockedReason {
-                Label {
-                    reason.foregroundStyle(.secondary)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(QuillColor.issueWarning)
-                }
+            // Choosing a place and turning on is the consent to this (#530).
+            SyncTurnOnDisclosure(model: turningOn, place: turningOn.chosenPlace)
                 .font(.caption)
-                .fixedSize(horizontal: false, vertical: true)
-            }
+                .foregroundStyle(.secondary)
+            SyncTurnOnBlockedNotice(model: turningOn)
+                .font(.caption)
             HStack(spacing: 8) {
-                if signIn != nil {
+                if turningOn.isSigningIn {
                     ProgressView()
                         .controlSize(.small)
                     Text("Finish signing in to Google in your browser.")
@@ -647,28 +580,18 @@ private struct NoteSyncSettingsCard: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Button(chosenPlace == .googleDrive ? "Sign in with Google and Turn On" : "Turn On and Upload") {
-                    turnOn(chosenPlace)
+                Button(turningOn.chosenPlace == .googleDrive ? "Sign in with Google and Turn On" : "Turn On and Upload") {
+                    turningOn.turnOn()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(signIn != nil || switchBlockedReason != nil
-                    || (chosenPlace == .googleDrive && !NoteSyncDriveSetup.isConfigured))
+                .disabled(!turningOn.canTurnOn)
             }
         }
     }
 
-    static let driveCalendarDisclosure: LocalizedStringKey = "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your Google Drive too, in a folder only Quill can open."
-
-    /// What of the matched calendar events is stored, for the place
-    /// chosen: every field the privacy policy lists, always, since notes
-    /// matched while a Google calendar was connected keep those fields.
-    private var calendarDisclosure: some View {
-        Text(chosenPlace == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)
-    }
-
     private func placeChoice(_ destination: NoteSyncDestination, icon: String, title: Text) -> some View {
         Button {
-            chosenPlace = destination
+            turningOn.chosenPlace = destination
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: icon)
@@ -677,7 +600,7 @@ private struct NoteSyncSettingsCard: View {
                     .accessibilityHidden(true)
                 title.font(.body)
                 Spacer(minLength: 0)
-                if chosenPlace == destination {
+                if turningOn.chosenPlace == destination {
                     Image(systemName: "checkmark")
                         .fontWeight(.semibold)
                         .foregroundStyle(Color.accentColor)
@@ -686,87 +609,11 @@ private struct NoteSyncSettingsCard: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(chosenPlace == destination ? Color.accentColor.opacity(0.08) : Color.clear)
+            .background(turningOn.chosenPlace == destination ? Color.accentColor.opacity(0.08) : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(chosenPlace == destination ? .isSelected : [])
-    }
-
-    /// What goes up, in one sentence.
-    private var turnOnSummary: Text {
-        guard audioBytes > 0 else {
-            return noteCount == 1 ? Text("1 note will upload.") : Text("\(noteCount) notes will upload.")
-        }
-        let size = ByteCountFormatter.string(fromByteCount: audioBytes, countStyle: .file)
-        return noteCount == 1
-            ? Text("1 note and \(size) of audio will upload.")
-            : Text("\(noteCount) notes and \(size) of audio will upload.")
-    }
-
-    private func cancelChoosing() {
-        signIn?.cancel()
-        signIn = nil
-        signInAttempt = UUID()
-        isChoosingPlace = false
-    }
-
-    /// iCloud turns on at once; Google Drive signs in first. The place is
-    /// kept before turning on, which reads it to pick the engine. A sign-in
-    /// cancelled or replaced keeps no account.
-    private func turnOn(_ destination: NoteSyncDestination) {
-        let previous = destinationRaw
-        // Read again: a recording may have become only in the last place
-        // while the choice was open. The warning shows if so.
-        recordingsOnlyInPlace = controller.recordingsOnlyInICloud?.count
-        guard switchBlockedReason == nil else { return }
-        guard destination == .googleDrive else {
-            destinationRaw = destination.rawValue
-            isStartingSync = true
-            isChoosingPlace = false
-            Task { @MainActor in
-                let failure = await controller.turnOn()
-                isStartingSync = false
-                if failure != nil {
-                    failedPlace = destination
-                    destinationRaw = previous
-                }
-                turnOnFailure = failure
-            }
-            return
-        }
-        let attempt = UUID()
-        signInAttempt = attempt
-        signIn = Task { @MainActor in
-            let account: GoogleDriveAccount
-            do {
-                account = try await NoteSyncDriveSetup.signIn()
-            } catch {
-                guard signInAttempt == attempt else { return }
-                signIn = nil
-                if !(error is CancellationError) && !Task.isCancelled { signInFailed = true }
-                return
-            }
-            guard signInAttempt == attempt, !Task.isCancelled, isChoosingPlace else { return }
-            signIn = nil
-            do {
-                try NoteSyncDriveSetup.keep(account)
-            } catch {
-                signInFailed = true
-                return
-            }
-            isStartingSync = true
-            isChoosingPlace = false
-            destinationRaw = destination.rawValue
-            let failure = await controller.turnOn()
-            isStartingSync = false
-            if failure != nil {
-                failedPlace = destination
-                destinationRaw = previous
-                NoteSyncDriveSetup.forgetAccount()
-            }
-            turnOnFailure = failure
-        }
+        .accessibilityAddTraits(turningOn.chosenPlace == destination ? .isSelected : [])
     }
 
     /// After sync is off, the Google account is forgotten, unless audio is
@@ -775,7 +622,7 @@ private struct NoteSyncSettingsCard: View {
         // Audio left only in other accounts isn't this account's to delete.
         guard usesDrive, !controller.isEnabled, !controller.isTurningOn,
               !controller.audioLeftInICloud || controller.audioLeftOnlyInOtherAccounts,
-              signIn == nil, !isChoosingPlace, NoteSyncDriveSetup.accountID() != nil else { return }
+              !turningOn.isSigningIn, !turningOn.isChoosingPlace, NoteSyncDriveSetup.accountID() != nil else { return }
         NoteSyncDriveSetup.forgetAccount()
     }
 
