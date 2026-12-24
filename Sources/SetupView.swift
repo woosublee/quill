@@ -143,7 +143,9 @@ struct SetupView: View {
             }
         case .paste:
             page(286, title: "Paste what you say right away?",
-                 detail: "The text goes in at the cursor of the app you're using. Turn on Quill in System Settings › Accessibility.") {
+                 detail: controller.accessibilityGranted
+                     ? "The text goes in at the cursor of the app you're using."
+                     : "The text goes in at the cursor of the app you're using. Turn on Quill in System Settings › Accessibility.") {
                 SetupPasteIntoMail()
             } below: {
                 if controller.accessibilityGranted { allowed }
@@ -303,7 +305,11 @@ struct SetupView: View {
     }
 
     private var macAudioDetail: LocalizedStringKey {
-        isMacAudioRequired
+        // Once allowed, there is nothing left to turn on in System Settings.
+        if controller.system.hasScreenRecording() {
+            return "Quill also records the sound your Mac plays, like a video call."
+        }
+        return isMacAudioRequired
             ? "When you turn on Quill in System Settings, the app reopens and continues from this step."
             : "Quill also records the sound your Mac plays, like a video call. When you turn on Quill in System Settings, the app reopens and continues from this step."
     }

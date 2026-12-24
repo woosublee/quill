@@ -27558,6 +27558,38 @@
           }
         }
       }
+    },
+    "The text goes in at the cursor of the app you're using.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The text goes in at the cursor of the app you're using."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쓰던 앱의 커서 자리에 글이 들어가요."
+          }
+        }
+      }
+    },
+    "Quill also records the sound your Mac plays, like a video call.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill also records the sound your Mac plays, like a video call."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화상 회의처럼 Mac에서 나는 소리를 같이 담아요."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
