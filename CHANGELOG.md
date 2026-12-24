@@ -8,6 +8,18 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.9.1] - 2026-12-24
+
+### Changed
+
+- **See what sync is moving.** While notes and recordings sync, arrows show how many are going up and how many are coming down.
+- **Google Drive changes show up within half a minute even behind other apps.** Quill used to check every five minutes while another app was in front.
+
+### Fixed
+
+- **A deleted note could stay in Google Drive.** When Drive held two copies of a note, deleting it could be undone while Quill put the copies together.
+- **The message for a recording that isn't on this Mac yet now says sync.** It used to say iCloud sync, even with Google Drive.
+
 ## [1.9.0] - 2026-12-23
 
 ### Added
