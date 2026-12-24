@@ -95,6 +95,8 @@ extension NoteSyncLocalStore {
 /// The sync engine's pending changes, as the coordinator sees them.
 protocol NoteSyncEngineClient: AnyObject {
     func enqueueSaves(_ ids: [UUID])
+    /// Drops queued saves of notes that turned out to be there already.
+    func cancelSaves(_ ids: [UUID])
     func enqueueDeletes(_ ids: [UUID])
     /// Drops deletes still waiting to go up.
     func cancelDeletes(_ ids: [UUID])
@@ -318,6 +320,12 @@ final class NoteSyncCoordinator {
     /// Marked notes of the first upload, held back until their marker is
     /// checked: a marker from another account must not reach this one.
     private var savesAfterCheck: Set<UUID> = []
+    /// Held notes whose copy there turned out to be the same as here: once
+    /// checked they go up only if their marker changed (#1033).
+    private var heldButSame: Set<UUID> = []
+    /// A check let such notes go without sending: no send will end the first
+    /// upload, so the check does.
+    private var settlesAfterCheck = false
     /// Set once the controller replaces or drops this coordinator: work
     /// still running (an audio check, a hash) must not touch the store.
     private var isRetired = false
@@ -352,7 +360,9 @@ final class NoteSyncCoordinator {
         try await Task.detached(priority: .utility) { try NoteAudioParts.sha256(of: url) }.value
     }
 
-    /// Queues every settled note on this Mac, for turning sync on. Audio
+    /// Queues every settled note on this Mac, for turning sync on. The ones
+    /// the first read finds there unchanged leave the queue again
+    /// (`alreadyThere`), so a read that fails never drops one. Audio
     /// is checked against iCloud first: parts already there aren't sent
     /// again, and a marker left from audio iCloud no longer has is cleared.
     func startInitialUpload() {
@@ -480,7 +490,12 @@ final class NoteSyncCoordinator {
 
     private func checkAudioSoon(_ ids: [UUID], verifyMarked: Bool, snapshots: [NoteAudioSyncSnapshot]? = nil) {
         guard !ids.isEmpty, !isStopped else { return }
-        startAudioWork { await self.checkAudio(ids, verifyMarked: verifyMarked, snapshots: snapshots) }
+        startAudioWork {
+            await self.checkAudio(ids, verifyMarked: verifyMarked, snapshots: snapshots)
+            guard self.settlesAfterCheck else { return }
+            self.settlesAfterCheck = false
+            if self.engine.pendingChangeCount() == 0 { self.handleFetchFinished(pending: 0) }
+        }
     }
 
     /// One note's audio as a check sees it: the file here, or only the
@@ -665,8 +680,30 @@ final class NoteSyncCoordinator {
     private func releaseHeldNotes(_ ids: [UUID]) {
         guard !ids.isEmpty, !isStopped else { return }
         savesAfterCheck.subtract(ids)
-        engine.enqueueSaves(ids)
+        let same = heldButSame.intersection(ids)
+        heldButSame.subtract(ids)
+        let send = ids.filter { !same.contains($0) }
+        if !send.isEmpty { engine.enqueueSaves(send) }
+        if !same.isEmpty {
+            uploadWaitingText.subtract(same)
+            settlesAfterCheck = true
+            reportUploadProgress()
+        }
         countSending()
+    }
+
+    /// Notes of the first upload the read found there exactly as they are
+    /// here: their text isn't sent (#1033). Held ones still wait for their
+    /// marker's check, which sends them if the marker changes.
+    private func alreadyThere(_ ids: [UUID]) {
+        let same = ids.filter(uploadWaitingText.contains)
+        guard !same.isEmpty else { return }
+        heldButSame.formUnion(same.filter(savesAfterCheck.contains))
+        let queued = same.filter { !savesAfterCheck.contains($0) }
+        guard !queued.isEmpty else { return }
+        engine.cancelSaves(queued)
+        uploadWaitingText.subtract(queued)
+        reportUploadProgress()
     }
 
     /// Looks the notes' parts up and acts on what is missing: sends it, or
@@ -760,6 +797,7 @@ final class NoteSyncCoordinator {
             print("[NoteSync] Queued \(send.count) audio parts iCloud doesn't have")
         }
         // The note goes up again so other Macs see its marker change.
+        heldButSame.subtract(marked + unmarked)
         enqueueNoteSaves(marked + unmarked)
         // A note held for an unread part goes up now: its marker is unchanged,
         // and a read that keeps failing mustn't keep its text from iCloud.
@@ -903,6 +941,7 @@ final class NoteSyncCoordinator {
         let wasSending = !stopAudioWork(on: id, pending: pending).isEmpty
         audioToCheck.remove(id)
         savesAfterCheck.remove(id)
+        heldButSame.remove(id)
         uploadWaitingText.remove(id)
         uploadWaitingAudio.remove(id)
         return audioToDelete(of: id, audio, wasSending: wasSending)
@@ -961,6 +1000,7 @@ final class NoteSyncCoordinator {
                 for part in audioSaveRetries.givenUp where part.noteID == id {
                     audioSaveRetries.forget(part)
                 }
+                heldButSame.remove(id)
                 let owed = saveRetries.unconfirmed.contains(id)
                 saveRetries.forget(id)
                 if store.isSyncable(id: id) {
@@ -1304,6 +1344,7 @@ final class NoteSyncCoordinator {
         }
         var needsUpload: [UUID] = []
         var returned: [UUID] = []
+        var same: [UUID] = []
         var needsFullRefetch = false
         for fetched in records {
             guard let payload = fetched.payload,
@@ -1324,9 +1365,11 @@ final class NoteSyncCoordinator {
                     returned.append(record.noteID)
                 case .updated(needsUpload: false):
                     change.changed.append(record.noteID)
+                    same.append(record.noteID)
                 case .updated(needsUpload: true):
                     change.changed.append(record.noteID)
                     needsUpload.append(record.noteID)
+                    heldButSame.remove(record.noteID)
                 }
             } catch PipelineHistorySyncError.incompleteRecord, PipelineHistorySyncError.unreadableRecord {
                 change.skipped += 1
@@ -1385,6 +1428,7 @@ final class NoteSyncCoordinator {
             }
         }
         reportFailedChanges()
+        alreadyThere(same)
         if !needsUpload.isEmpty, !isStopped { enqueueNoteSaves(needsUpload) }
         countSending()
         // Another Mac may have cleared a marker for audio this Mac holds:

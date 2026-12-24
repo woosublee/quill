@@ -648,7 +648,13 @@ Behavior:
         progress: (@Sendable (_ completed: Int, _ total: Int) -> Void)? = nil
     ) async throws -> PostProcessingResult {
         let result = try await PostProcessingChunkRunner(
-            instructionExecutionGuardEnabled: instructionExecutionGuardEnabled
+            instructionExecutionGuardEnabled: instructionExecutionGuardEnabled,
+            modelWindow: endpoint.kind == .local
+                ? LocalAIModelCatalog.capabilities(for: endpoint.selectedModelID)?.recommendedContextWindow
+                : PostProcessingChunkRunner.cloudModelWindow,
+            modelTokenCounter: endpoint.kind == .local
+                ? LocalAIEndpointTokenCounter(endpoint: endpoint, transport: transport)
+                : nil
         ).run(
             transcript: transcript,
             contextSummary: contextSummary,

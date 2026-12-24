@@ -84,6 +84,13 @@ public struct PostProcessingChunkRunner: Sendable {
     private let inputReservation: Int
     private let instructionExecutionGuardEnabled: Bool
     private let tokenCounter: (any LocalAITokenCounting)?
+    private let modelWindow: Int?
+    private let modelTokenCounter: (any LocalAITokenCounting)?
+
+    /// What every cloud model Quill offers reads at least.
+    public static let cloudModelWindow = 131_072
+    /// The transcript room, in tokens, kept while the model's window has it.
+    static let minimumSourceRoom = 2_048
 
     /// The defaults are the Mac's: a 16,384-token window counted one token a
     /// byte, and an 8,000-token input reservation (6,144 response tokens).
@@ -93,18 +100,54 @@ public struct PostProcessingChunkRunner: Sendable {
     /// by bytes first; then each chunk's rendered prompt is counted, and a
     /// chunk that doesn't fit the window minus the response room is split
     /// again and rechecked. Without one, chunks are cut by bytes only.
+    ///
+    /// `modelWindow` is what the model really reads, and `modelTokenCounter`
+    /// its own count of a prompt (nil counts bytes). They are used only when
+    /// the careful count leaves less than `minimumSourceRoom`, so a long
+    /// vocabulary or system prompt doesn't turn cleanup off (#1003).
     public init(
         contextWindow: Int = 16_384,
         bytesPerToken: Int = 1,
         inputReservation: Int = 8_000,
         instructionExecutionGuardEnabled: Bool = true,
-        tokenCounter: (any LocalAITokenCounting)? = nil
+        tokenCounter: (any LocalAITokenCounting)? = nil,
+        modelWindow: Int? = nil,
+        modelTokenCounter: (any LocalAITokenCounting)? = nil
     ) {
+        self.modelWindow = modelWindow
+        self.modelTokenCounter = modelTokenCounter
         self.contextWindow = contextWindow
         self.bytesPerToken = max(bytesPerToken, 1)
         self.inputReservation = inputReservation
         self.instructionExecutionGuardEnabled = instructionExecutionGuardEnabled
         self.tokenCounter = tokenCounter
+    }
+
+    /// The room a chunk has beside the fixed prompt: counted carefully, then,
+    /// when that leaves too little, by what the model really reads. A counter
+    /// that throws leaves the careful count.
+    private func budget(for fixedPrompt: String) async throws -> LocalAITokenBudget? {
+        let bytes = PostProcessingByteTokenCounter(bytesPerToken: bytesPerToken)
+        let role = LocalAITokenBudgetRole.postProcessing(inputReservation: inputReservation)
+        let careful = try await LocalAITokenBudgeter(contextWindow: contextWindow, tokenCounter: bytes)
+            .budget(forRenderedChatPrompt: fixedPrompt, role: role)
+        guard let modelWindow, (careful?.sourceTokenLimit ?? 0) < Self.minimumSourceRoom else {
+            return careful
+        }
+        let real: LocalAITokenBudget?
+        do {
+            real = try await LocalAITokenBudgeter(contextWindow: modelWindow, tokenCounter: modelTokenCounter ?? bytes)
+                .budget(forRenderedChatPrompt: fixedPrompt, role: role)
+        } catch {
+            // A cancelled request throws its own error, not CancellationError.
+            try Task.checkCancellation()
+            return careful
+        }
+        guard let real, real.sourceTokenLimit > (careful?.sourceTokenLimit ?? 0) else { return careful }
+        return LocalAITokenBudget(
+            sourceTokenLimit: min(real.sourceTokenLimit, Self.minimumSourceRoom),
+            maxCompletionTokens: real.maxCompletionTokens
+        )
     }
 
     /// `progress` reports chunks done out of the chunk count: 0 of N once
@@ -144,14 +187,7 @@ public struct PostProcessingChunkRunner: Sendable {
                 vocabulary: customVocabulary
             )
         )
-        let budget = try await LocalAITokenBudgeter(
-            contextWindow: contextWindow,
-            tokenCounter: PostProcessingByteTokenCounter(bytesPerToken: bytesPerToken)
-        ).budget(
-            forRenderedChatPrompt: Self.rendered(staticPrompt),
-            role: .postProcessing(inputReservation: inputReservation)
-        )
-        guard let budget else {
+        guard let budget = try await budget(for: Self.rendered(staticPrompt)) else {
             throw PostProcessingError.contextBudgetExceeded
         }
 

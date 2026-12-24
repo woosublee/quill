@@ -450,6 +450,17 @@ struct NoteSyncDriveEngineTests {
         expect(ok && engine.currentState.formatChecked, "and read again")
     }
 
+    /// A save Drive turned out not to need leaves the queue (#1033); the
+    /// other waits on.
+    @MainActor
+    static func testCancelSavesDropsOnlyThoseNotes() {
+        let (engine, _) = make(FakeDrive())
+        let same = UUID(), other = UUID()
+        engine.enqueueSaves([same, other])
+        engine.cancelSaves([same])
+        expect(engine.pendingNoteSaves() == [other], "only the other still waits")
+    }
+
     /// Drive sends no push: every 30 seconds, in the background too (#1028).
     /// The test process is never the active app.
     @MainActor
@@ -481,6 +492,7 @@ struct NoteSyncDriveEngineTests {
         await testSinkIsHeldWeaklyUnlessOwned()
         await testUnreadableStoreWritesNoFormat()
         await testMacWakeupsRepeatInTheBackground()
+        testCancelSavesDropsOnlyThoseNotes()
         await testNoRunAfterDeleteAll()
         await testForgetStateReadsEverythingAgain()
         await testAFailingFirstPassEnds()
