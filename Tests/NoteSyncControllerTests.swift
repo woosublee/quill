@@ -198,6 +198,7 @@ struct NoteSyncControllerTests {
         var log: CallLog?
         weak var coordinator: NoteSyncCoordinator?
         func enqueueSaves(_ ids: [UUID]) { saves += ids }
+        func cancelSaves(_ ids: [UUID]) {}
         func enqueueDeletes(_ ids: [UUID]) { deletes += ids }
         func cancelDeletes(_ ids: [UUID]) {}
         func enqueueAudioSaves(_ parts: [NoteAudioPartID]) {}

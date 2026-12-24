@@ -15,6 +15,10 @@ struct NoteSyncCoordinatorTests {
 
     @MainActor
     static func main() async throws {
+        try await testFirstUploadSkipsNotesAlreadyThere()
+        try await testFirstUploadSkipsAMarkedNoteAlreadyThere()
+        try await testFirstUploadSendsAHeldNoteEditedMeanwhile()
+        try await testFirstUploadSendsAHeldNoteWhoseMarkerIsCleared()
         testLocalSaveEnqueuesOnlySettledNotes()
         testSettlingNoteIsEnqueued()
         testDeleteEnqueuesOnlyWhenSynced()
@@ -235,6 +239,7 @@ struct NoteSyncCoordinatorTests {
         /// Note saves still waiting, as CKSyncEngine keeps them.
         var pendingNotes: [UUID] = []
         func enqueueSaves(_ ids: [UUID]) { saves += ids; pendingNotes += ids }
+        func cancelSaves(_ ids: [UUID]) { pendingNotes.removeAll(where: ids.contains) }
         /// How often the queue was read to count it.
         var queueCounts = 0
         func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) {
@@ -504,6 +509,84 @@ struct NoteSyncCoordinatorTests {
         engine.finish(parts(withAudio, 1)[0])
         await coordinator.handleAudioPartSaved(parts(withAudio, 1)[0])
         precondition(isUploading(coordinator, waiting: 0))
+    }
+
+    /// Turning sync on sends only what differs (#1033): a note read there
+    /// unchanged leaves the queue; one that differs, and one the read never
+    /// named, still go up.
+    @MainActor
+    static func testFirstUploadSkipsNotesAlreadyThere() async throws {
+        let (coordinator, store, engine) = make()
+        let same = record(), edited = record(), notThere = record()
+        for note in [same, edited, notThere] {
+            store.records[note.noteID] = note
+            store.syncable.insert(note.noteID)
+        }
+        coordinator.startInitialUpload()
+        precondition(Set(engine.pendingNotes).count == 3, "a read that fails leaves them all to go up")
+        store.applyResult = .updated(needsUpload: false)
+        _ = coordinator.handleFetched([try fetched(same)], deletions: [])
+        store.applyResult = .updated(needsUpload: true)
+        _ = coordinator.handleFetched([try fetched(edited)], deletions: [])
+        precondition(Set(engine.pendingNotes) == [edited.noteID, notThere.noteID])
+        precondition(isUploading(coordinator, waiting: 2), "\(coordinator.status)")
+        // Changed here later: it goes up as any edit does.
+        coordinator.handleLocalChanges([.saved(same.noteID)])
+        precondition(engine.pendingNotes.contains(same.noteID))
+    }
+
+    /// A marked note already there: its marker is checked, nothing is sent,
+    /// and the check ends the first upload, as no send will.
+    @MainActor
+    static func testFirstUploadSkipsAMarkedNoteAlreadyThere() async throws {
+        let (coordinator, store, engine, dir) = try makeWithAudio(["a.wav": 10])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let id = noteWithAudio(store)
+        store.manifests[id] = manifest(bytes: 10, parts: 1)
+        engine.iCloud = Set(parts(id, 1))
+        store.applyResult = .updated(needsUpload: false)
+        let there = try fetched(store.records[id]!)
+        engine.whileLookingUp = { _ = coordinator.handleFetched([there], deletions: []) }
+        coordinator.startInitialUpload()
+        await coordinator.lastAudioCheck?.value
+        precondition(engine.saves.isEmpty && engine.audioSaves.isEmpty, "nothing differs")
+        precondition(coordinator.status == .upToDate(t0), "\(coordinator.status)")
+    }
+
+    /// Edited while its marker was being checked: it is no longer the same.
+    @MainActor
+    static func testFirstUploadSendsAHeldNoteEditedMeanwhile() async throws {
+        let (coordinator, store, engine, dir) = try makeWithAudio(["a.wav": 10])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let id = noteWithAudio(store)
+        store.manifests[id] = manifest(bytes: 10, parts: 1)
+        engine.iCloud = Set(parts(id, 1))
+        store.applyResult = .updated(needsUpload: false)
+        let there = try fetched(store.records[id]!)
+        engine.whileLookingUp = {
+            _ = coordinator.handleFetched([there], deletions: [])
+            coordinator.handleLocalChanges([.saved(id)])
+        }
+        coordinator.startInitialUpload()
+        await coordinator.lastAudioCheck?.value
+        precondition(engine.saves == [id], "the edit goes up")
+    }
+
+    /// The note is there, but not the recording its marker names: the note
+    /// goes up with its marker cleared, and the recording again.
+    @MainActor
+    static func testFirstUploadSendsAHeldNoteWhoseMarkerIsCleared() async throws {
+        let (coordinator, store, engine, dir) = try makeWithAudio(["a.wav": 10])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let id = noteWithAudio(store)
+        store.manifests[id] = manifest(bytes: 10, parts: 1)
+        store.applyResult = .updated(needsUpload: false)
+        let there = try fetched(store.records[id]!)
+        engine.whileLookingUp = { _ = coordinator.handleFetched([there], deletions: []) }
+        coordinator.startInitialUpload()
+        await coordinator.lastAudioCheck?.value
+        precondition(store.manifests[id] == nil && engine.saves.contains(id), "its marker's change goes up")
+        precondition(engine.audioSaves == parts(id, 1), "and the recording")
     }
 
     /// A new Mac with no notes only receives (#1032): the spinner alone
