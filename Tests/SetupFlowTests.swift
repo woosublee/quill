@@ -230,8 +230,8 @@ struct SetupFlowTests {
         assert(SetupFlow.canSkip(.paste, in: situation))
         assert(SetupFlow.canContinue(from: .paste, in: situation))
         let view = try source("Sources/SetupView.swift")
-        assert(view.contains("if controller.accessibilityGranted { return continueAction }"))
-        assert(view.contains("controller.system.requestAccessibility()"))
+        assert(view.contains("if controller.isPasteReady { return continueAction }"))
+        assert(view.contains("controller.requestPaste()"))
         let text = try source("Sources/SetupController.swift")
         assert(text.contains("requestAccessibility: { appState.openAccessibilitySettings() }"))
     }
@@ -394,7 +394,7 @@ struct SetupFlowTests {
         assert(setupWindow.contains("let window = makeSetupWindow(setupView)"))
         assert(setupWindow.contains("width: 640, height: 720"))
         assert(setupWindow.contains(".resizable"))
-        assert(setupWindow.contains("window.minSize = NSSize(width: 560, height: 600)"))
+        assert(setupWindow.contains("window.minSize = SetupView.minSize"))
         assert(!setupWindow.contains("window.delegate = setupWindowDelegate"))
         assert(!source.contains("private final class SetupWindowDelegate"))
         assert(!source.contains("cancelNativeWhisperInstallForSetupClose()"))
@@ -449,6 +449,11 @@ struct SetupFlowTests {
         )
         assert(showSetupBody.contains("isSetupWindowOpen = true"))
         assert(showSetupBody.contains("self.isSetupWindowOpen = false"))
+        // Closing the window ends its work, and a re-run that Quill was quit
+        // in the middle of is one again (what both do: SetupControllerTests).
+        assert(showSetupBody.contains("self.setupController?.stop()"))
+        assert(showSetupBody.contains("isRerun || UserDefaults.standard.bool(forKey: SetupFlow.rerunKey)"))
+        assert(showSetupBody.contains("if isRerun {\n            shouldRestoreAfterSetupWindowClose = true"))
         let handleShowSetupBody = sourceBlock(
             in: source,
             from: "@objc func handleShowSetup() {",
@@ -524,23 +529,14 @@ struct SetupFlowTests {
 
     private static func testNativeWhisperDownloadDoesNotLockProcessing() throws {
         let controller = try source("Sources/SetupController.swift")
-        // A model that isn't here yet: Apple Speech is applied, then the
-        // download starts, and the model takes over when it is ready.
-        let confirm = sourceBlock(in: controller, from: "func confirmTranscription()", to: "private func applyUnlessUnchanged(")
-        let apply = confirm.range(of: "applyUnlessUnchanged(preset)")
-        let start = confirm.range(of: "system.startDownload(localModel)")
-        assert(apply != nil && start != nil && apply!.lowerBound < start!.lowerBound)
+        // What Continue applies and starts, and when an earlier download
+        // stops taking over, is in SetupControllerTests.
         assert(controller.contains("case .nativeWhisper: appState.installNativeWhisperModel()"))
         assert(controller.contains("case .localAIModel(let id): appState.selectLocalAITranscriptionModel(id)"))
         // Another choice keeps an earlier download from taking over.
-        let live = sourceBlock(in: controller, from: "forgetPendingModel: {", to: "isInUse: { preset in")
+        let live = sourceBlock(in: controller, from: "forgetPendingModel: {", to: "pendingModel: {")
         assert(live.contains("appState.cancelNativeWhisperAutoSelection()"))
         assert(live.contains("appState.cancelLocalAITranscriptionAutoSelection()"))
-        // Also when the choice is what the app already uses.
-        let unchanged = sourceBlock(in: controller, from: "private func applyUnlessUnchanged(", to: "func retryDownload()")
-        let forget = unchanged.range(of: "system.forgetPendingModel()")
-        let skip = unchanged.range(of: "if keepsChoiceInUse, system.isInUse(preset) { return }")
-        assert(forget != nil && skip != nil && forget!.lowerBound < skip!.lowerBound)
 
         var situation = SetupFlow.Situation(processingLocation: .onThisMac, localModel: .nativeWhisper)
         situation.isModelReady = false
@@ -549,10 +545,6 @@ struct SetupFlowTests {
         assert(SetupFlow.canContinue(from: .download, in: situation))
         situation.granted = [.microphone, .speechRecognition]
         assert(SetupFlow.canContinue(from: .ready, in: situation), "Setup can finish while it downloads")
-        // Stopping it goes back to the list on Apple Speech.
-        let stop = sourceBlock(in: controller, from: "func stopDownload()", to: "func confirmAPIKey()")
-        assert(stop.contains("localModel = .appleSpeech"))
-        assert(stop.contains("show(.transcribe)"))
     }
 
     /// Choosing in the list changes nothing in the app, and a key is saved
@@ -568,8 +560,8 @@ struct SetupFlowTests {
         assert(controller.components(separatedBy: "appState.apiKey = key").count == 2, "the key is saved in one place")
         assert(validate.contains("guard result == .valid else {"))
         assert(validate.contains("guard cloudConsentRequest == nil else { return }"))
-        let confirm = sourceBlock(in: controller, from: "func confirmTranscription()", to: "private func applyUnlessUnchanged(")
-        assert(confirm.contains("if preset != .apiStandard {"), "the API preset waits for its key")
+        let confirm = sourceBlock(in: controller, from: "func confirmTranscription()", to: "private func apply(_ preset")
+        assert(confirm.contains("if preset != .apiStandard, !isChoiceUnchanged {"), "the API preset waits for its key")
         let text = try source("Sources/SetupView.swift")
         assert(text.contains(".cloudConsentSheet($controller.cloudConsentRequest, appState: appState)"))
     }
@@ -805,13 +797,13 @@ struct SetupFlowTests {
         assert(save != nil && request != nil && save!.lowerBound < request!.lowerBound)
         assert(controller.contains("requestScreenRecording: { appState.requestScreenCapturePermission() }"))
         let show = sourceBlock(in: controller, from: "private func show(_ next", to: "// MARK: How to transcribe")
-        assert(show.contains("case .welcome, .transcribe, .apiKey, .download: break\n        default: saveProgress()"))
+        assert(show.contains("case .welcome, .transcribe, .apiKey: break\n        default: saveProgress()"))
         let finish = sourceBlock(in: controller, from: "func finish() -> Bool", to: "// MARK: Resuming")
         assert(finish.contains("SetupFlow.clearSavedProgress(in: system.progressDefaults)"))
         // A permission taken back meanwhile goes back to its step.
         assert(finish.contains("refreshPolledPermissionStatuses()\n        if let blocked = SetupFlow.blockedStep(in: situation) {"))
-        assert(finish.contains("appState.selectAudioSource(recordOnlyAudioSource)"))
-        let restore = sourceBlock(in: controller, from: "private func restoreSavedProgress()", to: "private func resumeDownloadIfNeeded()")
+        assert(finish.contains("system.selectAudioSource(recordOnlyAudioSource)"))
+        let restore = sourceBlock(in: controller, from: "private func restoreSavedProgress()", to: "private func resumeDownload(")
         assert(restore.contains("guard step == .welcome else { return }"))
         // Restored once, and only soon after the grant: cleared right
         // after it is read, even when it is old or unreadable.
@@ -820,7 +812,7 @@ struct SetupFlowTests {
         assert(clearIndex != nil && recentIndex != nil && clearIndex!.lowerBound < recentIndex!.lowerBound)
         assert(restore.contains("SetupFlow.resumeStep(savedStep: saved.step, in: situation)"))
         // The relaunch ends a running download; the chosen model goes on.
-        assert(restore.contains("resumeDownloadIfNeeded()"))
+        assert(restore.contains("resumeDownload(of: model)"))
         let delegate = try String(contentsOfFile: "Sources/AppDelegate.swift", encoding: .utf8)
         let setupClose = sourceBlock(in: delegate, from: "private func handleSetupWindowDidClose(", to: "@objc private func handleShowSettings()")
         assert(setupClose.contains("SetupFlow.clearSavedProgress(in: .standard)"))

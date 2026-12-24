@@ -12,6 +12,9 @@ enum SetupFlow {
         case appleSpeech
         case nativeWhisper
         case localAIModel(id: String)
+        /// What someone set up long ago still uses. Offered only to them, so
+        /// running setup again doesn't replace it.
+        case legacyMlxWhisper(modelID: String)
 
         static let `default`: LocalModel = .appleSpeech
     }
@@ -21,6 +24,7 @@ enum SetupFlow {
         case localAppleSpeech
         case localNativeWhisper
         case localAIModel(id: String)
+        case legacyMlxWhisper(modelID: String)
         case apiStandard
     }
 
@@ -100,7 +104,7 @@ enum SetupFlow {
             switch chosen {
             case .localNativeWhisper, .localAIModel:
                 return isModelReady ? chosen : .localAppleSpeech
-            case .recordOnly, .localAppleSpeech, .apiStandard:
+            case .recordOnly, .localAppleSpeech, .legacyMlxWhisper, .apiStandard:
                 return chosen
             }
         }
@@ -228,11 +232,41 @@ enum SetupFlow {
                 return .localNativeWhisper
             case .localAIModel(let id):
                 return .localAIModel(id: id)
+            case .legacyMlxWhisper(let modelID):
+                return .legacyMlxWhisper(modelID: modelID)
             }
         case .apiProvider:
             return .apiStandard
         case nil:
             return nil
+        }
+    }
+
+    /// The choice that means `preset`, the reverse of `processingPreset`.
+    static func choice(for preset: ProcessingPreset) -> Choice {
+        switch preset {
+        case .recordOnly: return Choice(location: .recordOnly)
+        case .localAppleSpeech: return Choice(location: .onThisMac)
+        case .localNativeWhisper: return Choice(location: .onThisMac, localModel: .nativeWhisper)
+        case .localAIModel(let id): return Choice(location: .onThisMac, localModel: .localAIModel(id: id))
+        case .legacyMlxWhisper(let modelID):
+            return Choice(location: .onThisMac, localModel: .legacyMlxWhisper(modelID: modelID))
+        case .apiStandard: return Choice(location: .apiProvider)
+        }
+    }
+
+    /// How to transcribe, as the list offers it.
+    struct Choice: Equatable {
+        var location: ProcessingLocation?
+        var localModel = LocalModel.default
+
+        /// The model counts only for a choice on this Mac.
+        static func == (a: Choice, b: Choice) -> Bool {
+            a.preset == b.preset
+        }
+
+        var preset: ProcessingPreset? {
+            processingPreset(location: location, localModel: localModel)
         }
     }
 
@@ -257,7 +291,7 @@ enum SetupFlow {
                 permissions.insert(.screenRecording)
             }
             return permissions
-        case .localNativeWhisper, .localAIModel, .apiStandard:
+        case .localNativeWhisper, .localAIModel, .legacyMlxWhisper, .apiStandard:
             return [.microphone]
         case .localAppleSpeech:
             return [.microphone, .speechRecognition]
@@ -288,6 +322,12 @@ enum SetupFlow {
         var recordOnlyAudioSourceID: String?
         /// Refused permissions the person went on without.
         var waivedPermissions: [Permission]?
+        /// The model that takes over when its download finishes; the
+        /// relaunch ends the download, so setup starts it again. Nil once it
+        /// was stopped.
+        var downloadingModel: LocalModel?
+        /// Pasting was asked for, and waits for Accessibility.
+        var wantsPaste: Bool?
         var savedAt: Date
 
         init(
@@ -296,6 +336,8 @@ enum SetupFlow {
             localModel: LocalModel,
             recordOnlyAudioSourceID: String?,
             waivedPermissions: [Permission]? = nil,
+            downloadingModel: LocalModel? = nil,
+            wantsPaste: Bool? = nil,
             savedAt: Date
         ) {
             self.step = step
@@ -303,6 +345,8 @@ enum SetupFlow {
             self.localModel = localModel
             self.recordOnlyAudioSourceID = recordOnlyAudioSourceID
             self.waivedPermissions = waivedPermissions
+            self.downloadingModel = downloadingModel
+            self.wantsPaste = wantsPaste
             self.savedAt = savedAt
         }
 
@@ -325,6 +369,8 @@ enum SetupFlow {
             localModel = try values.decode(LocalModel.self, forKey: .localModel)
             recordOnlyAudioSourceID = try values.decodeIfPresent(String.self, forKey: .recordOnlyAudioSourceID)
             waivedPermissions = try values.decodeIfPresent([Permission].self, forKey: .waivedPermissions)
+            downloadingModel = try values.decodeIfPresent(LocalModel.self, forKey: .downloadingModel)
+            wantsPaste = try values.decodeIfPresent(Bool.self, forKey: .wantsPaste)
             savedAt = try values.decode(Date.self, forKey: .savedAt)
         }
 
@@ -358,6 +404,10 @@ enum SetupFlow {
     static func clearSavedProgress(in defaults: UserDefaults) {
         defaults.removeObject(forKey: savedProgressKey)
     }
+
+    /// Set while someone who had finished setup runs it again: quitting in
+    /// the middle must not make the next launch treat them as new.
+    static let rerunKey = "setup_is_rerun"
 
     /// The step to reopen at: the saved one, unless an earlier step can't
     /// be passed any more, such as a permission that was taken back. How to

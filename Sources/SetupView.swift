@@ -8,25 +8,19 @@ import QuillNoteCore
 /// Later where there is something to skip. `SetupFlow` decides the steps,
 /// `SetupController` does the work; this draws the frame.
 struct SetupView: View {
-    var onComplete: @MainActor () -> Void
-
     @EnvironmentObject private var appState: AppState
-    @StateObject private var controller: SetupController
+    /// Kept by the window's owner, which stops it when the window closes:
+    /// this view may outlive that.
+    @ObservedObject var controller: SetupController
     /// Moves VoiceOver to the new step's title after Back or Continue.
     /// Only assistive technologies observe this focus.
     @AccessibilityFocusState private var isStepTitleFocused: Bool
 
-    init(appState: AppState, isRerun: Bool = false, onComplete: @escaping @MainActor () -> Void) {
-        self.onComplete = onComplete
-        _controller = StateObject(wrappedValue: SetupController(appState: appState, isRerun: isRerun))
-    }
+    var onComplete: @MainActor () -> Void = {}
 
-    #if QUILL_DESIGN_SHOTS
-    init(picture controller: SetupController) {
-        onComplete = {}
-        _controller = StateObject(wrappedValue: controller)
-    }
-    #endif
+    /// Tall enough for all of what sync stores to be read above the button
+    /// (`shrinksHero`), and still fits a 13-inch MacBook Air.
+    static let minSize = NSSize(width: 560, height: 720)
 
     private var step: SetupFlow.Step { controller.step }
 
@@ -46,7 +40,9 @@ struct SetupView: View {
             bottomBar
         }
         .animation(QuillCurve.standard.animation, value: step)
-        .frame(minWidth: 560, minHeight: 600)
+        // The window sets the smallest size (`minSize`): a minimum here would
+        // grow by the title bar.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(SetupColor.ink)
         .background(SetupColor.onInk)
         .ignoresSafeArea()
@@ -197,7 +193,8 @@ struct SetupView: View {
     }
 
     /// The picture, the title, and the step's content, from the top. Scrolls
-    /// when it doesn't fit, after trying a smaller picture with `shrinksHero`.
+    /// when it doesn't fit, after trying a smaller picture, then none, with
+    /// `shrinksHero`.
     private func page<Hero: View, Below: View>(
         _ heroHeight: CGFloat, shrinksHero: Bool = false, title: LocalizedStringKey, detail: LocalizedStringKey,
         @ViewBuilder hero: () -> Hero, @ViewBuilder below: () -> Below
@@ -206,12 +203,14 @@ struct SetupView: View {
         let below = below()
         let column = { (scale: CGFloat) in
             VStack(spacing: 0) {
-                hero
-                    .scaleEffect(scale)
-                    .frame(height: heroHeight * scale)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, QuillSpacing.space16)
-                    .setupRise()
+                if scale > 0 {
+                    hero
+                        .scaleEffect(scale)
+                        .frame(height: heroHeight * scale)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, QuillSpacing.space16)
+                        .setupRise()
+                }
                 stepHeader(title: title, detail: detail)
                     .padding(.top, 20)
                     .setupRise(delay: 0.12)
@@ -236,7 +235,9 @@ struct SetupView: View {
                         column(0.9)
                         column(0.8)
                         column(0.7)
-                        ScrollView { column(0.7) }
+                        column(0.55)
+                        column(0)
+                        ScrollView { column(0) }
                     }
                 } else {
                     ScrollView { column(1) }
@@ -309,6 +310,16 @@ struct SetupView: View {
 
     @ViewBuilder
     private var calendarState: some View {
+        // Google Calendar, connected in Settings, answers the step too.
+        if controller.isCalendarConnected {
+            SetupAllowedLabel(title: "Connected").frame(maxWidth: .infinity)
+        } else {
+            appleCalendarState
+        }
+    }
+
+    @ViewBuilder
+    private var appleCalendarState: some View {
         switch controller.system.calendar() {
         case .notConnected:
             EmptyView()
@@ -317,7 +328,7 @@ struct SetupView: View {
         case .connected(needsSelection: true):
             note("Choose at least one calendar to use.")
         case .connected(needsSelection: false):
-            allowed
+            EmptyView()
         }
     }
 
@@ -401,7 +412,7 @@ struct SetupView: View {
             return Action(
                 title: controller.isValidatingKey ? "Validating..." : "Continue",
                 isBusy: controller.isValidatingKey,
-                isDisabled: controller.trimmedAPIKey.isEmpty || controller.isValidatingKey
+                isDisabled: controller.isValidatingKey || (controller.trimmedAPIKey.isEmpty && !controller.isAPIKeyUnchanged)
             ) { controller.confirmAPIKey() }
         case .download, .microphone, .shortcut:
             return continueAction
@@ -409,9 +420,11 @@ struct SetupView: View {
             if controller.system.hasScreenRecording() { return continueAction }
             return Action(title: "Open Settings") { controller.requestScreenRecording() }
         case .paste:
-            if controller.accessibilityGranted { return continueAction }
-            return Action(title: "Open Settings") { controller.system.requestAccessibility() }
+            // The button is the yes to pasting, which starts off.
+            if controller.isPasteReady { return continueAction }
+            return Action(title: controller.accessibilityGranted ? "Turn On" : "Open Settings") { controller.requestPaste() }
         case .calendar:
+            if controller.isCalendarConnected { return continueAction }
             switch controller.system.calendar() {
             case .notConnected:
                 return Action(title: "Allow") { controller.connectCalendar() }
@@ -452,7 +465,7 @@ struct SetupView: View {
             guard SetupFlow.canContinueWithoutPermission(in: situation) else { return nil }
             return Action(title: "Continue Without Permission") { controller.continueWithoutPermission() }
         case .macAudio where controller.system.hasScreenRecording(),
-             .paste where controller.accessibilityGranted,
+             .paste where controller.isPasteReady,
              .calendar where controller.isCalendarConnected,
              .reminders where controller.areRemindersOn,
              .sync where controller.isSyncOn:

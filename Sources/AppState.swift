@@ -2004,6 +2004,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
             selectLocalAITranscriptionModel(id)
             disablePostProcessing = true
             disableContextCapture = true
+        case .legacyMlxWhisper(let modelID):
+            // Only offered to someone already on it: AI cleanup and Context
+            // stay as they are.
+            transcriptionEnabled = true
+            setNoteBrowserTranscriptionChoice(.legacyMlxWhisper(model: TranscriptionModel.find(id: modelID)))
         case .apiStandard:
             transcriptionEnabled = true
             setNoteBrowserTranscriptionChoice(
@@ -3921,7 +3926,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var hasShownScreenshotPermissionAlert = false
     private var isEscapeCancelAlertPresented = false
     private var isModelDownloadQuitAlertPresented = false
-    private var isModelTerminationCleanupPending = false
+    private(set) var isModelTerminationCleanupPending = false
     private var shouldTerminateAfterTranscription = false
     private var pendingAudioOnlyStopIDs: Set<UUID> = []
     private var audioDeviceObservers: [NSObjectProtocol] = []

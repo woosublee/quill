@@ -29,7 +29,13 @@ struct SetupSystem {
     var requestNotifications: () async -> Bool
     var openNotificationSettings: () -> Void
 
+    var isPasteOn: () -> Bool
+    var turnOnPaste: () -> Void
+
+    /// The Mac Calendar app's connection.
     var calendar: () -> AppleCalendarRowState
+    /// Whether any calendar is read, Google's too.
+    var isCalendarInUse: () -> Bool
     var refreshCalendar: () -> Void
     var connectCalendar: () -> Void
     var askForCalendarAgain: () -> Void
@@ -46,8 +52,16 @@ struct SetupSystem {
     /// Keeps a model chosen before from taking over when its download
     /// finishes; the download itself continues.
     var forgetPendingModel: () -> Void
-    /// Whether the app already transcribes this way.
-    var isInUse: (SetupFlow.ProcessingPreset) -> Bool
+    /// The model that takes over when its download finishes.
+    var pendingModel: () -> SetupFlow.LocalModel?
+    /// Transcribes with a downloaded model, leaving everything else alone.
+    var switchToModel: (SetupFlow.LocalModel) -> Void
+    /// Quitting, which ends the downloads: not the person stopping them.
+    var isTerminating: () -> Bool
+    /// How the app transcribes now.
+    var presetInUse: () -> SetupFlow.ProcessingPreset
+    var audioSourceInUse: () -> AudioRecordingSource
+    var selectAudioSource: (AudioRecordingSource) -> Void
 
     /// Nil where sync can't be turned on.
     var sync: SyncTurnOnModel?
@@ -93,7 +107,10 @@ struct SetupSystem {
                     NSWorkspace.shared.open(url)
                 }
             },
+            isPasteOn: { !appState.disableAutoPaste },
+            turnOnPaste: { appState.disableAutoPaste = false },
             calendar: { appState.appleCalendarRowState },
+            isCalendarInUse: { appState.hasSelectedCalendarSource },
             refreshCalendar: { appState.refreshAppleCalendarAuthorization() },
             connectCalendar: { appState.connectAppleCalendar() },
             askForCalendarAgain: { appState.askForAppleCalendarAccessAgain() },
@@ -106,14 +123,14 @@ struct SetupSystem {
                 appState.cancelNativeWhisperAutoSelection()
                 appState.cancelLocalAITranscriptionAutoSelection()
                 switch model {
-                case .appleSpeech: break
+                case .appleSpeech, .legacyMlxWhisper: break
                 case .nativeWhisper: appState.installNativeWhisperModel()
                 case .localAIModel(let id): appState.selectLocalAITranscriptionModel(id)
                 }
             },
             stopDownload: { model in
                 switch model {
-                case .appleSpeech:
+                case .appleSpeech, .legacyMlxWhisper:
                     break
                 case .nativeWhisper:
                     appState.cancelNativeWhisperInstall()
@@ -129,18 +146,34 @@ struct SetupSystem {
                 appState.cancelNativeWhisperAutoSelection()
                 appState.cancelLocalAITranscriptionAutoSelection()
             },
-            isInUse: { preset in
-                guard appState.transcriptionEnabled else { return preset == .recordOnly }
-                switch (preset, appState.currentNoteBrowserTranscriptionChoice) {
-                case (.localAppleSpeech, .appleLive), (.localNativeWhisper, .nativeWhisper),
-                     (.apiStandard, .apiStandard), (.apiStandard, .apiRealtime):
-                    return true
-                case (.localAIModel(let id), .localAI(let modelID)):
-                    return id == modelID
-                default:
-                    return false
+            pendingModel: {
+                if let id = appState.pendingLocalAITranscriptionModelID { return .localAIModel(id: id) }
+                return appState.willAutoSelectNativeWhisperWhenReady ? .nativeWhisper : nil
+            },
+            switchToModel: { model in
+                switch model {
+                case .appleSpeech, .legacyMlxWhisper: break
+                case .nativeWhisper:
+                    appState.setNoteBrowserTranscriptionChoice(
+                        .nativeWhisper(modelID: NativeWhisperModelCatalog.recommended.id)
+                    )
+                case .localAIModel(let id):
+                    appState.setNoteBrowserTranscriptionChoice(.localAI(modelID: id))
                 }
             },
+            isTerminating: { appState.isModelTerminationCleanupPending },
+            presetInUse: {
+                guard appState.transcriptionEnabled else { return .recordOnly }
+                switch appState.currentNoteBrowserTranscriptionChoice {
+                case .apiStandard, .apiRealtime: return .apiStandard
+                case .nativeWhisper: return .localNativeWhisper
+                case .localAI(let id): return .localAIModel(id: id)
+                case .appleLive: return .localAppleSpeech
+                case .legacyMlxWhisper(let model): return .legacyMlxWhisper(modelID: model.id)
+                }
+            },
+            audioSourceInUse: { AudioRecordingSource(inputID: appState.selectedMicrophoneID) },
+            selectAudioSource: { appState.selectAudioSource($0) },
             sync: appState.noteSyncController.flatMap {
                 $0.unavailableReason == nil ? SyncTurnOnModel(controller: $0) : nil
             },
@@ -169,7 +202,7 @@ extension SetupModelDownload {
     @MainActor
     init(of model: SetupFlow.LocalModel, in appState: AppState) {
         switch model {
-        case .appleSpeech:
+        case .appleSpeech, .legacyMlxWhisper:
             self.init(state: .ready)
         case .nativeWhisper:
             let total = NativeWhisperModelCatalog.recommended.approximateBytes
@@ -237,40 +270,62 @@ final class SetupController: ObservableObject {
     @Published private(set) var showsDownload = false
     @Published var isCapturingHoldShortcut = false
     @Published var isCapturingToggleShortcut = false
+    /// The person asked for pasting and Accessibility isn't granted yet.
+    /// Being granted some other way doesn't turn pasting on.
+    private(set) var wantsPaste = false
     private var permissionTimer: Timer?
-    /// Setup was run again, or resumed: continuing with the way already in
-    /// use leaves cleanup and Context as they are.
+    /// From `start()` to `stop()`. Work that finishes after the window
+    /// closed changes nothing.
+    private(set) var isActive = false
+    private var hasStopped = false
+    /// The way to transcribe that was in use when setup was run again, or
+    /// resumed: continuing with it changes nothing at all. Nil once another
+    /// was applied.
+    private var unchangedChoice: SetupFlow.Choice?
+    /// Someone who had finished setup, or resumed it: another choice that
+    /// ends up on what is in use leaves cleanup and Context alone.
     private var keepsChoiceInUse = false
-    private var syncChanges: AnyCancellable?
+    /// The legacy model in use, which stays offered while the window is open.
+    let legacyModel: SetupFlow.LocalModel?
+    private var savedDownload: SetupFlow.LocalModel?
+    /// A resumed download that waits for the model's files to be checked.
+    private var resumingDownload: SetupFlow.LocalModel?
+    private var downloadToKeep: SetupFlow.LocalModel? { system.pendingModel() ?? resumingDownload }
+    private var changes: Set<AnyCancellable> = []
+    private var isCheckingAppState = false
 
     let appState: AppState
     let system: SetupSystem
     var sync: SyncTurnOnModel? { system.sync }
 
     init(appState: AppState, isRerun: Bool, system: SetupSystem? = nil) {
+        let system = system ?? .live(appState)
         self.appState = appState
-        self.system = system ?? .live(appState)
-        // The steps and the buttons read the sync model through this object.
-        if let sync = self.system.sync {
-            syncChanges = sync.objectWillChange.merge(with: sync.controller.objectWillChange)
-                .sink { [weak self] in self?.objectWillChange.send() }
-        }
-        guard isRerun else { return }
-        keepsChoiceInUse = true
-        if appState.transcriptionEnabled {
-            switch appState.currentNoteBrowserTranscriptionChoice {
-            case .apiStandard, .apiRealtime:
-                processingLocation = .apiProvider
-            case .nativeWhisper:
-                localModel = .nativeWhisper
-            case .localAI(let id):
-                localModel = .localAIModel(id: id)
-            case .appleLive, .legacyMlxWhisper:
-                break
-            }
+        self.system = system
+        let isRerun = isRerun || system.progressDefaults.bool(forKey: SetupFlow.rerunKey)
+        let inUse = system.presetInUse()
+        if isRerun, case .legacyMlxWhisper(let modelID) = inUse {
+            legacyModel = .legacyMlxWhisper(modelID: modelID)
         } else {
-            processingLocation = .recordOnly
+            legacyModel = nil
         }
+        // The steps read the app's state and the sync model through this
+        // object, so it is what tells every setup view to draw again.
+        appState.objectWillChange.sink { [weak self] in
+            self?.objectWillChange.send()
+            self?.checkAppStateSoon()
+        }
+        .store(in: &changes)
+        system.sync?.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &changes)
+        guard isRerun else { return }
+        system.progressDefaults.set(true, forKey: SetupFlow.rerunKey)
+        let choice = SetupFlow.choice(for: inUse)
+        processingLocation = choice.location
+        localModel = choice.localModel
+        if inUse == .recordOnly { recordOnlyAudioSource = system.audioSourceInUse() }
+        unchangedChoice = choice
+        keepsChoiceInUse = true
     }
 
     #if QUILL_DESIGN_SHOTS
@@ -294,7 +349,25 @@ final class SetupController: ObservableObject {
 
     var hasRecordingShortcut: Bool { appState.hasEnabledHoldShortcut || appState.hasEnabledToggleShortcut }
 
-    var isCalendarConnected: Bool { system.calendar() == .connected(needsSelection: false) }
+    /// Any calendar is read, whichever it comes from.
+    var isCalendarConnected: Bool { system.isCalendarInUse() }
+
+    /// Pasting works: it is on, and Accessibility is granted.
+    var isPasteReady: Bool { accessibilityGranted && system.isPasteOn() }
+
+    private var choice: SetupFlow.Choice {
+        SetupFlow.Choice(location: processingLocation, localModel: localModel)
+    }
+
+    private var isChoiceUnchanged: Bool {
+        unchangedChoice == choice && system.presetInUse() == choice.preset
+    }
+
+    /// The provider and the key in use stay as they are: nothing to check.
+    var isAPIKeyUnchanged: Bool {
+        isChoiceUnchanged && processingLocation == .apiProvider
+            && trimmedAPIKey == appState.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var notificationsAllowed: Bool { SetupFlow.isNotificationAuthorizationGranted(notificationStatus) }
 
@@ -309,9 +382,9 @@ final class SetupController: ObservableObject {
         situation.processingLocation = processingLocation
         situation.localModel = localModel
         situation.recordOnlySource = recordOnlyAudioSource
-        situation.isModelReady = download.state == .ready
+        situation.isModelReady = download.state == .ready || isChoiceUnchanged
         situation.showsDownload = showsDownload && processingLocation == .onThisMac
-        situation.isAPIKeyValidated = isAPIKeyValidated
+        situation.isAPIKeyValidated = isAPIKeyValidated || isAPIKeyUnchanged
         situation.isValidatingKey = isValidatingKey
         if microphone == .granted { situation.granted.insert(.microphone) }
         if microphone == .refused { situation.refused.insert(.microphone) }
@@ -334,13 +407,19 @@ final class SetupController: ObservableObject {
     // MARK: Moving
 
     func start() {
+        guard !isActive, !hasStopped else { return }
+        isActive = true
         apiKeyInput = appState.apiKey
         appState.refreshNativeWhisperInstallStatus()
         refreshPermissionStatuses()
         restoreSavedProgress()
     }
 
+    /// The window closed. Called again when its view goes away.
     func stop() {
+        guard !hasStopped else { return }
+        hasStopped = true
+        isActive = false
         permissionTimer?.invalidate()
         sync?.cancelChoosing()
         appState.resumeHotkeyMonitoringAfterShortcutCapture()
@@ -363,6 +442,8 @@ final class SetupController: ObservableObject {
     func skip() {
         guard SetupFlow.canSkip(step, in: situation),
               let next = SetupFlow.step(after: step, in: situation) else { return }
+        // Later takes back a yes that still waits for Accessibility.
+        if step == .paste { wantsPaste = false }
         show(next)
     }
 
@@ -379,6 +460,7 @@ final class SetupController: ObservableObject {
     }
 
     private func show(_ next: SetupFlow.Step) {
+        guard isActive else { return }
         if step == .sync, next != .sync { sync?.cancelChoosing() }
         step = next
         permissionTimer?.invalidate()
@@ -397,7 +479,7 @@ final class SetupController: ObservableObject {
         // System Settings at any later one, and either relaunches Quill
         // (#516).
         switch next {
-        case .welcome, .transcribe, .apiKey, .download: break
+        case .welcome, .transcribe, .apiKey: break
         default: saveProgress()
         }
     }
@@ -407,11 +489,13 @@ final class SetupController: ObservableObject {
     /// Continue on the list. Nothing was applied before it; My API key is
     /// applied after its key is checked and its consent given.
     func confirmTranscription() {
-        guard SetupFlow.canContinue(from: .transcribe, in: situation), let preset = situation.preset else { return }
+        guard isActive, SetupFlow.canContinue(from: .transcribe, in: situation),
+              let preset = situation.preset else { return }
         waivedPermissions = []
         showsDownload = false
-        if preset != .apiStandard {
-            applyUnlessUnchanged(preset)
+        // What is in use stays, with a model that waits to take over.
+        if preset != .apiStandard, !isChoiceUnchanged {
+            apply(preset)
             if processingLocation == .onThisMac, !situation.isModelReady {
                 system.startDownload(localModel)
                 showsDownload = true
@@ -420,9 +504,11 @@ final class SetupController: ObservableObject {
         goForward()
     }
 
-    private func applyUnlessUnchanged(_ preset: SetupFlow.ProcessingPreset) {
+    private func apply(_ preset: SetupFlow.ProcessingPreset) {
+        unchangedChoice = nil
+        resumingDownload = nil
         system.forgetPendingModel()
-        if keepsChoiceInUse, system.isInUse(preset) { return }
+        if keepsChoiceInUse, system.presetInUse() == preset { return }
         system.applyPreset(preset)
     }
 
@@ -433,17 +519,54 @@ final class SetupController: ObservableObject {
     /// Apple Speech, which is already in use, stays the choice.
     func stopDownload() {
         system.stopDownload(localModel)
+        downloadDidStop()
+    }
+
+    /// Stopped here or in Settings: it doesn't start again by itself, after
+    /// a relaunch either.
+    private func downloadDidStop() {
         localModel = .appleSpeech
         showsDownload = false
-        show(.transcribe)
+        resumingDownload = nil
+        updateSavedDownload()
+        if step == .download { show(.transcribe) }
+    }
+
+    /// Looks at the app's state once it has changed; `objectWillChange`
+    /// comes before, and often.
+    private func checkAppStateSoon() {
+        guard isActive, !isCheckingAppState else { return }
+        isCheckingAppState = true
+        DispatchQueue.main.async { [weak self] in
+            self?.isCheckingAppState = false
+            self?.appStateDidChange()
+        }
+    }
+
+    private func appStateDidChange() {
+        guard isActive, !system.isTerminating() else { return }
+        if showsDownload, localModel != .appleSpeech, system.pendingModel() == nil, download.state == .notDownloaded {
+            downloadDidStop()
+        } else {
+            updateSavedDownload()
+        }
+    }
+
+    /// Progress that is already saved follows what still downloads.
+    private func updateSavedDownload() {
+        guard isActive, downloadToKeep != savedDownload,
+              var saved = SetupFlow.loadSavedProgress(from: system.progressDefaults) else { return }
+        saved.downloadingModel = downloadToKeep
+        savedDownload = saved.downloadingModel
+        SetupFlow.saveProgress(saved, to: system.progressDefaults)
     }
 
     /// Continue on the key screen: checks the key, asks for consent where
     /// its provider has none, then saves it and goes on.
     func confirmAPIKey() {
-        guard step == .apiKey, !isValidatingKey else { return }
-        guard !isAPIKeyValidated else {
-            applyUnlessUnchanged(.apiStandard)
+        guard isActive, step == .apiKey, !isValidatingKey else { return }
+        guard !isAPIKeyValidated, !isAPIKeyUnchanged else {
+            if !isChoiceUnchanged { apply(.apiStandard) }
             goForward()
             return
         }
@@ -460,8 +583,10 @@ final class SetupController: ObservableObject {
         let baseURL = appState.apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedBaseURL = baseURL.isEmpty ? AppState.defaultAPIBaseURL : baseURL
 
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             let result = await system.checkAPIKey(key, resolvedBaseURL)
+            guard isActive else { return }
             isValidatingKey = false
             guard result == .valid else {
                 keyValidationError = APIKeyCheckCopy.reason(for: result) ?? String(
@@ -488,7 +613,7 @@ final class SetupController: ObservableObject {
                     ? CloudConsentCopy.cancelChangesNothingKey
                     : CloudConsentCopy.cancelClearsKeyKey,
                 apply: { [weak self] in
-                    guard let self else { return }
+                    guard let self, isActive else { return }
                     appState.apiKey = key
                     validatedAPIKey = key
                     confirmAPIKey()
@@ -510,10 +635,26 @@ final class SetupController: ObservableObject {
         system.requestScreenRecording()
     }
 
+    /// The paste step's button: the yes to pasting. It turns on at once, or
+    /// as soon as Accessibility is granted.
+    func requestPaste() {
+        guard isActive else { return }
+        guard !accessibilityGranted else {
+            system.turnOnPaste()
+            goForward()
+            return
+        }
+        wantsPaste = true
+        saveProgress()
+        system.requestAccessibility()
+    }
+
     func refreshPermissionStatuses() {
+        guard isActive else { return }
         refreshPolledPermissionStatuses()
         Task { @MainActor in
             let status = await system.notificationStatus()
+            guard isActive else { return }
             if status != notificationStatus { notificationStatus = status }
         }
     }
@@ -524,10 +665,16 @@ final class SetupController: ObservableObject {
     }
 
     private func refreshPolledPermissionStatuses() {
+        guard isActive else { return }
         let microphone = system.microphone()
         if microphone != self.microphone { self.microphone = microphone }
         let accessibility = system.hasAccessibility()
         if accessibility != accessibilityGranted { accessibilityGranted = accessibility }
+        if wantsPaste, accessibility {
+            wantsPaste = false
+            system.turnOnPaste()
+            saveProgress()
+        }
         system.refresh()
     }
 
@@ -544,6 +691,10 @@ final class SetupController: ObservableObject {
     /// Allowing it opens the app's own list of calendars, where at least one
     /// is chosen; `calendarSheetDidClose` then goes on.
     func connectCalendar() {
+        guard !isCalendarConnected else {
+            goForward()
+            return
+        }
         switch system.calendar() {
         case .notConnected: system.connectCalendar()
         case .needsAccess: system.askForCalendarAgain()
@@ -564,7 +715,9 @@ final class SetupController: ObservableObject {
         }
         Task { @MainActor in
             let granted = await system.requestNotifications()
-            notificationStatus = await system.notificationStatus()
+            let status = await system.notificationStatus()
+            guard isActive else { return }
+            notificationStatus = status
             guard granted else { return }
             system.turnOnReminders()
             if step == .reminders { goForward() }
@@ -592,22 +745,29 @@ final class SetupController: ObservableObject {
     /// Whether setup is done. A permission taken back meanwhile goes back
     /// to its step instead.
     func finish() -> Bool {
+        guard isActive else { return false }
         refreshPolledPermissionStatuses()
         if let blocked = SetupFlow.blockedStep(in: situation) {
             permissionsChangedBeforeCompletion = blocked != .transcribe
             show(blocked)
             return false
         }
-        if processingLocation == .recordOnly, let recordOnlyAudioSource {
-            appState.selectAudioSource(recordOnlyAudioSource)
+        if processingLocation == .recordOnly, let recordOnlyAudioSource,
+           recordOnlyAudioSource != system.audioSourceInUse() {
+            system.selectAudioSource(recordOnlyAudioSource)
         }
         SetupFlow.clearSavedProgress(in: system.progressDefaults)
+        system.progressDefaults.removeObject(forKey: SetupFlow.rerunKey)
+        // Nothing is saved or applied from here on.
+        isActive = false
         return true
     }
 
     // MARK: Resuming (#516)
 
     private func saveProgress() {
+        guard isActive else { return }
+        savedDownload = downloadToKeep
         SetupFlow.saveProgress(
             SetupFlow.SavedProgress(
                 step: step,
@@ -615,6 +775,8 @@ final class SetupController: ObservableObject {
                 localModel: localModel,
                 recordOnlyAudioSourceID: recordOnlyAudioSource?.id,
                 waivedPermissions: waivedPermissions.sorted { $0.rawValue < $1.rawValue },
+                downloadingModel: savedDownload,
+                wantsPaste: wantsPaste,
                 savedAt: Date()
             ),
             to: system.progressDefaults
@@ -632,30 +794,32 @@ final class SetupController: ObservableObject {
         localModel = saved.localModel
         recordOnlyAudioSource = saved.recordOnlyAudioSource
         waivedPermissions = Set(saved.waivedPermissions ?? [])
+        wantsPaste = saved.wantsPaste ?? false
+        // It was applied before the relaunch.
+        unchangedChoice = choice
         keepsChoiceInUse = true
         guard step == .welcome else { return }
         let resumed = SetupFlow.resumeStep(savedStep: saved.step, in: situation)
+        // Started again before the step is saved, so it is saved with it.
+        if let model = saved.downloadingModel { resumeDownload(of: model) }
         if resumed != .welcome { show(resumed) }
-        resumeDownloadIfNeeded()
     }
 
-    /// The relaunch ended a download that was still running: the model was
-    /// chosen, so it goes on, or takes over if it had just finished. A Local
-    /// AI model's files are checked first.
-    private func resumeDownloadIfNeeded() {
-        guard processingLocation == .onThisMac, localModel != .appleSpeech else { return }
-        let model = localModel
+    /// The relaunch ended a download that was still running: it goes on, or
+    /// the model takes over if it had just finished. A Local AI model's files
+    /// are checked first.
+    private func resumeDownload(of model: SetupFlow.LocalModel) {
+        resumingDownload = model
         Task { @MainActor in
             if case .localAIModel = model { await appState.waitForLocalAIInstallStateRefresh() }
-            guard processingLocation == .onThisMac, localModel == model else { return }
+            guard isActive, resumingDownload == model else { return }
+            resumingDownload = nil
             switch system.download(model).state {
-            case .notDownloaded:
-                system.startDownload(model)
-            case .ready:
-                if let preset = situation.preset { applyUnlessUnchanged(preset) }
-            case .downloading, .failed:
-                break
+            case .notDownloaded: system.startDownload(model)
+            case .ready: system.switchToModel(model)
+            case .downloading, .failed: break
             }
+            updateSavedDownload()
         }
     }
 }

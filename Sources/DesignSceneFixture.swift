@@ -190,6 +190,11 @@ enum DesignSceneFixture {
         case microphone, microphoneAllowed, microphoneRefused
         case macAudio, macAudioAllowed, macAudioRequired, paste
         case calendar, calendarRefused, reminders, sync, syncDrive, shortcut, ready
+        /// The longest text the sync step can have: what goes up, and why the
+        /// other place can't be chosen yet.
+        case syncUpload, syncUploadDrive, syncBlocked, syncBlockedDrive
+        /// Accessibility granted with pasting still off.
+        case pasteOff
 
         var step: SetupFlow.Step {
             switch self {
@@ -199,15 +204,18 @@ enum DesignSceneFixture {
             case .download: return .download
             case .microphone, .microphoneAllowed, .microphoneRefused: return .microphone
             case .macAudio, .macAudioAllowed, .macAudioRequired: return .macAudio
-            case .paste: return .paste
+            case .paste, .pasteOff: return .paste
             case .calendar, .calendarRefused: return .calendar
             case .reminders: return .reminders
-            case .sync, .syncDrive: return .sync
+            case .sync, .syncDrive, .syncUpload, .syncUploadDrive, .syncBlocked, .syncBlockedDrive: return .sync
             case .shortcut: return .shortcut
             case .ready: return .ready
             }
         }
     }
+
+    /// `-QuillDesignMinimumSize` draws the smallest window setup allows.
+    static let usesMinimumSize = ProcessInfo.processInfo.arguments.contains("-QuillDesignMinimumSize")
 
     static var setupAppearance: NSAppearance? {
         NSAppearance(named: argument("-QuillDesignAppearance") == "dark" ? .darkAqua : .aqua)
@@ -223,6 +231,8 @@ enum DesignSceneFixture {
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
         if picture == .ready { defaults.set(true, forKey: NoteSyncController.enabledKey) }
+        // Blocked: sync ran in the other place, with recordings only there.
+        if picture == .syncBlocked { NoteSyncDestinationPreference.set(.googleDrive, defaults) }
         let sync = SyncTurnOnModel(
             controller: NoteSyncController(
                 defaults: defaults, unavailableReason: nil,
@@ -241,7 +251,7 @@ enum DesignSceneFixture {
             microphone: { permission },
             speechRecognition: { picture == .microphoneAllowed ? .notAsked : permission },
             hasScreenRecording: { picture == .macAudioAllowed || picture == .ready },
-            hasAccessibility: { false },
+            hasAccessibility: { picture == .pasteOff },
             refresh: {},
             requestMicrophone: { _ in },
             requestSpeechRecognition: {},
@@ -250,7 +260,10 @@ enum DesignSceneFixture {
             notificationStatus: { picture == .ready ? .authorized : .notDetermined },
             requestNotifications: { false },
             openNotificationSettings: {},
+            isPasteOn: { false },
+            turnOnPaste: {},
             calendar: { picture == .calendarRefused ? .needsAccess : isConnected ? .connected(needsSelection: false) : .notConnected },
+            isCalendarInUse: { isConnected },
             refreshCalendar: {},
             connectCalendar: {},
             askForCalendarAgain: {},
@@ -259,7 +272,7 @@ enum DesignSceneFixture {
             turnOnReminders: {},
             download: { model in
                 switch model {
-                case .appleSpeech:
+                case .appleSpeech, .legacyMlxWhisper:
                     return SetupModelDownload(state: .ready)
                 case .nativeWhisper:
                     let total = NativeWhisperModelCatalog.recommended.approximateBytes
@@ -275,7 +288,12 @@ enum DesignSceneFixture {
             checkAPIKey: { _, _ in .rateLimited },
             applyPreset: { _ in },
             forgetPendingModel: {},
-            isInUse: { _ in true },
+            pendingModel: { nil },
+            switchToModel: { _ in },
+            isTerminating: { false },
+            presetInUse: { .localAppleSpeech },
+            audioSourceInUse: { .microphone },
+            selectAudioSource: { _ in },
             sync: sync,
             signedInDriveEmail: { nil },
             progressDefaults: defaults
@@ -295,11 +313,17 @@ enum DesignSceneFixture {
             controller.localModel = .nativeWhisper
         case .sync, .syncDrive:
             sync.startChoosing(on: picture == .syncDrive ? .googleDrive : .iCloud)
+        case .syncUpload, .syncUploadDrive, .syncBlocked, .syncBlockedDrive:
+            sync.startChoosing(on: picture == .syncUploadDrive || picture == .syncBlockedDrive ? .googleDrive : .iCloud)
+            sync.showForPicture(
+                noteCount: 12_345, audioBytes: 123_456_789_012,
+                recordingsOnlyInPlace: picture == .syncBlocked || picture == .syncBlockedDrive ? 3 : 0
+            )
         default:
             break
         }
         controller.showForPicture(picture.step, notificationStatus: picture == .ready ? .authorized : .notDetermined)
-        return SetupView(picture: controller)
+        return SetupView(controller: controller)
     }
 
     static func removeTemporaryFiles() {

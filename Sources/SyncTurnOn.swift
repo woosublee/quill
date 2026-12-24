@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import QuillDesignTokens
 import QuillNoteSyncCore
@@ -31,6 +32,7 @@ final class SyncTurnOnModel: ObservableObject {
 
     let controller: NoteSyncController
     private let defaults: UserDefaults
+    private var controllerChanges: AnyCancellable?
     private let signInToDrive: @MainActor () async throws -> GoogleDriveAccount
 
     init(
@@ -43,7 +45,18 @@ final class SyncTurnOnModel: ObservableObject {
         self.controller = controller
         self.defaults = defaults
         self.signInToDrive = signInToDrive
+        // The blocked reason and the button read the controller too.
+        controllerChanges = controller.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
+
+    #if QUILL_DESIGN_SHOTS
+    /// The longest text, for a design screenshot (`DesignSceneFixture`).
+    func showForPicture(noteCount: Int, audioBytes: Int64, recordingsOnlyInPlace: Int) {
+        self.noteCount = noteCount
+        self.audioBytes = audioBytes
+        self.recordingsOnlyInPlace = recordingsOnlyInPlace
+    }
+    #endif
 
     var isSigningIn: Bool { signIn != nil }
 

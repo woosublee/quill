@@ -21,6 +21,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var newSettingsWindow: NSWindow?
     private var newSettingsModel: ConnectionsChoicesModel?
     private var shouldRestoreAfterSetupWindowClose = false
+    private var setupController: SetupController?
+    /// False while setup, first or run again, still holds them back.
+    private var didStartPostSetupServices = false
 
     private func patchSettingsMenuItem() {
         guard let appMenu = NSApp.mainMenu?.items.first?.submenu else { return }
@@ -149,6 +152,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             NSApp.appearance = DesignSceneFixture.setupAppearance
             let window = makeSetupWindow(DesignSceneFixture.setupView(in: appState).environmentObject(appState))
+            if DesignSceneFixture.usesMinimumSize { window.setFrame(NSRect(origin: .zero, size: SetupView.minSize), display: false) }
             window.orderBack(nil)
             if DesignSceneFixture.isSnapshot {
                 window.setFrameOrigin(NSPoint(x: -8000, y: -8000))
@@ -226,19 +230,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         appState.stopAccessibilityPolling()
         appState.stopHotkeyMonitoring()
         showSetupWindow(isRerun: wasCompleted)
-
-        // Restore prior state if the user closes the wizard without completing.
-        // completeSetup() flips hasCompletedSetup back to true before window.close(),
-        // so the !hasCompletedSetup check below correctly skips the restore there.
-        if wasCompleted, let window = setupWindow {
-            shouldRestoreAfterSetupWindowClose = true
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(handleSetupWindowDidClose),
-                name: NSWindow.willCloseNotification,
-                object: window
-            )
-        }
     }
 
     @MainActor
@@ -252,10 +243,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         shouldRestoreAfterSetupWindowClose = false
         // A re-run closed early ends here; its choices aren't resumed later.
         SetupFlow.clearSavedProgress(in: .standard)
+        UserDefaults.standard.removeObject(forKey: SetupFlow.rerunKey)
         if shouldRestore, !appState.hasCompletedSetup {
             appState.hasCompletedSetup = true
-            appState.startHotkeyMonitoring()
-            appState.startAccessibilityPolling()
+            if didStartPostSetupServices {
+                appState.startHotkeyMonitoring()
+                appState.startAccessibilityPolling()
+            } else {
+                // Quill was quit during the re-run, so this launch opened it
+                // again instead of starting them.
+                startPostSetupServices()
+            }
         }
         setupWindow = nil
         updateActivationPolicy()
@@ -406,8 +404,11 @@ private func showNoteBrowserWindow() {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
-        window.contentView = NSHostingView(rootView: view)
-        window.minSize = NSSize(width: 560, height: 600)
+        let hostingView = NSHostingView(rootView: view)
+        // Only `minSize` limits the window, not what a step would like.
+        hostingView.sizingOptions = []
+        window.contentView = hostingView
+        window.minSize = SetupView.minSize
         window.isReleasedWhenClosed = false
         window.center()
         return window
@@ -417,7 +418,11 @@ private func showNoteBrowserWindow() {
     func showSetupWindow(isRerun: Bool = false) {
         NSApp.setActivationPolicy(.regular)
 
-        let setupView = SetupView(appState: appState, isRerun: isRerun, onComplete: { [weak self] in
+        // A re-run that Quill was quit in the middle of is still one.
+        let isRerun = isRerun || UserDefaults.standard.bool(forKey: SetupFlow.rerunKey)
+        let controller = SetupController(appState: appState, isRerun: isRerun)
+        setupController = controller
+        let setupView = SetupView(controller: controller, onComplete: { [weak self] in
             self?.completeSetup()
         })
         .environmentObject(appState)
@@ -439,6 +444,20 @@ private func showNoteBrowserWindow() {
         ) { [weak self, weak window] _ in
             guard let self, let window, self.setupWindow === window else { return }
             self.isSetupWindowOpen = false
+            // Nothing that finishes later may save or apply.
+            MainActor.assumeIsolated { self.setupController?.stop() }
+        }
+        // Restore prior state if the user closes the wizard without completing.
+        // completeSetup() flips hasCompletedSetup back to true before window.close(),
+        // so the !hasCompletedSetup check there correctly skips the restore.
+        if isRerun {
+            shouldRestoreAfterSetupWindowClose = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleSetupWindowDidClose),
+                name: NSWindow.willCloseNotification,
+                object: window
+            )
         }
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -601,6 +620,7 @@ private func showNoteBrowserWindow() {
     /// this is the single shared entry point for both.
     @MainActor
     private func startPostSetupServices() {
+        didStartPostSetupServices = true
         updateActivationPolicy()
         // 앱 시작과 함께 노트 브라우저 자동 오픈
         showNoteBrowserWindow()

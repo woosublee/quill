@@ -12,6 +12,11 @@ struct SetupTranscriptionChoices: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let legacy = controller.legacyModel {
+                row(verbatim: SetupText.fullName(of: legacy), detail: localizedCatalogString("What you use now"),
+                    location: .onThisMac, model: legacy)
+                divider
+            }
             row("Apple Speech", detail: localizedCatalogString("Starts right away, nothing to download"),
                 location: .onThisMac, model: .appleSpeech)
             divider
@@ -91,7 +96,7 @@ struct SetupTranscriptionChoices: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 Spacer(minLength: 8)
-                if let model, model != .appleSpeech { downloadState(of: model) }
+                if let model, model != .appleSpeech, model != controller.legacyModel { downloadState(of: model) }
                 SetupCheck(isSelected: isSelected)
             }
             .padding(.horizontal, 14)
@@ -616,6 +621,7 @@ enum SetupText {
         case .appleSpeech: return localizedCatalogString("Apple Speech")
         case .nativeWhisper: return NativeWhisperModelCatalog.recommended.displayName
         case .localAIModel(let id): return LocalAIModelCatalog.model(id: id)?.displayName ?? id
+        case .legacyMlxWhisper(let modelID): return TranscriptionModel.find(id: modelID).displayName
         }
     }
 }
