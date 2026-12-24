@@ -69,35 +69,39 @@ final class NoteSyncDriveCoordinatorSink: NoteSyncDriveEngineSink, @unchecked Se
     func handleAudioPartDeleted(_ part: NoteAudioPartID) { coordinator?.handleAudioPartDeleted(part) }
 }
 
-/// Runs the engine every 30 seconds while Quill is the active app and every
-/// five minutes otherwise, as soon as it becomes active, after the Mac
-/// wakes, and when the network comes back. Call on the main thread.
+/// Runs the engine every 30 seconds whether Quill is in front or behind
+/// (#1028), as soon as it becomes active, after the Mac wakes, and when the
+/// network comes back. Call on the main thread.
 final class NoteSyncDriveMacWakeups: NoteSyncDriveWakeups {
-    private var timer: Timer?
+    private let interval: TimeInterval
+    private var timer: DispatchSourceTimer?
     private var wakeObserver: NSObjectProtocol?
-    private var activeObservers: [NSObjectProtocol] = []
+    private var activeObserver: NSObjectProtocol?
     private var pathMonitor: NWPathMonitor?
-    private var fire: (@Sendable () -> Void)?
+
+    init(interval: TimeInterval = NoteSyncDriveEngine.fetchInterval) {
+        self.interval = interval
+    }
 
     func start(_ fire: @escaping @Sendable () -> Void) {
-        self.fire = fire
-        schedule(isActive: NSApp?.isActive ?? false)
+        stop()
+        // Strict: App Nap can hold back an ordinary timer while Quill has
+        // no window on screen. It doesn't run while the Mac sleeps.
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(Int(interval * 100)))
+        timer.setEventHandler { fire() }
+        timer.resume()
+        self.timer = timer
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
             object: nil,
             queue: .main
         ) { _ in fire() }
-        activeObservers = [
-            NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.schedule(isActive: true)
-                    fire()
-                }
-            },
-            NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.schedule(isActive: false) }
-            },
-        ]
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in fire() }
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { path in
             if path.status == .satisfied { fire() }
@@ -106,23 +110,11 @@ final class NoteSyncDriveMacWakeups: NoteSyncDriveWakeups {
         pathMonitor = monitor
     }
 
-    /// The repeating fetch at the interval for Quill in front or behind.
-    private func schedule(isActive: Bool) {
-        guard let fire else { return }
-        let interval = NoteSyncDriveEngine.fetchInterval(isActive: isActive)
-        if let timer, timer.isValid, timer.timeInterval == interval { return }
-        timer?.invalidate()
-        let timer = Timer(timeInterval: interval, repeats: true) { _ in fire() }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
-    }
-
     func stop() {
-        timer?.invalidate()
+        timer?.cancel()
         timer = nil
-        fire = nil
-        for observer in activeObservers { NotificationCenter.default.removeObserver(observer) }
-        activeObservers = []
+        if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
+        activeObserver = nil
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         wakeObserver = nil
         pathMonitor?.cancel()

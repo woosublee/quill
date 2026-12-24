@@ -151,18 +151,10 @@ public struct NoteSyncDriveEngineState: Codable, Equatable, Sendable {
 ///   refuses lists the whole folder again.
 /// - Changes to send wait in the engine's own queue, saved with the token.
 public final class NoteSyncDriveEngine: @unchecked Sendable {
-    /// How often each app's wakeups run the engine with Quill in the back.
-    public static let fetchInterval: TimeInterval = 5 * 60
-    /// And with Quill in front (a window active on the Mac, the app open on
-    /// the iPhone). Drive sends apps no push, so this is how soon another
-    /// device's change shows while the person is looking; with nothing
-    /// changed a pass is one small changes request.
-    public static let activeFetchInterval: TimeInterval = 30
-
-    /// The interval for Quill in front or in the back.
-    public static func fetchInterval(isActive: Bool) -> TimeInterval {
-        isActive ? activeFetchInterval : fetchInterval
-    }
+    /// How often each app's wakeups run the engine. Drive sends apps no push,
+    /// so this is how soon another device's change shows; with nothing changed
+    /// a pass is one small changes request.
+    public static let fetchInterval: TimeInterval = 30
 
     private let stateURL: URL
     private let transport: NoteSyncDriveTransport
