@@ -112,11 +112,18 @@ struct SyncTurnOnTests {
         settings.startChoosing(on: .googleDrive)
         settings.turnOn()
         await settle()
-        let turningOff = Task { await fake.controller.turnOff(deleteFromICloud: false) }
+        // Held partway: once it is off, a sign-in may turn sync on again.
+        fake.engine.holdsDelete = true
+        let turningOff = Task { await fake.controller.turnOff(deleteFromICloud: true) }
+        await settle()
         fake.finishSignIn()
         await settle()
-        _ = await turningOff.value
-        expect(fake.account == "in use", "an account isn't replaced under a sync that runs or turns off")
+        expect(fake.engine.deletesStarted == 1 && fake.controller.isEnabled, "still turning off")
+        expect(fake.account == "in use" && !settings.isStartingSync, "an account isn't replaced under a sync that turns off")
+        fake.engine.holdsDelete = false
+        let isOff = await turningOff.value
+        await settle()
+        expect(isOff && !fake.controller.isEnabled && fake.account == "in use", "and it stays off")
     }
 
     private static func testAFailedStartPutsThePlaceBack() async throws {
@@ -160,6 +167,7 @@ struct SyncTurnOnTests {
         let defaults: UserDefaults
         private let store: PipelineHistoryStore
         private(set) var controller: NoteSyncController!
+        let engine = AppStateNoteSyncTests.FakeEngine()
         var account: String?
         var holdsZone = false, zoneFails = false, keepFails = false, zones = 0
         private var signedIn = false
@@ -172,7 +180,7 @@ struct SyncTurnOnTests {
                 .appendingPathComponent("quill-sync-turn-on-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             store = PipelineHistoryStore(storeURL: AppStateStorageLayout(rootDirectory: root).historyStoreURL)
-            let engine = AppStateNoteSyncTests.FakeEngine()
+            let engine = engine
             controller = NoteSyncController(
                 defaults: defaults, unavailableReason: nil,
                 createZone: { [unowned self] in
