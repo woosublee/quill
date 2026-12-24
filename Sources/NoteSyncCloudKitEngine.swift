@@ -129,6 +129,11 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         engine.state.add(pendingRecordZoneChanges: ids.map { .saveRecord(NoteSyncCloudRecord.recordID(for: $0)) })
     }
 
+    func cancelSaves(_ ids: [UUID]) {
+        guard let engine = activeEngine() else { return }
+        engine.state.remove(pendingRecordZoneChanges: ids.map { .saveRecord(NoteSyncCloudRecord.recordID(for: $0)) })
+    }
+
     func enqueueDeletes(_ ids: [UUID]) {
         guard let engine = activeEngine() else { return }
         engine.state.add(pendingRecordZoneChanges: ids.map { .deleteRecord(NoteSyncCloudRecord.recordID(for: $0)) })

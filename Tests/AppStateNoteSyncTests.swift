@@ -92,6 +92,7 @@ struct AppStateNoteSyncTests {
         var events: NoteSyncEngineEvents?
         weak var coordinator: NoteSyncCoordinator?
         func enqueueSaves(_ ids: [UUID]) { saves += ids }
+        func cancelSaves(_ ids: [UUID]) {}
         func enqueueDeletes(_ ids: [UUID]) {}
         func cancelDeletes(_ ids: [UUID]) {}
         func enqueueAudioSaves(_ parts: [NoteAudioPartID]) {}

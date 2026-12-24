@@ -277,6 +277,14 @@ public final class NoteSyncDriveEngine: @unchecked Sendable {
         fetchNow()
     }
 
+    /// Drops queued saves of notes Drive already holds as they are. One with
+    /// second copies keeps its save, which removes them.
+    public func cancelSaves(_ ids: [UUID]) {
+        mutate { state in
+            state.pendingSaves.removeAll { ids.contains($0) && state.extraCopies[$0] == nil }
+        }
+    }
+
     /// Saves the notes whose copies were merged, each to its kept file. A
     /// note whose delete is queued isn't saved: the delete goes on, and
     /// removes every copy. Checked and queued together, so a delete asked
