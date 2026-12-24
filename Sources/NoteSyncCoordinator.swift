@@ -371,8 +371,9 @@ final class NoteSyncCoordinator {
 
     /// After a relaunch: audio that isn't marked as in iCloud and isn't
     /// waiting to go up, such as audio whose last part went up just before
-    /// the app quit.
+    /// the app quit. What the engine kept queued from before counts at once.
     func resumeAudioUploads() {
+        countSending()
         let notes = store.audioSyncSnapshots()
         checkAudioSoon(notes.map(\.id), verifyMarked: false, snapshots: notes)
     }

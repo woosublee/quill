@@ -151,6 +151,7 @@ struct NoteSyncCoordinatorTests {
         try await testReceivingNeverCountsAsSending()
         await testADroppedPartIsCountedOut()
         await testAFailedChangeWaitingForItsNextTryIsCounted()
+        await testAQueueKeptFromBeforeALaunchIsCounted()
         await testOneTurnCountsTheQueueOnce()
         try await testSendingCountsNotesWithTheirRecordings()
         try await testCheckingRecordingsIsNotSending()
@@ -607,6 +608,21 @@ struct NoteSyncCoordinatorTests {
         coordinator.handleLocalChanges([.deleted(note.noteID, wasSynced: false)])
         await endTurn()
         precondition(coordinator.sendingCount == 0, "a note deleted for good leaves the count")
+    }
+
+    /// Saves the engine kept from before a relaunch count from the start,
+    /// with no recording to check and nothing sent yet.
+    @MainActor
+    static func testAQueueKeptFromBeforeALaunchIsCounted() async {
+        let (coordinator, store, engine) = make()
+        let note = record()
+        store.records[note.noteID] = note
+        store.syncable = [note.noteID]
+        engine.enqueueSaves([note.noteID])
+        precondition(coordinator.sendingCount == 0)
+        coordinator.resumeAudioUploads()
+        await endTurn()
+        precondition(coordinator.sendingCount == 1)
     }
 
     /// However much changes in one turn of the main loop, the queue is read
