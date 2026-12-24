@@ -461,9 +461,9 @@ struct NoteSyncDriveEngineTests {
         // The network monitor may add a wakeup of its own, so wait for more.
         for _ in 0..<100 where fires.count < 5 { try? await Task.sleep(nanoseconds: 50_000_000) }
         expect(fires.count >= 5, "it keeps firing while Quill isn't active")
-        wakeups.stop()
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        // The timer fires on the main queue, so none comes between these two.
         let stopped = fires.count
+        wakeups.stop()
         try? await Task.sleep(nanoseconds: 300_000_000)
         expect(fires.count == stopped, "and not after it stops")
     }
