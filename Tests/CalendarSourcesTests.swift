@@ -219,7 +219,7 @@ struct CalendarSourcesTests {
         precondition(row.contains("appState.dismissGoogleSignInMessage()"), "the already-connected note can be closed")
         precondition(settings.contains("\"Add Google Account…\""))
         precondition(settings.contains("\"Finish signing in to Google in your browser\""))
-        let sheet = block(settings, from: "private struct CalendarSelectionSheet: View", to: "    var body: some View")
+        let sheet = block(settings, from: "struct CalendarSelectionSheet: View", to: "    var body: some View")
         precondition(sheet.contains("let googleAccountKey: String?"))
     }
 
@@ -471,7 +471,7 @@ struct CalendarSourcesTests {
 
     static func testSelectionSheetHasSelectAll() throws {
         let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
-        let sheet = block(settings, from: "private struct CalendarSelectionSheet: View", to: "    @ViewBuilder\n    private var googleList")
+        let sheet = block(settings, from: "struct CalendarSelectionSheet: View", to: "    @ViewBuilder\n    private var googleList")
         precondition(sheet.contains("CalendarBulkSelection.allSelected("), "sheet knows whether all are selected")
         precondition(sheet.contains("\"Deselect All\"") && sheet.contains("\"Select All\""), "sheet offers Select All / Deselect All")
         let appState = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)

@@ -130,6 +130,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             name: .showNoteBrowser,
             object: nil
         )
+        if scene == .setup {
+            showSetupSceneWindow()
+            return
+        }
         updateActivationPolicy()
         showNoteBrowserWindow()
         if let window = noteBrowserWindow {
@@ -137,6 +141,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             window.center()
         }
         MainActor.assumeIsolated { DesignSceneFixture.present(scene, in: appState) }
+    }
+
+    /// One setup step (`-QuillDesignSetupStep`), never in front, and off
+    /// screen when it is only drawn into a file.
+    private func showSetupSceneWindow() {
+        MainActor.assumeIsolated {
+            NSApp.appearance = DesignSceneFixture.setupAppearance
+            let window = makeSetupWindow(DesignSceneFixture.setupView(in: appState).environmentObject(appState))
+            window.orderBack(nil)
+            if DesignSceneFixture.isSnapshot {
+                window.setFrameOrigin(NSPoint(x: -8000, y: -8000))
+            }
+            setupWindow = window
+            DesignSceneFixture.saveSnapshotsIfAsked()
+        }
     }
     #endif
 
@@ -189,8 +208,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     @objc func handleShowSetup() {
-        // Setup offers the same switches, so the New settings window just
-        // closes; its choices aren't applied over the wizard.
+        // Setup asks about sync too, so the New settings window just closes;
+        // its choices aren't applied over the wizard.
         newSettingsModel = nil
         newSettingsWindow?.close()
         // Single wizard at a time — opening a second leaks the first's
@@ -206,7 +225,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         appState.hasCompletedSetup = false
         appState.stopAccessibilityPolling()
         appState.stopHotkeyMonitoring()
-        showSetupWindow()
+        showSetupWindow(isRerun: wasCompleted)
 
         // Restore prior state if the user closes the wizard without completing.
         // completeSetup() flips hasCompletedSetup back to true before window.close(),
@@ -374,29 +393,37 @@ private func showNoteBrowserWindow() {
     }
 
 
-    func showSetupWindow() {
-        NSApp.setActivationPolicy(.regular)
-
-        let setupView = SetupView(onComplete: { [weak self] selection in
-            self?.completeSetup()
-            self?.applyConnectionsChoices(selection)
-        })
-        .environmentObject(appState)
-
+    /// The window of one setup, or of one of its steps for a screenshot.
+    @MainActor
+    private func makeSetupWindow(_ view: some View) -> NSWindow {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 780, height: 720),
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 720),
             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = AppName.displayName
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
-        window.contentView = NSHostingView(rootView: setupView)
-        window.minSize = NSSize(width: 620, height: 600)
-        window.center()
-        window.makeKeyAndOrderFront(nil)
+        window.contentView = NSHostingView(rootView: view)
+        window.minSize = NSSize(width: 560, height: 600)
         window.isReleasedWhenClosed = false
+        window.center()
+        return window
+    }
+
+    @MainActor
+    func showSetupWindow(isRerun: Bool = false) {
+        NSApp.setActivationPolicy(.regular)
+
+        let setupView = SetupView(appState: appState, isRerun: isRerun, onComplete: { [weak self] in
+            self?.completeSetup()
+        })
+        .environmentObject(appState)
+
+        let window = makeSetupWindow(setupView)
+        window.makeKeyAndOrderFront(nil)
 
         clearInitialFocus(in: window)
 
@@ -432,6 +459,9 @@ private func showNoteBrowserWindow() {
     @MainActor
     func completeSetup() {
         appState.hasCompletedSetup = true
+        // Setup asked about sync itself, and AI tools stay in Settings: the
+        // one-time New settings window is only for people who updated.
+        UserDefaults.standard.set(true, forKey: ConnectionsChoices.seenStorageKey)
         setupWindow?.close()
         setupWindow = nil
         startPostSetupServices()
@@ -507,14 +537,14 @@ private func showNoteBrowserWindow() {
         guard selection.wantsICloudSync,
               let controller = appState.noteSyncController,
               !controller.isEnabled else { return }
-        // Setup offers iCloud; Google Drive is chosen in Settings, with its
-        // sign-in. Moving here from Google Drive is held back as Settings
+        // New settings offers iCloud; Google Drive is chosen in Settings,
+        // with its sign-in. Moving here from Google Drive is held back as Settings
         // holds it: audio still to delete there, or recordings only there
         // (or not countable), stay for Settings to sort out.
         if NoteSyncDestinationPreference.current() != .iCloud {
             let audioLeft = controller.audioLeftInICloud && !controller.audioLeftOnlyInOtherAccounts
             guard !audioLeft, controller.recordingsOnlyInICloud?.isEmpty == true else {
-                print("[NoteSync] Setup left sync off: recordings are only in Google Drive")
+                print("[NoteSync] New settings left sync off: recordings are only in Google Drive")
                 return
             }
             NoteSyncDestinationPreference.set(.iCloud)

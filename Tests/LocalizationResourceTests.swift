@@ -83,7 +83,7 @@ struct LocalizationResourceTests {
             "Quill will cancel unfinished model downloads and delete partial files before quitting.":
                 "종료하면 완료되지 않은 모델 다운로드가 취소되고 부분 다운로드 파일이 삭제돼요.",
             "Quit and Cancel Downloads": "종료하고 다운로드 취소",
-            "Record only": "녹음만",
+            "Record only": "녹음만 하기",
             "No transcription · No model download": "전사 없음 · 모델 다운로드 없음",
             "Save audio notes now. Transcribe them later if needed. No model download or API key required.":
                 "지금 오디오 노트를 저장하고 필요할 때 나중에 전사하세요. 모델 다운로드나 API 키가 필요하지 않아요.",
@@ -668,7 +668,9 @@ struct LocalizationResourceTests {
         process.arguments = [
             "xcstringstool", "extract", "--SwiftUI", "--modern-localizable-strings",
             "--output-format", "xcstrings", "-o", temporaryDirectory.path,
-            "Sources/SetupView.swift", "Sources/MenuBarView.swift", "Sources/HistoryRecoveryView.swift",
+            "Sources/SetupView.swift", "Sources/SetupStepViews.swift", "Sources/SetupComponents.swift",
+            "Sources/SetupController.swift", "Sources/SetupScenes.swift", "Sources/SetupSyncDevices.swift",
+            "Sources/MenuBarView.swift", "Sources/HistoryRecoveryView.swift",
             "Sources/App.swift", "Sources/AppDelegate.swift", "Sources/SetupFlow.swift"
         ]
         try process.run()
@@ -1023,7 +1025,9 @@ struct LocalizationResourceTests {
     private static func assertFinalManagedSourceAudit(root: URL, catalogStrings: [String: Any]) throws {
         let managedSourceFiles = [
             "Sources/NoteBrowserView.swift", "Sources/NoteListRowDisplayData.swift",
-            "Sources/SetupView.swift", "Sources/MenuBarView.swift", "Sources/ShortcutComponents.swift",
+            "Sources/SetupView.swift", "Sources/SetupStepViews.swift", "Sources/SetupComponents.swift",
+            "Sources/SetupController.swift", "Sources/SetupScenes.swift", "Sources/SetupSyncDevices.swift",
+            "Sources/MenuBarView.swift", "Sources/ShortcutComponents.swift",
             "Sources/App.swift",
             "Sources/AppDelegate.swift", "Sources/SetupFlow.swift", "Sources/SettingsView.swift",
             "Sources/HistoryRecoveryView.swift", "Sources/CalendarIntegrationModels.swift",

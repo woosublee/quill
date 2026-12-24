@@ -5645,7 +5645,7 @@ struct AppStateTranscriptionConfigurationTests {
         let settingsWindow = sourceBlock(
             in: appDelegate,
             from: "private func presentSettingsWindow() {",
-            to: "func showSetupWindow() {"
+            to: "private func makeSetupWindow("
         )
         for expected in [
             ".fullSizeContentView",

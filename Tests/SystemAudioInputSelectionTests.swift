@@ -188,7 +188,8 @@ struct SystemAudioInputSelectionTests {
     }
 
     private static func testSetupOmitsAudioInputPicker() throws {
-        let source = try sourceFile("Sources/SetupView.swift")
+        let source = try ["SetupView", "SetupStepViews", "SetupController"]
+            .map { try sourceFile("Sources/\($0).swift") }.joined(separator: "\n")
         precondition(!source.contains("setupMicrophoneSelection"))
         precondition(!source.contains("Picker(\"Input:\""))
         precondition(!source.contains("testTranscriptionStep"))

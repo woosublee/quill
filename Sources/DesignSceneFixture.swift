@@ -48,6 +48,10 @@ enum DesignSceneFixture {
         /// to, and one too different to keep them.
         case speakersCompare, speakersCompareDropped
 
+        /// One step of setup (#1029): `-QuillDesignSetupStep <name>`, a
+        /// `SetupPicture` case, and `-QuillDesignAppearance dark`.
+        case setup
+
         var showsSpeakers: Bool { rawValue.hasPrefix("speakers") }
     }
 
@@ -58,11 +62,17 @@ enum DesignSceneFixture {
 
     static let active: Scene? = {
         guard Bundle.main.bundleIdentifier == bundleIdentifier else { return nil }
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: "-QuillDesignScene"),
-              arguments.indices.contains(index + 1) else { return nil }
-        return Scene(rawValue: arguments[index + 1])
+        return argument("-QuillDesignScene").flatMap(Scene.init(rawValue:))
     }()
+
+    private static func argument(_ name: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: name), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+    }
+
+    /// The windows are drawn into files instead of shown.
+    static let isSnapshot = active != nil && argument("-QuillDesignSnapshot") != nil
 
     /// One fixed folder, emptied at each launch, so a run that was killed
     /// before it could clean up leaves nothing behind for long.
@@ -149,10 +159,7 @@ enum DesignSceneFixture {
     /// don't draw this way.
     @MainActor
     static func saveSnapshotsIfAsked() {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: "-QuillDesignSnapshot"),
-              arguments.indices.contains(index + 1) else { return }
-        let prefix = arguments[index + 1]
+        guard let prefix = argument("-QuillDesignSnapshot") else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
             MainActor.assumeIsolated {
                 var isSaved = true
@@ -175,8 +182,129 @@ enum DesignSceneFixture {
         }
     }
 
+    // MARK: Setup
+
+    /// A step of setup, or another state of one.
+    enum SetupPicture: String, CaseIterable {
+        case welcome, transcribe, transcribeRecordOnly, apiKey, download
+        case microphone, microphoneAllowed, microphoneRefused
+        case macAudio, macAudioAllowed, macAudioRequired, paste
+        case calendar, calendarRefused, reminders, sync, syncDrive, shortcut, ready
+
+        var step: SetupFlow.Step {
+            switch self {
+            case .welcome: return .welcome
+            case .transcribe, .transcribeRecordOnly: return .transcribe
+            case .apiKey: return .apiKey
+            case .download: return .download
+            case .microphone, .microphoneAllowed, .microphoneRefused: return .microphone
+            case .macAudio, .macAudioAllowed, .macAudioRequired: return .macAudio
+            case .paste: return .paste
+            case .calendar, .calendarRefused: return .calendar
+            case .reminders: return .reminders
+            case .sync, .syncDrive: return .sync
+            case .shortcut: return .shortcut
+            case .ready: return .ready
+            }
+        }
+    }
+
+    static var setupAppearance: NSAppearance? {
+        NSAppearance(named: argument("-QuillDesignAppearance") == "dark" ? .darkAqua : .aqua)
+    }
+
+    /// The step on invented answers. Its system reads nothing from this Mac
+    /// and does nothing: no permission is asked for, and the Keychain,
+    /// iCloud, and Google are never reached.
+    @MainActor
+    static func setupView(in appState: AppState) -> SetupView {
+        let picture = argument("-QuillDesignSetupStep").flatMap(SetupPicture.init(rawValue:)) ?? .welcome
+        let suiteName = bundleIdentifier + ".setup"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defaults.removePersistentDomain(forName: suiteName)
+        if picture == .ready { defaults.set(true, forKey: NoteSyncController.enabledKey) }
+        let sync = SyncTurnOnModel(
+            controller: NoteSyncController(
+                defaults: defaults, unavailableReason: nil,
+                createZone: { throw NoteSyncTurnOnFailure.unreachable }, makeEngine: { _ in nil }
+            ),
+            defaults: defaults,
+            signInToDrive: { throw CancellationError() }
+        )
+        let permission: SetupSystem.PermissionStatus = switch picture {
+        case .microphone: .notAsked
+        case .microphoneRefused: .refused
+        default: .granted
+        }
+        let isConnected = picture == .reminders || picture == .ready
+        let system = SetupSystem(
+            microphone: { permission },
+            speechRecognition: { picture == .microphoneAllowed ? .notAsked : permission },
+            hasScreenRecording: { picture == .macAudioAllowed || picture == .ready },
+            hasAccessibility: { false },
+            refresh: {},
+            requestMicrophone: { _ in },
+            requestSpeechRecognition: {},
+            requestScreenRecording: {},
+            requestAccessibility: {},
+            notificationStatus: { picture == .ready ? .authorized : .notDetermined },
+            requestNotifications: { false },
+            openNotificationSettings: {},
+            calendar: { picture == .calendarRefused ? .needsAccess : isConnected ? .connected(needsSelection: false) : .notConnected },
+            refreshCalendar: {},
+            connectCalendar: {},
+            askForCalendarAgain: {},
+            chooseCalendars: {},
+            areRemindersOn: { picture == .ready },
+            turnOnReminders: {},
+            download: { model in
+                switch model {
+                case .appleSpeech:
+                    return SetupModelDownload(state: .ready)
+                case .nativeWhisper:
+                    let total = NativeWhisperModelCatalog.recommended.approximateBytes
+                    return picture == .download
+                        ? SetupModelDownload(state: .downloading, downloadedBytes: total * 42 / 100 + 1, totalBytes: total)
+                        : SetupModelDownload(state: .notDownloaded, totalBytes: total)
+                case .localAIModel(let id):
+                    return SetupModelDownload(state: .notDownloaded, totalBytes: LocalAIModelCatalog.model(id: id)?.approximateBytes ?? 0)
+                }
+            },
+            startDownload: { _ in },
+            stopDownload: { _ in },
+            checkAPIKey: { _, _ in .rateLimited },
+            applyPreset: { _ in },
+            forgetPendingModel: {},
+            isInUse: { _ in true },
+            sync: sync,
+            signedInDriveEmail: { nil },
+            progressDefaults: defaults
+        )
+        let controller = SetupController(appState: appState, isRerun: false, system: system)
+        switch picture {
+        case .transcribeRecordOnly:
+            controller.processingLocation = .recordOnly
+            controller.recordOnlyAudioSource = .microphoneAndSystemAudio
+        case .macAudioRequired:
+            controller.processingLocation = .recordOnly
+            controller.recordOnlyAudioSource = .systemAudio
+        case .apiKey:
+            controller.processingLocation = .apiProvider
+            controller.apiKeyInput = "synthetic-synthetic-synthetic"
+        case .download:
+            controller.localModel = .nativeWhisper
+        case .sync, .syncDrive:
+            sync.startChoosing(on: picture == .syncDrive ? .googleDrive : .iCloud)
+        default:
+            break
+        }
+        controller.showForPicture(picture.step, notificationStatus: picture == .ready ? .authorized : .notDetermined)
+        return SetupView(picture: controller)
+    }
+
     static func removeTemporaryFiles() {
-        guard active != nil else { return }
+        guard let active else { return }
+        if active == .setup { UserDefaults.standard.removePersistentDomain(forName: bundleIdentifier + ".setup") }
         try? FileManager.default.removeItem(at: rootDirectory)
     }
 
@@ -240,7 +368,7 @@ enum DesignSceneFixture {
     }
 
     private static func seed(_ scene: Scene, layout: AppStateStorageLayout) {
-        if scene == .noRecordings { return }
+        if scene == .noRecordings || scene == .setup { return }
         let store = PipelineHistoryStore(storeURL: layout.historyStoreURL)
         let now = Date()
         var notes: [PipelineHistoryItem] = [
@@ -250,7 +378,7 @@ enum DesignSceneFixture {
         ]
         var focused: PipelineHistoryItem?
         switch scene {
-        case .noRecordings:
+        case .noRecordings, .setup:
             return
         case .noSelection, .noSearchResults:
             notes.append(note(title: "주간 제품 회의", transcript: weeklyTranscript, minutesAgo: 25, hasAudio: true))

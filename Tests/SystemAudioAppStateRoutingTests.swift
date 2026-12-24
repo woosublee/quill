@@ -4,7 +4,8 @@ import Foundation
 struct SystemAudioAppStateRoutingTests {
     static func main() throws {
         let source = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
-        let setupSource = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
+        let setupSource = try ["SetupView", "SetupStepViews", "SetupController"]
+            .map { try String(contentsOfFile: "Sources/\($0).swift", encoding: .utf8) }.joined(separator: "\n")
         let noteBrowserSource = try String(contentsOfFile: "Sources/NoteBrowserView.swift", encoding: .utf8)
 
         precondition(AudioRecordingSource(inputID: "device-uid") == .microphone)

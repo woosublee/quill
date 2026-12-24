@@ -1240,7 +1240,8 @@ struct CalendarSettingsView: View {
 
 }
 
-private struct CalendarSelectionSheet: View {
+/// Also setup's calendar step (#1029).
+struct CalendarSelectionSheet: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
     let provider: CalendarProvider
