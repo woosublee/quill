@@ -98,6 +98,7 @@ struct AppStateNoteSyncTests {
         func enqueueAudioDeletes(_ parts: [NoteAudioPartID]) {}
         func pendingAudioSaves() -> [NoteAudioPartID] { [] }
         func pendingAudioDeletes() -> [NoteAudioPartID] { [] }
+        func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) { ([], []) }
         func pendingNoteDeletes() -> [UUID] { [] }
         func pendingChangeCount() -> Int { 0 }
         /// The audio parts iCloud holds, the notes each check asked about,

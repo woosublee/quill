@@ -21255,50 +21255,34 @@
         }
       }
     },
-    "Up to date · %@": {
+    "Uploading %lld": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Up to date · %@"
+            "value": "Uploading %lld"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최신 상태 · %@"
+            "value": "올리는 중 %lld개"
           }
         }
       }
     },
-    "Uploading · %lld of %lld notes": {
+    "Downloading %lld": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uploading · %lld of %lld notes"
+            "value": "Downloading %lld"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "올리는 중 · 노트 %lld/%lld"
-          }
-        }
-      }
-    },
-    "You can keep using Quill while it uploads.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can keep using Quill while it uploads."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "그동안 Quill은 평소처럼 쓸 수 있어요."
+            "value": "받는 중 %lld개"
           }
         }
       }
@@ -21762,7 +21746,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "방금 전"
+            "value": "방금"
           }
         }
       }
@@ -25587,22 +25571,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Google로 로그인하고 켜기"
-          }
-        }
-      }
-    },
-    "· this Mac's iCloud account": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "· this Mac's iCloud account"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "· 이 Mac의 iCloud 계정"
           }
         }
       }

@@ -25,13 +25,14 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     private let database: CKDatabase
     private var syncEngine: CKSyncEngine?
     private weak var coordinator: NoteSyncCoordinator?
-    /// Guards `syncEngine`, `isStopped`, `isFetching`, `deleteHold`,
+    /// Guards `syncEngine`, `isStopped`, `isFetching`, `activity`, `deleteHold`,
     /// `zoneDeleteFailed` and `deletedZones`, which
     /// CloudKit's queues and the main thread share.
     /// Timers and observers are touched on the main thread only.
     private let lock = NSLock()
     private var isStopped = false
     private var isFetching = false
+    private var activity = NoteSyncPassActivity()
     private var deleteHold = NoteSyncDeleteHold<CKSyncEngine.PendingRecordZoneChange>()
     private var zoneDeleteFailed = false
     /// Zones this Mac's delete removed, or found already gone.
@@ -150,6 +151,18 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
 
     func pendingChangeCount() -> Int {
         activeEngine()?.state.pendingRecordZoneChanges.count ?? 0
+    }
+
+    /// A part's record name begins with its note's ID; a note's is the ID.
+    func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) {
+        var text: Set<UUID> = [], audio: Set<UUID> = []
+        for change in activeEngine()?.state.pendingRecordZoneChanges ?? [] {
+            guard case .saveRecord(let recordID) = change else { continue }
+            let name = recordID.recordName
+            guard let id = UUID(uuidString: String(name.prefix(36))) else { continue }
+            if name.utf8.count == 36 { text.insert(id) } else { audio.insert(id) }
+        }
+        return (text, audio)
     }
 
     func pendingNoteDeletes() -> [UUID] {
@@ -480,6 +493,43 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         return notes
     }
 
+    private func fetchChanges(_ engine: CKSyncEngine) async throws {
+        await report { $0.askedFetchBegan() }
+        do {
+            try await engine.fetchChanges()
+        } catch {
+            await reportFetchEnded(engine)
+            throw error
+        }
+        await reportFetchEnded(engine)
+    }
+
+    private func reportFetchEnded(_ engine: CKSyncEngine) async {
+        // A change stays in the queue until it is sent.
+        let nothingToSend = engine.state.pendingRecordZoneChanges.isEmpty && engine.state.pendingDatabaseChanges.isEmpty
+        await report { $0.askedFetchEnded(nothingToSend: nothingToSend) }
+    }
+
+    private func sendChanges(_ engine: CKSyncEngine) async throws {
+        await report { $0.askedSendBegan() }
+        do {
+            try await engine.sendChanges()
+        } catch {
+            await report { $0.askedSendEnded() }
+            throw error
+        }
+        await report { $0.askedSendEnded() }
+    }
+
+    /// Keeps what runs, and tells sync; read on the main actor as it is
+    /// told, so of two reports the later one always holds.
+    private func report(_ change: (inout NoteSyncPassActivity) -> Void) async {
+        lock.withLock { change(&activity) }
+        await MainActor.run {
+            coordinator?.handleEngineBusy(lock.withLock { activity.isRunning })
+        }
+    }
+
     /// Sync Now: fetches, then sends what is waiting. The fetch reaches the
     /// server only when the engine knows of a change; pushes bring the
     /// rest, so Sync Now is mainly for sending changes that failed again.
@@ -487,8 +537,8 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     func syncNow() async {
         guard let engine = activeEngine() else { return }
         do {
-            try await engine.fetchChanges()
-            try await engine.sendChanges()
+            try await fetchChanges(engine)
+            try await sendChanges(engine)
         } catch {
             print("[NoteSync] Sync Now didn't finish")
         }
@@ -503,7 +553,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     func fetchChangesAndWait() async -> Bool {
         guard let engine = activeEngine() else { return false }
         do {
-            try await engine.fetchChanges()
+            try await fetchChanges(engine)
             return true
         } catch {
             return false
@@ -522,7 +572,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         lock.unlock()
         Task {
             do {
-                try await engine.fetchChanges()
+                try await fetchChanges(engine)
             } catch {
                 print("[NoteSync] Fetch failed")
             }
@@ -549,7 +599,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         do {
             engine.state.remove(pendingRecordZoneChanges: droppedUploads)
             engine.state.add(pendingDatabaseChanges: [.deleteZone(notesZone)])
-            try await engine.sendChanges()
+            try await sendChanges(engine)
             let stillPending = engine.state.pendingDatabaseChanges.contains {
                 if case .deleteZone(let zoneID) = $0 { return zoneID == notesZone }
                 return false
@@ -772,9 +822,20 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
                 }
             }
 
+        case .willFetchChanges:
+            await report { $0.fetching(true) }
+
+        case .willSendChanges:
+            await report { $0.sending(true) }
+
         case .didFetchChanges, .didSendChanges:
             let pending = syncEngine.state.pendingRecordZoneChanges.count
             await MainActor.run { coordinator?.handleFetchFinished(pending: pending) }
+            if case .didFetchChanges = event {
+                await report { $0.fetching(false) }
+            } else {
+                await report { $0.sending(false) }
+            }
 
         default:
             break
@@ -969,6 +1030,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         let sendFailures = failures
         let stopForDeletion = zoneDeletedElsewhere
         let audioFailureList = audioFailures
+        let partsUp = savedParts
         let wentThrough = !saved.isEmpty || !deleted.isEmpty || !savedParts.isEmpty || !deletedParts.isEmpty
         await MainActor.run {
             guard let coordinator else { return }
@@ -976,6 +1038,8 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
                 coordinator.handleZoneDeleted()
                 return
             }
+            // Before the count that follows, so it doesn't drop meanwhile.
+            coordinator.handleAudioPartsWentUp(partsUp)
             if wentThrough { coordinator.handleChangesWentThrough() }
             for (id, fields) in savedRecords { coordinator.handleSaved(id: id, systemFields: fields) }
             for id in deletedIDs { coordinator.handleDeleted(id: id) }

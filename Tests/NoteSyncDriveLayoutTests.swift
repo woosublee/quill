@@ -50,10 +50,10 @@ struct NoteSyncDriveLayoutTests {
     }
 
     static func testShortStatusKeys() {
-        let lines: [NoteSyncLine] = [.uploading(done: 1, total: 2), .offline, .storageFull, .accountNeedsAttention,
+        let lines: [NoteSyncLine] = [.syncing(.init(up: 1, down: 2)), .offline, .storageFull, .accountNeedsAttention,
                                      .couldNotReachICloud, .couldNotSync, .notesFailed(3)]
         let keys = lines.compactMap(\.shortCopyKey) + lines.compactMap(\.shortDetailCopyKey)
-        expect(keys.count == 8 && Set(keys) == Set(NoteSyncLine.allShortCopyKeys), "every short key is listed once")
+        expect(keys.count == 7 && Set(keys) == Set(NoteSyncLine.allShortCopyKeys), "every short key is listed once")
         expect(NoteSyncLine.upToDate(nil).shortCopyKey == nil && NoteSyncLine.waitingForWiFi(1).shortCopyKey == nil,
                "up to date and Wi-Fi keep their own line")
         expect(Set(NoteSyncDriveCopy.allKeys).count == NoteSyncDriveCopy.allKeys.count, "no Drive key twice")

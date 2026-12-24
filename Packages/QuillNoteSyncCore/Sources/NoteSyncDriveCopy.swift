@@ -31,19 +31,19 @@ public enum NoteSyncDriveCopy {
 }
 
 extension NoteSyncLine {
-    /// The short status beside the place's name ("Google Drive · On hold"),
-    /// where the line can wrap below it (2026-12-22): nil keeps the line's
-    /// own text. Format keys take the line's counts.
+    /// A problem's short sentence, under the place and its account: nil
+    /// keeps the line's own text. Syncing has no sentence: its counts are
+    /// `NoteSyncTraffic.text`, at the row's right (#1032). Format keys take
+    /// the line's counts.
     public var shortCopyKey: String? {
         switch self {
-        case .uploading: "Uploading · %lld/%lld"
         case .offline: "On hold"
         case .storageFull: "Storage full"
         case .accountNeedsAttention: "Account needs attention"
         case .couldNotReachICloud: "Couldn't connect"
         case .couldNotSync: "Couldn't sync"
         case .notesFailed: "%lld notes didn't sync"
-        case .upToDate, .waitingForWiFi: nil
+        case .syncing, .upToDate, .waitingForWiFi: nil
         }
     }
 
@@ -53,7 +53,7 @@ extension NoteSyncLine {
     }
 
     public static let allShortCopyKeys = [
-        "Uploading · %lld/%lld", "On hold", "Storage full", "Account needs attention", "Couldn't connect",
+        "On hold", "Storage full", "Account needs attention", "Couldn't connect",
         "Couldn't sync", "%lld notes didn't sync", "Syncs again when you're online.",
     ]
 }

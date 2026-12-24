@@ -17,6 +17,10 @@ extension NoteSyncDriveEngine: NoteSyncEngineHandle, NoteAudioPartFetching {
         }
         adapter.attach(coordinator)
     }
+
+    func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) {
+        (Set(pendingNoteSaves()), Set(pendingAudioSaves().map(\.noteID)))
+    }
 }
 
 /// Hands the engine's reports to the coordinator, and tells the
@@ -47,6 +51,8 @@ final class NoteSyncDriveCoordinatorSink: NoteSyncDriveEngineSink, @unchecked Se
         return NoteSyncDriveApplied(changed: change.changed, skippedNotes: change.skippedNotes, notTaken: change.notTaken)
     }
 
+    func handleNotesComing(_ ids: Set<UUID>) { coordinator?.handleNotesComing(ids) }
+    func handleEngineBusy(_ isBusy: Bool) { coordinator?.handleEngineBusy(isBusy) }
     func handleFetchFinished(pending: Int) { coordinator?.handleFetchFinished(pending: pending) }
     func outgoing(for id: UUID) -> NoteSyncOutgoing? { coordinator?.outgoing(for: id) }
     func handleSaved(id: UUID, systemFields: Data) { coordinator?.handleSaved(id: id, systemFields: systemFields) }
