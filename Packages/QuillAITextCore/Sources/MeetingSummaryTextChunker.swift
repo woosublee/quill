@@ -78,6 +78,12 @@ public struct MeetingSummaryTextChunker: Sendable {
         return index
     }
 
+    private static func startsAfterSentence(_ character: Character) -> Bool {
+        character.isWhitespace || String(character).range(
+            of: #"^[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]"#, options: .regularExpression
+        ) != nil
+    }
+
     private func preferredBoundary(
         in text: String,
         from start: String.Index,
@@ -101,11 +107,16 @@ public struct MeetingSummaryTextChunker: Sendable {
             return newline.upperBound
         }
 
-        let terminators: Set<Character> = [".", "?", "!", "。", "？", "！"]
+        // `.?!` end a sentence only before a space, the text's end, or
+        // Chinese, Japanese, or Korean, often written with no space, so a cut
+        // never falls inside `3.5` or `example.com` (#1004).
+        let fullWidth: Set<Character> = ["。", "？", "！"]
+        let halfWidth: Set<Character> = [".", "?", "!"]
         var index = hardEnd
         while index > start {
             let previous = text.index(before: index)
-            if terminators.contains(text[previous]) {
+            if fullWidth.contains(text[previous])
+                || (halfWidth.contains(text[previous]) && (index == text.endIndex || Self.startsAfterSentence(text[index]))) {
                 return index
             }
             index = previous

@@ -226,7 +226,7 @@ struct PostProcessingBackendTests {
             plainData["vocabulary"] as? [String] == ["Kubernetes", "Quill"],
             "plain vocabulary is unchanged"
         )
-        try expect(recorder.count() == 2, "only the stubbed transport is called")
+        try expect(recorder.promptCount() == 2, "only the stubbed transport is called")
     }
 
     private static func testCommandPromptNeverIncludesCorrections() async throws {
@@ -271,7 +271,7 @@ struct PostProcessingBackendTests {
             plain.contains("Use these spellings exactly in the output when relevant:\nKubernetes"),
             "plain command vocabulary is unchanged"
         )
-        try expect(recorder.count() == 2, "only the stubbed transport is called")
+        try expect(recorder.promptCount() == 2, "only the stubbed transport is called")
     }
 
     private static func envelopeData(from userMessage: String) throws -> [String: Any] {
@@ -2698,6 +2698,12 @@ private final class PostProcessingRequestRecorder: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return requests.count
+    }
+
+    /// Without the questions about a prompt's length a local model may also
+    /// be asked (#1003).
+    func promptCount() -> Int {
+        capturedRequests().filter { $0.url?.lastPathComponent != "tokenize" }.count
     }
 
     func capturedRequests() -> [URLRequest] {

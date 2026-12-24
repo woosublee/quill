@@ -55,15 +55,24 @@ public struct PostProcessingTranscriptSplitter: Sendable {
     }
 
     private func sentenceFragments(in text: String) -> [String] {
-        let pattern = #"[^.!?。！？]+[.!?。！？]+|[^.!?。！？]+$"#
+        // After a sentence's end: full-width marks, or `.!?` before a space
+        // or before Chinese, Japanese, or Korean, often written with none.
+        // A dot inside `3.5` or `example.com` ends nothing, so such text
+        // stays whole (#1004).
+        let pattern = #"(?<=[。！？])(?![.!?。！？])|(?<=[.!?])(?=[\s\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}])"#
         guard let expression = try? NSRegularExpression(pattern: pattern) else {
             return [text]
         }
+        var fragments: [String] = []
+        var start = text.startIndex
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        let fragments = expression.matches(in: text, range: range).compactMap {
-            Range($0.range, in: text).map { String(text[$0]) }
+        for match in expression.matches(in: text, range: range) {
+            guard let end = Range(match.range, in: text)?.lowerBound, end > start else { continue }
+            fragments.append(String(text[start..<end]))
+            start = end
         }
-        return fragments.isEmpty ? [text] : fragments
+        if start < text.endIndex { fragments.append(String(text[start...])) }
+        return fragments
     }
 
     private func splitWordsOrBytes(_ text: String) -> [String] {
