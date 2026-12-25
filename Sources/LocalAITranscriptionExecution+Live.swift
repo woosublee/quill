@@ -18,7 +18,8 @@ extension LocalAITranscriptionExecutionSnapshot {
         isReady: Bool,
         serverManager: LocalAIServerManager,
         audioPreparation: AudioImportConversionService = AudioImportConversionService(),
-        client: LocalASRTranscriptionClient = LocalASRTranscriptionClient()
+        client: LocalASRTranscriptionClient = LocalASRTranscriptionClient(),
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     ) -> LocalAITranscriptionExecutionSnapshot? {
         guard let format = model.transcriptionRequestFormat else { return nil }
         return LocalAITranscriptionExecutionSnapshot(
@@ -34,7 +35,7 @@ extension LocalAITranscriptionExecutionSnapshot {
                     cleanup: { prepared.cleanup() }
                 )
             },
-            transcribesTwoChunksAtOnce: model.serverSlotCount > 1,
+            transcribesTwoChunksAtOnce: model.serverSlotCount(physicalMemory: physicalMemory) > 1,
             transcribeChunk: { chunkURL, languageCode, timeout in
                 do {
                     return try await serverManager.withBaseURL(for: model) { baseURL in

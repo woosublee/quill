@@ -88,7 +88,8 @@ final class RealLocalAIServerProcess: LocalAIServerProcess {
         model: LocalAIModel,
         modelURL: URL,
         port: UInt16,
-        contextSize: Int
+        contextSize: Int,
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     ) throws {
         guard FileManager.default.isExecutableFile(atPath: runnerURL.path) else {
             throw LocalAIServerProcessError.runnerNotFound(runnerURL.path)
@@ -97,6 +98,7 @@ final class RealLocalAIServerProcess: LocalAIServerProcess {
             throw LocalAIServerProcessError.modelNotFound(modelURL.path)
         }
 
+        let slotCount = model.serverSlotCount(physicalMemory: physicalMemory)
         var arguments = [
             "--host", "127.0.0.1",
             "--port", String(port),
@@ -104,8 +106,8 @@ final class RealLocalAIServerProcess: LocalAIServerProcess {
             // The slots share this, so each request keeps `contextSize`. Newer
             // llama.cpp otherwise picks the slots itself and a RAM prompt
             // cache of up to 8 GiB on top of the model.
-            "--ctx-size", String(contextSize * model.serverSlotCount),
-            "--parallel", String(model.serverSlotCount),
+            "--ctx-size", String(contextSize * slotCount),
+            "--parallel", String(slotCount),
             "--cache-ram", "0",
             "--no-ui"
         ]

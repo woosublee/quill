@@ -26,12 +26,11 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
     let runtime: LocalAIRuntime
     /// Extra `llama-server` arguments this model needs, appended after the shared ones.
     let serverArguments: [String]
-    /// Requests its server answers at once, each with the whole recommended
-    /// context. Two for a transcription-only model: a recording's next piece
-    /// runs beside the current one, about a third faster on a base M1 with the
-    /// same text and about 0.5 GB more memory. One for a model that also writes summaries, whose 16K
-    /// context would need twice the memory.
-    let serverSlotCount: Int
+    /// Whether its server may answer two requests at once: a recording's next
+    /// piece beside the current one, about a third faster on a base M1 with
+    /// the same text, for about 0.5 GB more memory. Not for a model that also
+    /// writes summaries, whose 16K context would need twice the memory.
+    let allowsTwoServerSlots: Bool
     /// Set when the model can transcribe audio; nil for text and vision models.
     let transcriptionRequestFormat: LocalASRRequestFormat?
     /// The model that took this one's place (#917). A replaced model stays
@@ -51,7 +50,7 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
         capabilities: AIModelCapabilities = AIModelCapabilityCatalog.qwenTextCapabilities,
         runtime: LocalAIRuntime = .textChat,
         serverArguments: [String] = [],
-        serverSlotCount: Int = 1,
+        allowsTwoServerSlots: Bool = false,
         transcriptionRequestFormat: LocalASRRequestFormat? = nil,
         replacedByModelID: String? = nil
     ) {
@@ -65,9 +64,19 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
         self.capabilities = capabilities
         self.runtime = runtime
         self.serverArguments = serverArguments
-        self.serverSlotCount = serverSlotCount
+        self.allowsTwoServerSlots = allowsTwoServerSlots
         self.transcriptionRequestFormat = transcriptionRequestFormat
         self.replacedByModelID = replacedByModelID
+    }
+
+    /// Requests its server answers at once on this Mac, each with the whole
+    /// recommended context. Both the server's launch and the transcription
+    /// loop ask here, so they can't disagree. A Mac with less than 16 GB
+    /// keeps one.
+    func serverSlotCount(
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+    ) -> Int {
+        allowsTwoServerSlots && physicalMemory >= 16 * 1024 * 1024 * 1024 ? 2 : 1
     }
 
     var supportsTranscription: Bool {
@@ -229,7 +238,7 @@ struct LocalAIModelCatalog {
         minimumPhysicalMemoryBytes: 8 * 1024 * 1024 * 1024,
         capabilities: AIModelCapabilityCatalog.qwen3ASRCapabilities,
         runtime: .visionChat(projectorArtifactFileName: "qwen3-asr-0.6b-mmproj-Q8_0.gguf"),
-        serverSlotCount: 2,
+        allowsTwoServerSlots: true,
         transcriptionRequestFormat: .qwen3ASRChatCompletions
     )
 
@@ -262,7 +271,7 @@ struct LocalAIModelCatalog {
         minimumPhysicalMemoryBytes: 16 * 1024 * 1024 * 1024,
         capabilities: AIModelCapabilityCatalog.qwen3ASRCapabilities,
         runtime: .visionChat(projectorArtifactFileName: "qwen3-asr-1.7b-mmproj-Q8_0.gguf"),
-        serverSlotCount: 2,
+        allowsTwoServerSlots: true,
         transcriptionRequestFormat: .qwen3ASRChatCompletions
     )
 

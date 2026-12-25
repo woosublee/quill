@@ -8,6 +8,7 @@ import QuillProviderCore
 struct TranscriptionServiceLocalAITests {
     static func main() async throws {
         try await routesWAVThroughChunkedLocalAI()
+        try loopAsksAsManyAtOnceAsTheServerHasSlots()
         try await twoSlotModelGetsTheNextChunkEarly()
         try await silentChunksAreNotSentToTheModel()
         try await missingModelStopsBeforeAudioPreparation()
@@ -42,6 +43,26 @@ struct TranscriptionServiceLocalAITests {
             "60 s cap and fixed local timeout"
         )
         try expectEqual(store.savedCount(), 3, "durable checkpoint used for canonical WAV")
+    }
+
+    /// The loop and the server's launch follow the same memory-based choice.
+    private static func loopAsksAsManyAtOnceAsTheServerHasSlots() throws {
+        for gigabytes: UInt64 in [8, 16] {
+            let memory = gigabytes * 1024 * 1024 * 1024
+            for model in LocalAIModelCatalog.transcriptionModels {
+                let execution = LocalAITranscriptionExecutionSnapshot.live(
+                    model: model,
+                    isReady: true,
+                    serverManager: LocalAIServerManager(),
+                    physicalMemory: memory
+                )
+                try expectEqual(
+                    execution?.transcribesTwoChunksAtOnce,
+                    model.serverSlotCount(physicalMemory: memory) == 2,
+                    "\(model.id) with \(gigabytes) GB"
+                )
+            }
+        }
     }
 
     /// Only a model whose server has two slots gets the next chunk early.

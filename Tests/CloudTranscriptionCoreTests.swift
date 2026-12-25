@@ -588,6 +588,7 @@ struct CloudTranscriptionCoreTests {
         defer { fixture.cleanup() }
         let events = EventRecorder()
         let store = TestCheckpointStore(events: events)
+        let firstStarted = Gate()
         let secondDone = Gate()
         let running = RunningCounter()
         let progress = ProgressRecorder()
@@ -595,7 +596,11 @@ struct CloudTranscriptionCoreTests {
             fixture, store: store, progress: { progress.append($0) }
         ) { index in
             await running.start()
-            if index == 0 { try await secondDone.wait() }
+            if index == 0 {
+                await firstStarted.open()
+                try await secondDone.wait()
+            }
+            if index == 1 { try await firstStarted.wait() }
             await events.append("done:\(index)")
             await running.stop()
             if index == 1 { await secondDone.open() }
@@ -727,12 +732,16 @@ struct CloudTranscriptionCoreTests {
         let fixture = try makeCoordinatorFixture()
         defer { fixture.cleanup() }
         let requests = IntegerRecorder()
+        let lastStarted = Gate()
         let store = TestCheckpointStore(checkpoint: CloudTranscriptionCheckpoint(
             identity: fixture.identity,
             completedRawTranscripts: ["zero"]
         ))
         let result = try await runLookAhead(fixture, store: store) { index in
             await requests.append(index)
+            // The first chunk left waits for the one after it.
+            if index == 1 { try await lastStarted.wait() }
+            if index == 2 { await lastStarted.open() }
             return ["zero", "one", "two"][index]
         }
         try expectEqual(result, "zero one two", "resumed text")
