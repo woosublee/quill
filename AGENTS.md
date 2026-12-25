@@ -164,8 +164,11 @@ otherwise.
   note's transcript and matched event
   (`MeetingSummarySource(transcript:calendarMatch:languageContext:)`, which
   imports `QuillNoteCore`), and summary editing (what counts as an empty row, dropping
-  empty rows, saving an edit, reverting to the original, keeping done
-  states, and keeping rows on a same-text regeneration).
+  empty rows, adding and removing rows, when New Item gives way to the row
+  being typed in, the save delay, what a saved summary that changed does to
+  the draft (`MeetingSummaryDraftUpdate`), saving an edit, reverting to the original, keeping done
+  states, and keeping rows on a same-text regeneration). Fields, focus, and
+  carets stay in each app.
   The attempt's on-screen details stay in `Sources/MeetingSummaryModels.swift`.
 - `Packages/QuillSummaryGenerationCore/`: how a meeting summary is made: the
   prompts, chunking (which, like cleanup, splits again any chunk whose
