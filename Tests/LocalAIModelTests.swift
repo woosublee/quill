@@ -155,7 +155,7 @@ struct LocalAIModelTests {
         assert(model.transcriptionRequestFormat == .qwen3ASRChatCompletions)
         assert(model.capabilities == LocalAIModelCatalog.qwen3ASR06B.capabilities)
         // About 3.0 GB resident; offered from 16 GB, like Gemma 4.
-        assert(model.approximateResidentRAMBytes == 3_500_000_000)
+        assert(model.approximateResidentRAMBytes == 4_000_000_000)
         assert(model.minimumPhysicalMemoryBytes == 16 * 1024 * 1024 * 1024)
     }
 
@@ -202,6 +202,13 @@ struct LocalAIModelTests {
         assert(model.minimumPhysicalMemoryBytes == 8 * 1024 * 1024 * 1024)
         assert(model.approximateResidentRAMBytes > model.approximateBytes)
         assert(model.serverArguments.isEmpty)
+        // Two pieces of a recording at once; a model that also writes text
+        // keeps its whole context for one request.
+        assert(LocalAIModelCatalog.all.filter { $0.serverSlotCount == 2 }.map(\.id)
+            == ["qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+        assert(LocalAIModelCatalog.all.allSatisfy {
+            $0.serverSlotCount == 1 || !$0.capabilities.supports(.meetingSummary)
+        })
     }
 
     private static func testGemmaModelMetadata() throws {

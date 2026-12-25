@@ -34,6 +34,7 @@ extension LocalAITranscriptionExecutionSnapshot {
                     cleanup: { prepared.cleanup() }
                 )
             },
+            transcribesTwoChunksAtOnce: model.serverSlotCount > 1,
             transcribeChunk: { chunkURL, languageCode, timeout in
                 do {
                     return try await serverManager.withBaseURL(for: model) { baseURL in

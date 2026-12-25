@@ -26,6 +26,12 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
     let runtime: LocalAIRuntime
     /// Extra `llama-server` arguments this model needs, appended after the shared ones.
     let serverArguments: [String]
+    /// Requests its server answers at once, each with the whole recommended
+    /// context. Two for a transcription-only model: a recording's next piece
+    /// runs beside the current one, about a third faster on a base M1 with the
+    /// same text and about 0.5 GB more memory. One for a model that also writes summaries, whose 16K
+    /// context would need twice the memory.
+    let serverSlotCount: Int
     /// Set when the model can transcribe audio; nil for text and vision models.
     let transcriptionRequestFormat: LocalASRRequestFormat?
     /// The model that took this one's place (#917). A replaced model stays
@@ -45,6 +51,7 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
         capabilities: AIModelCapabilities = AIModelCapabilityCatalog.qwenTextCapabilities,
         runtime: LocalAIRuntime = .textChat,
         serverArguments: [String] = [],
+        serverSlotCount: Int = 1,
         transcriptionRequestFormat: LocalASRRequestFormat? = nil,
         replacedByModelID: String? = nil
     ) {
@@ -58,6 +65,7 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
         self.capabilities = capabilities
         self.runtime = runtime
         self.serverArguments = serverArguments
+        self.serverSlotCount = serverSlotCount
         self.transcriptionRequestFormat = transcriptionRequestFormat
         self.replacedByModelID = replacedByModelID
     }
@@ -215,13 +223,13 @@ struct LocalAIModelCatalog {
                 checksumSHA256: "41a342b5e4c514e968cb756de6cd1b7be39eff43c44c57a2ef5fc6522e36603d"
             )
         ]],
-        // Measured about 1.6 GB resident with the projector loaded, for both
-        // file versions (llama.cpp b11046 and v1.1.1, 4K context, one slot);
-        // rounded up for headroom.
-        approximateResidentRAMBytes: 2_000_000_000,
+        // Measured about 2.1 GB resident with the projector loaded (two slots
+        // of 4K context; 1.6 GB with one); rounded up for headroom.
+        approximateResidentRAMBytes: 2_500_000_000,
         minimumPhysicalMemoryBytes: 8 * 1024 * 1024 * 1024,
         capabilities: AIModelCapabilityCatalog.qwen3ASRCapabilities,
         runtime: .visionChat(projectorArtifactFileName: "qwen3-asr-0.6b-mmproj-Q8_0.gguf"),
+        serverSlotCount: 2,
         transcriptionRequestFormat: .qwen3ASRChatCompletions
     )
 
@@ -247,13 +255,14 @@ struct LocalAIModelCatalog {
                 checksumSHA256: "24eaf9a96fa94fe36ed0c1de68d44cccdb3f2229ee614e5b1b5bab951bc37883"
             )
         ],
-        // Measured about 3.0 GB resident with the projector loaded (llama.cpp
-        // v1.1.1, 4K context, one slot); rounded up for headroom. 8 GB Macs
+        // Measured about 3.5 GB resident with the projector loaded (two slots
+        // of 4K context; 3.0 GB with one); rounded up for headroom. 8 GB Macs
         // keep 0.6B only.
-        approximateResidentRAMBytes: 3_500_000_000,
+        approximateResidentRAMBytes: 4_000_000_000,
         minimumPhysicalMemoryBytes: 16 * 1024 * 1024 * 1024,
         capabilities: AIModelCapabilityCatalog.qwen3ASRCapabilities,
         runtime: .visionChat(projectorArtifactFileName: "qwen3-asr-1.7b-mmproj-Q8_0.gguf"),
+        serverSlotCount: 2,
         transcriptionRequestFormat: .qwen3ASRChatCompletions
     )
 

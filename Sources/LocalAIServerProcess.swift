@@ -101,11 +101,11 @@ final class RealLocalAIServerProcess: LocalAIServerProcess {
             "--host", "127.0.0.1",
             "--port", String(port),
             "--model", modelURL.path,
-            "--ctx-size", String(contextSize),
-            // One slot keeps the whole context for each request; newer
-            // llama.cpp otherwise picks several slots and a RAM prompt cache
-            // of up to 8 GiB on top of the model.
-            "--parallel", "1",
+            // The slots share this, so each request keeps `contextSize`. Newer
+            // llama.cpp otherwise picks the slots itself and a RAM prompt
+            // cache of up to 8 GiB on top of the model.
+            "--ctx-size", String(contextSize * model.serverSlotCount),
+            "--parallel", String(model.serverSlotCount),
             "--cache-ram", "0",
             "--no-ui"
         ]

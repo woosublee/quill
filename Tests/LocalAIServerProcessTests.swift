@@ -8,6 +8,7 @@ struct LocalAIServerProcessTests {
         try testReservedPortCanBeRebound()
         try testRealProcessBuildsExpectedArguments()
         try testVisionProcessAddsValidatedProjectorArgument()
+        try testTwoSlotsKeepTheWholeContextEach()
         try testRealProcessReturnsBoundedRedactedDiagnostics()
         try testLateTerminationHandlerRunsExactlyOnceAfterFakeExits()
         try testRealProcessInitThrowsWhenRunnerMissing()
@@ -188,6 +189,36 @@ struct LocalAIServerProcessTests {
         let finalCallbackCount = callbackCount
         lock.unlock()
         assert(finalCallbackCount == 1)
+    }
+
+    /// Slots share the context, so two slots ask for twice the window.
+    private static func testTwoSlotsKeepTheWholeContextEach() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let runnerURL = directory.appendingPathComponent("fake-llama-server")
+        try "#!/bin/sh\nexit 0\n".write(to: runnerURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: runnerURL.path)
+        let modelURL = directory.appendingPathComponent("model.gguf")
+        FileManager.default.createFile(atPath: modelURL.path, contents: Data([1]))
+        let process = try RealLocalAIServerProcess(
+            runnerURL: runnerURL,
+            model: LocalAIModel(
+                id: "speech-model",
+                displayName: "Speech model",
+                description: "Test model",
+                artifacts: [artifact(named: "model.gguf")],
+                approximateResidentRAMBytes: 16,
+                serverSlotCount: 2
+            ),
+            modelURL: modelURL,
+            port: 51_235,
+            contextSize: 4096
+        )
+        let arguments = process.launchArguments
+        assert(arguments[arguments.firstIndex(of: "--parallel")! + 1] == "2")
+        assert(arguments[arguments.firstIndex(of: "--ctx-size")! + 1] == "8192")
+        try waitForProcessExit(process)
     }
 
     private static func textModel() -> LocalAIModel {

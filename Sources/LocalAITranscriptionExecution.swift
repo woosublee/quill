@@ -16,6 +16,8 @@ struct LocalAITranscriptionExecutionSnapshot: Sendable {
     let modelIsReady: @Sendable () -> Bool
     let prepareAudio:
         @Sendable (URL) async throws -> NativeWhisperExecutionSnapshot.PreparedAudio
+    /// The model's server answers two requests at once.
+    var transcribesTwoChunksAtOnce = false
     let transcribeChunk:
         @Sendable (_ chunkURL: URL, _ languageCode: String?, _ timeoutSeconds: TimeInterval) async throws -> String
 
