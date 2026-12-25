@@ -11344,6 +11344,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
                   let current = self.pipelineHistory.first(where: { $0.id == noteID }),
                   current.rawTranscript == storedRawTranscript,
                   current.postProcessedTranscript == storedEditedTranscript else { return }
+            // The note is already partly cleaned, and this cleanup failed or
+            // didn't run, so it has only the original text: keep the note and
+            // its warning.
+            if current.userIssueRecord?.keepsPartOfOriginal == true,
+               processing.prompt?.isEmpty != false { return }
             // Keep the note's raw transcript and audio; replace only the
             // cleaned text and its outcome.
             let replacement = PipelineHistoryTranscriptionReplacement(
@@ -14498,7 +14503,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let outcome: TranscriptProcessingOutcome = result.skippedDueToCooldown
                 ? .postProcessingSkippedCooldown
                 : .postProcessingSucceeded
-            return (result.transcript, outcome, result.prompt, nil, .succeeded)
+            return (result.transcript, outcome, result.prompt, result.userIssueRecord, .succeeded)
         } catch {
             let issue = postProcessingService.userIssue(for: error)
             os_log(

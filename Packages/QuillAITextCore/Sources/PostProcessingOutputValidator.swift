@@ -112,6 +112,23 @@ public struct PostProcessingOutputValidator {
             .joined(separator: " ")
     }
 
+    /// The numbers, identifiers, and vocabulary terms of `source` that
+    /// `output` lost, for asking about them again. A misheard form the person
+    /// asked to correct isn't one.
+    public static func missingProtectedAtoms(
+        source: String,
+        output: String,
+        vocabulary: [String],
+        correctionHeardForms: [String]
+    ) -> [String] {
+        ProtectedAtomScanner.missingAtoms(
+            from: source,
+            in: output,
+            vocabulary: vocabulary,
+            exempting: Set(correctionHeardForms.map { $0.lowercased() })
+        )
+    }
+
     public func validate(
         source: String,
         output: String,
@@ -140,7 +157,12 @@ public struct PostProcessingOutputValidator {
             from: source,
             vocabulary: vocabulary
         ).filter { !heardForms.contains($0.lowercased()) }
-        if sourceProtectedAtoms.contains(where: { !trimmedOutput.contains($0) }) {
+        guard Self.missingProtectedAtoms(
+            source: source,
+            output: trimmedOutput,
+            vocabulary: vocabulary,
+            correctionHeardForms: correctionHeardForms
+        ).isEmpty else {
             return .failure(.protectedAtomMissing)
         }
 
@@ -162,7 +184,7 @@ public struct PostProcessingOutputValidator {
             }
         }
 
-        if isDisproportionatelyCollapsed(source: source, output: trimmedOutput) {
+        if Self.isDisproportionatelyCollapsed(source: source, output: trimmedOutput) {
             return .failure(.disproportionateCollapse)
         }
         return .success(trimmedOutput)
@@ -202,13 +224,18 @@ public struct PostProcessingOutputValidator {
         ) != nil
     }
 
-    private func isDisproportionatelyCollapsed(source: String, output: String) -> Bool {
-        let sourceProseCount = proseCharacterCount(in: source)
-        guard sourceProseCount >= 240 else { return false }
-        return proseCharacterCount(in: output) * 6 < sourceProseCount
+    /// Whether the text is long enough to tell a collapsed output from a
+    /// transcript that was mostly filler.
+    static func isLongEnoughToJudgeCollapse(_ source: String) -> Bool {
+        proseCharacterCount(in: source) >= 240
     }
 
-    private func proseCharacterCount(in text: String) -> Int {
+    static func isDisproportionatelyCollapsed(source: String, output: String) -> Bool {
+        isLongEnoughToJudgeCollapse(source)
+            && proseCharacterCount(in: output) * 6 < proseCharacterCount(in: source)
+    }
+
+    private static func proseCharacterCount(in text: String) -> Int {
         text.unicodeScalars.reduce(into: 0) { count, scalar in
             if CharacterSet.letters.contains(scalar) || CharacterSet.decimalDigits.contains(scalar) {
                 count += 1
