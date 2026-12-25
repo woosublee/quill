@@ -32,6 +32,8 @@ struct FullSourceAppStateTestRunner {
             try await AppStateNoteSyncTests.main()
             try AppStateCalendarMatchTests.main()
             try await AppStateNoteWorkTests.main()
+            try await SetupControllerTests.main()
+            try await SyncTurnOnTests.main()
         }
     }
 

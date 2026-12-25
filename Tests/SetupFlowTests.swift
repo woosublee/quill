@@ -16,18 +16,24 @@ struct SetupFlowTests {
         try testAccessibilityPermissionIsOptional()
         testNotificationAuthorizationGrantedStates()
         testNotificationActionTitles()
-        try testSetupContainsExactlyFiveScrollableSteps()
+        try testStepsFollowWhatWasChosen()
+        try testMicrophoneStepAsksOnlyForWhatIsNeeded()
+        testMacAudioIsRequiredOnlyToRecordIt()
+        testOtherStepsNeeds()
         try testSetupWindowIsResizable()
         try testSetupCompletionSharesPostSetupInitializationWithLaunch()
         try testNativeWhisperDownloadDoesNotLockProcessing()
+        try testNothingAppliesBeforeContinue()
         try testShortcutStepConfiguresHoldAndToggle()
-        try testLocalAIModelCardIsKeyboardAndVoiceOverSelectable()
+        try testChoicesAreKeyboardAndVoiceOverSelectable()
         try testStepChangesMoveVoiceOverToHeading()
         try testPermissionGrantsAreAnnounced()
         testSavedProgressRoundTrips()
         testResumeStopsAtTheFirstBlockedStep()
+        testProgressSavedByTheOldSetupIsRead()
         try testSetupSavesAndRestoresProgress()
         try testConnectionsStartOffAndExistingUsersSeeThemOnce()
+        try testEveryStepStringIsTranslated()
         print("SetupFlowTests passed")
     }
 
@@ -185,43 +191,49 @@ struct SetupFlowTests {
     }
 
     private static func testProcessingOffersRecordOnlyAlongsideLocalAndAPI() throws {
-        let source = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
-        let processing = sourceBlock(
-            in: source,
-            from: "var processingStep: some View",
-            to: "\n    private var localProcessingDetails"
-        )
+        let choices = try choicesSource()
 
-        assert(processing.contains("location: .recordOnly"))
-        assert(processing.contains("title: \"Record only\""))
-        assert(processing.contains("location: .onThisMac"))
-        assert(processing.contains("location: .apiProvider"))
-        assert(
-            !source.contains("case .recordOnly:\n                return true"),
-            "Record-only must require an explicit audio source before continuing."
-        )
+        assert(choices.contains("row(\"Apple Speech\""))
+        assert(choices.contains("model: .nativeWhisper)"))
+        assert(choices.contains("model: .localAIModel(id: model.id))"))
+        assert(choices.contains("row(\"My API key\""))
+        assert(choices.contains("row(\"Record only\""))
+        assert(choices.contains("location: .recordOnly"))
+        assert(choices.contains("location: .onThisMac"))
+        assert(choices.contains("location: .apiProvider"))
+        // Only the models this Mac has the memory for.
+        assert(choices.contains("appState.localAITranscriptionChoices"))
+        // What to record is picked where Record only is, never assumed.
+        assert(choices.contains("controller.recordOnlyAudioSource = source"))
+        var situation = SetupFlow.Situation()
+        situation.processingLocation = .recordOnly
+        assert(!SetupFlow.canContinue(from: .transcribe, in: situation), "Record only needs an audio source first")
+        for source in AudioRecordingSource.allCases {
+            situation.recordOnlySource = source
+            assert(SetupFlow.canContinue(from: .transcribe, in: situation))
+        }
+        situation.processingLocation = nil
+        assert(!SetupFlow.canContinue(from: .transcribe, in: situation))
     }
 
     private static func testAccessibilityPermissionIsOptional() throws {
-        let source = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
-        let permissions = sourceBlock(
-            in: source,
-            from: "var permissionsStep: some View",
-            to: "\n    var shortcutStep: some View"
-        )
-        let required = sourceBlock(
-            in: permissions,
-            from: "Text(\"Required\")",
-            to: "Text(\"Optional\")"
-        )
-        let optional = sourceBlock(
-            in: permissions,
-            from: "Text(\"Optional\")",
-            to: "\n        .onAppear"
-        )
-
-        assert(!required.contains("title: \"Accessibility\""))
-        assert(optional.contains("title: \"Accessibility\""))
+        let presets: [SetupFlow.ProcessingPreset] = [
+            .recordOnly, .localAppleSpeech, .localNativeWhisper, .localAIModel(id: "m"), .apiStandard,
+        ]
+        for preset in presets {
+            for source in AudioRecordingSource.allCases {
+                assert(!SetupFlow.requiredPermissions(for: preset, audioSource: source).contains(.accessibility))
+            }
+        }
+        let situation = SetupFlow.Situation(processingLocation: .onThisMac)
+        assert(SetupFlow.steps(in: situation).contains(.paste))
+        assert(SetupFlow.canSkip(.paste, in: situation))
+        assert(SetupFlow.canContinue(from: .paste, in: situation))
+        let view = try source("Sources/SetupView.swift")
+        assert(view.contains("if controller.isPasteReady { return continueAction }"))
+        assert(view.contains("controller.requestPaste()"))
+        let text = try source("Sources/SetupController.swift")
+        assert(text.contains("requestAccessibility: { appState.openAccessibilitySettings() }"))
     }
 
     private static func testNotificationAuthorizationGrantedStates() {
@@ -232,49 +244,157 @@ struct SetupFlowTests {
     }
 
     private static func testNotificationActionTitles() {
-        assert(SetupFlow.notificationPermissionActionTitle(for: .notDetermined) == "Grant Access")
+        assert(SetupFlow.notificationPermissionActionTitle(for: .notDetermined) == "Allow Notifications")
         assert(SetupFlow.notificationPermissionActionTitle(for: .denied) == "Open Settings")
     }
 
-    private static func testSetupContainsExactlyFiveScrollableSteps() throws {
-        let source = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
-        let stepBlock = sourceBlock(
-            in: source,
-            from: "private enum SetupStep",
-            to: "\n\n    @State"
-        )
+    private static func testStepsFollowWhatWasChosen() throws {
+        var situation = SetupFlow.Situation(processingLocation: .onThisMac)
+        situation.isSyncAvailable = true
+        assert(SetupFlow.steps(in: situation) == [
+            .welcome, .transcribe, .microphone, .macAudio, .paste, .calendar, .sync, .shortcut, .ready,
+        ])
+        assert(SetupFlow.dots(at: .macAudio, in: situation) == (2, 8))
+        assert(SetupFlow.dots(at: .ready, in: situation) == (7, 8))
 
-        for expected in ["welcome", "processing", "permissions", "connections", "shortcut", "ready"] {
-            assert(stepBlock.contains("case \(expected)"), "Missing setup step: \(expected)")
+        // Reminders are asked about only once a calendar is connected, on
+        // the calendar's dot.
+        situation.isCalendarConnected = true
+        assert(SetupFlow.step(after: .calendar, in: situation) == .reminders)
+        assert(SetupFlow.dots(at: .reminders, in: situation) == (4, 8))
+        situation.isCalendarConnected = false
+        assert(SetupFlow.step(after: .calendar, in: situation) == .sync)
+
+        // No sync step where sync can't be turned on.
+        situation.isSyncAvailable = false
+        assert(!SetupFlow.steps(in: situation).contains(.sync))
+        assert(SetupFlow.step(after: .calendar, in: situation) == .shortcut)
+        assert(SetupFlow.dots(at: .ready, in: situation) == (6, 7))
+
+        // The key and the download share the dot of the choice they are for.
+        situation.processingLocation = .apiProvider
+        assert(SetupFlow.step(after: .transcribe, in: situation) == .apiKey)
+        assert(SetupFlow.dots(at: .apiKey, in: situation) == (1, 7))
+        situation.processingLocation = .onThisMac
+        situation.showsDownload = true
+        assert(SetupFlow.step(after: .transcribe, in: situation) == .download)
+        // One that just finished may have left the list while on screen.
+        situation.showsDownload = false
+        assert(SetupFlow.step(after: .download, in: situation) == .microphone)
+        assert(SetupFlow.step(before: .download, in: situation) == .transcribe)
+        assert(SetupFlow.step(before: .welcome, in: situation) == nil)
+        assert(SetupFlow.step(after: .ready, in: situation) == nil)
+
+        // Recording only system audio needs no microphone step.
+        situation.processingLocation = .recordOnly
+        situation.recordOnlySource = .systemAudio
+        assert(SetupFlow.step(after: .transcribe, in: situation) == .macAudio)
+
+        let view = try source("Sources/SetupView.swift")
+        assert(view.contains("ScrollView"))
+        // AI tools left setup; Settings has them (#1029).
+        assert(!view.contains("wantsMCP") && !view.contains("mcpDisclosure"))
+        for removed in ["skipAPIKeyForLocalOnly", "SetupProviderSettingsSheet", "testTranscriptionStep"] {
+            assert(!view.contains(removed))
         }
-        for removed in [
-            "apiKey", "micPermission", "speechRecognition", "accessibility",
-            "screenRecording", "notifications", "holdShortcut", "toggleShortcut",
-            "copyAgainShortcut", "commandMode", "overlayStyle", "vocabulary",
-            "launchAtLogin", "testTranscription"
-        ] {
-            assert(!stepBlock.contains("case \(removed)"), "Legacy setup step remains: \(removed)")
+    }
+
+    private static func testMicrophoneStepAsksOnlyForWhatIsNeeded() throws {
+        var situation = SetupFlow.Situation(processingLocation: .onThisMac)
+        assert(situation.microphoneStepPermissions == [.microphone, .speechRecognition])
+        situation.granted = [.microphone]
+        assert(!SetupFlow.canContinue(from: .microphone, in: situation))
+        situation.granted = [.microphone, .speechRecognition]
+        assert(SetupFlow.canContinue(from: .microphone, in: situation))
+
+        // Apple Speech transcribes while a model downloads, so it needs its
+        // permission until then.
+        situation.localModel = .nativeWhisper
+        situation.isModelReady = false
+        assert(situation.preset == .localAppleSpeech)
+        assert(situation.microphoneStepPermissions == [.microphone, .speechRecognition])
+        situation.isModelReady = true
+        assert(situation.preset == .localNativeWhisper)
+        assert(situation.microphoneStepPermissions == [.microphone])
+
+        // A way on only once everything missing was refused.
+        situation = SetupFlow.Situation(processingLocation: .onThisMac)
+        assert(!SetupFlow.canContinueWithoutPermission(in: situation))
+        situation.refused = [.microphone]
+        assert(!SetupFlow.canContinueWithoutPermission(in: situation), "Speech Recognition wasn't asked for yet")
+        situation.granted = [.speechRecognition]
+        assert(SetupFlow.canContinueWithoutPermission(in: situation))
+        assert(!SetupFlow.canContinue(from: .microphone, in: situation))
+        situation.waived = [.microphone]
+        assert(SetupFlow.canContinue(from: .microphone, in: situation))
+        assert(SetupFlow.canContinue(from: .ready, in: situation), "What was given up on purpose doesn't come back at the end")
+        situation.granted = [.microphone, .speechRecognition]
+        assert(!SetupFlow.canContinueWithoutPermission(in: situation))
+    }
+
+    private static func testMacAudioIsRequiredOnlyToRecordIt() {
+        var situation = SetupFlow.Situation(processingLocation: .onThisMac)
+        assert(SetupFlow.canSkip(.macAudio, in: situation))
+        assert(SetupFlow.canContinue(from: .macAudio, in: situation))
+        situation.processingLocation = .recordOnly
+        situation.recordOnlySource = .microphone
+        assert(SetupFlow.canSkip(.macAudio, in: situation))
+        for source in [AudioRecordingSource.systemAudio, .microphoneAndSystemAudio] {
+            situation.recordOnlySource = source
+            situation.granted = [.microphone]
+            assert(!SetupFlow.canSkip(.macAudio, in: situation))
+            assert(!SetupFlow.canContinue(from: .macAudio, in: situation))
+            // No way around it, refused or not.
+            situation.refused = [.screenRecording]
+            situation.waived = [.screenRecording]
+            assert(!SetupFlow.canContinue(from: .macAudio, in: situation))
+            assert(SetupFlow.blockedStep(in: situation) == .macAudio)
+            situation.granted.insert(.screenRecording)
+            assert(SetupFlow.canContinue(from: .macAudio, in: situation))
+            assert(SetupFlow.blockedStep(in: situation) == nil)
+            situation.refused = []
+            situation.waived = []
         }
-        assert(stepBlock.components(separatedBy: "case ").count - 1 == 6)
-        // #530: Connections and Sync sits between Permissions and Shortcut.
-        assert(stepBlock.contains("case permissions\n        case connections\n        case shortcut"))
-        assert(source.contains("ScrollView"))
-        assert(!source.contains("skipAPIKeyForLocalOnly"))
-        assert(!source.contains("SetupProviderSettingsSheet"))
-        assert(!source.contains("testTranscriptionStep"))
+    }
+
+    private static func testOtherStepsNeeds() {
+        var situation = SetupFlow.Situation(processingLocation: .apiProvider)
+        assert(!SetupFlow.canContinue(from: .apiKey, in: situation))
+        situation.isAPIKeyValidated = true
+        assert(SetupFlow.canContinue(from: .apiKey, in: situation))
+        situation.isValidatingKey = true
+        assert(!SetupFlow.canContinue(from: .apiKey, in: situation))
+
+        assert(SetupFlow.canContinue(from: .shortcut, in: situation))
+        situation.isCapturingShortcut = true
+        assert(!SetupFlow.canContinue(from: .shortcut, in: situation))
+        situation.isCapturingShortcut = false
+        situation.hasRecordingShortcut = false
+        assert(!SetupFlow.canContinue(from: .shortcut, in: situation), "One shortcut stays on")
+
+        assert(SetupFlow.canContinue(from: .sync, in: situation))
+        situation.isTurningOnSync = true
+        assert(!SetupFlow.canContinue(from: .sync, in: situation))
+        for step in [SetupFlow.Step.calendar, .reminders, .sync, .paste] {
+            assert(SetupFlow.canSkip(step, in: situation))
+        }
+        for step in [SetupFlow.Step.welcome, .transcribe, .apiKey, .download, .microphone, .shortcut, .ready] {
+            assert(!SetupFlow.canSkip(step, in: situation))
+        }
     }
 
     private static func testSetupWindowIsResizable() throws {
         let source = try String(contentsOfFile: "Sources/AppDelegate.swift", encoding: .utf8)
         let setupWindow = sourceBlock(
             in: source,
-            from: "func showSetupWindow()",
+            from: "private func makeSetupWindow(",
             to: "\n\n    @MainActor\n    func completeSetup()"
         )
 
-        assert(setupWindow.contains("width: 780, height: 720"))
+        assert(setupWindow.contains("let window = makeSetupWindow(setupView)"))
+        assert(setupWindow.contains("width: 640, height: 720"))
         assert(setupWindow.contains(".resizable"))
-        assert(setupWindow.contains("window.minSize = NSSize(width: 620, height: 600)"))
+        assert(setupWindow.contains("window.minSize = SetupView.minSize"))
         assert(!setupWindow.contains("window.delegate = setupWindowDelegate"))
         assert(!source.contains("private final class SetupWindowDelegate"))
         assert(!source.contains("cancelNativeWhisperInstallForSetupClose()"))
@@ -324,15 +444,20 @@ struct SetupFlowTests {
         assert(frontBody.contains("deminiaturize(nil)"))
         let showSetupBody = sourceBlock(
             in: source,
-            from: "func showSetupWindow() {",
+            from: "func showSetupWindow(isRerun: Bool = false) {",
             to: "private func frontOpenSetupWindow("
         )
         assert(showSetupBody.contains("isSetupWindowOpen = true"))
         assert(showSetupBody.contains("self.isSetupWindowOpen = false"))
+        // Closing the window ends its work, and a re-run that Quill was quit
+        // in the middle of is one again (what both do: SetupControllerTests).
+        assert(showSetupBody.contains("controller.stop(whenClosing: window)"))
+        assert(showSetupBody.contains("isRerun || UserDefaults.standard.bool(forKey: SetupFlow.rerunKey)"))
+        assert(showSetupBody.contains("if isRerun {\n            shouldRestoreAfterSetupWindowClose = true"))
         let handleShowSetupBody = sourceBlock(
             in: source,
             from: "@objc func handleShowSetup() {",
-            to: "showSetupWindow()"
+            to: "showSetupWindow(isRerun: wasCompleted)"
         )
         assert(handleShowSetupBody.contains("if frontOpenSetupWindow() { return }"))
         assert(!reopenBody.contains("showSettingsWindow()"))
@@ -403,48 +528,70 @@ struct SetupFlowTests {
     }
 
     private static func testNativeWhisperDownloadDoesNotLockProcessing() throws {
-        let source = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
-        let processing = sourceBlock(
-            in: source,
-            from: "var processingStep: some View",
-            to: "\n    var permissionsStep: some View"
-        )
-        let continueGate = sourceBlock(
-            in: source,
-            from: "private var canContinueFromCurrentStep: Bool",
-            to: "\n    private var processingSummary"
-        )
+        let controller = try source("Sources/SetupController.swift")
+        // What Continue applies and starts, and when an earlier download
+        // stops taking over, is in SetupControllerTests.
+        assert(controller.contains("case .nativeWhisper: appState.installNativeWhisperModel()"))
+        assert(controller.contains("case .localAIModel(let id): appState.selectLocalAITranscriptionModel(id)"))
+        // Another choice keeps an earlier download from taking over.
+        let live = sourceBlock(in: controller, from: "forgetPendingModel: {", to: "pendingModel: {")
+        assert(live.contains("appState.cancelNativeWhisperAutoSelection()"))
+        assert(live.contains("appState.cancelLocalAITranscriptionAutoSelection()"))
 
-        assert(!processing.contains("guard !appState.isInstallingNativeWhisper"))
-        assert(!processing.contains(".disabled(appState.isInstallingNativeWhisper)"))
-        assert(processing.contains("appState.cancelNativeWhisperAutoSelection()"))
-        assert(processing.contains("localModel = .appleSpeech"))
-        assert(continueGate.contains("case .localAppleSpeech:\n                return true"))
-        assert(!continueGate.contains("return !appState.isInstallingNativeWhisper"))
-        assert(source.contains("Whisper is downloading and will become active when ready."))
+        var situation = SetupFlow.Situation(processingLocation: .onThisMac, localModel: .nativeWhisper)
+        situation.isModelReady = false
+        situation.showsDownload = true
+        assert(SetupFlow.canContinue(from: .transcribe, in: situation))
+        assert(SetupFlow.canContinue(from: .download, in: situation))
+        situation.granted = [.microphone, .speechRecognition]
+        assert(SetupFlow.canContinue(from: .ready, in: situation), "Setup can finish while it downloads")
+    }
+
+    /// Choosing in the list changes nothing in the app, and a key is saved
+    /// only after its check and the consent to its provider.
+    private static func testNothingAppliesBeforeContinue() throws {
+        let choices = try choicesSource()
+        assert(!choices.contains("applyPreset") && !choices.contains("startDownload") && !choices.contains("appState.select"))
+        let controller = try source("Sources/SetupController.swift")
+        let validate = sourceBlock(in: controller, from: "private func validateAPIKey()", to: "// MARK: Permissions")
+        let consent = validate.range(of: "CloudConsentRequest.applying(")
+        let save = validate.range(of: "appState.apiKey = key")
+        assert(consent != nil && save != nil && consent!.lowerBound < save!.lowerBound)
+        assert(controller.components(separatedBy: "appState.apiKey = key").count == 2, "the key is saved in one place")
+        assert(validate.contains("guard result == .valid else {"))
+        assert(validate.contains("guard cloudConsentRequest == nil else { return }"))
+        let confirm = sourceBlock(in: controller, from: "func confirmTranscription()", to: "private func apply(_ preset")
+        assert(confirm.contains("if preset != .apiStandard, !isChoiceUnchanged {"), "the API preset waits for its key")
+        let text = try source("Sources/SetupView.swift")
+        assert(text.contains(".cloudConsentSheet($controller.cloudConsentRequest, appState: appState)"))
     }
 
     private static func testShortcutStepConfiguresHoldAndToggle() throws {
-        let source = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
-        let shortcut = sourceBlock(
-            in: source,
-            from: "var shortcutStep: some View",
-            to: "\n    var readyStep: some View"
-        )
-        let gate = sourceBlock(
-            in: source,
-            from: "private var canContinueFromCurrentStep: Bool",
-            to: "\n    private var processingSummary"
-        )
+        let steps = try source("Sources/SetupStepViews.swift")
+        let shortcut = sourceBlock(in: steps, from: "struct SetupShortcutCards: View {", to: "struct SetupSummary: View {")
 
         assert(shortcut.contains("role: .hold"))
         assert(shortcut.contains("role: .toggle"))
+        assert(shortcut.contains("ShortcutRoleSection("))
         assert(shortcut.contains("appState.setShortcut(binding, for: .hold)"))
         assert(shortcut.contains("appState.setShortcut(binding, for: .toggle)"))
         assert(shortcut.contains("Enable at least one recording shortcut to continue."))
+        assert(shortcut.contains(".usesFnKey"))
         assert(!shortcut.contains("role: .copyAgain"))
         assert(!shortcut.contains("RecordingCancelShortcutSection"))
-        assert(gate.contains("appState.hasEnabledHoldShortcut || appState.hasEnabledToggleShortcut"))
+        // Return and Esc end a key being recorded, not the sheet, and
+        // closing it always ends the recording.
+        assert(shortcut.contains(".disabled(controller.isCapturingShortcut)"))
+        assert(shortcut.contains("controller.isCapturingHoldShortcut = false\n            controller.isCapturingToggleShortcut = false"))
+        let controller = try source("Sources/SetupController.swift")
+        assert(controller.contains("appState.hasEnabledHoldShortcut || appState.hasEnabledToggleShortcut"))
+        // The app's own shortcuts stay quiet meanwhile, and come back.
+        let view = try source("Sources/SetupView.swift")
+        let capture = sourceBlock(in: view, from: ".onChange(of: controller.isCapturingShortcut)", to: ".onChange(of: controller.isSyncOn")
+        assert(capture.contains("appState.suspendHotkeyMonitoringForShortcutCapture()"))
+        assert(capture.contains("appState.resumeHotkeyMonitoringAfterShortcutCapture()"))
+        let stop = sourceBlock(in: controller, from: "func stop() {", to: "func goForward()")
+        assert(stop.contains("appState.resumeHotkeyMonitoringAfterShortcutCapture()"))
 
         // #517: pickers list every non-custom selection, not only presets.
         let components = try String(contentsOfFile: "Sources/ShortcutComponents.swift", encoding: .utf8)
@@ -455,74 +602,41 @@ struct SetupFlowTests {
         assert(menuBar.contains(".disabled(binding.conflicts(with: appState.toggleShortcut))"))
         assert(menuBar.contains(".disabled(binding.conflicts(with: appState.holdShortcut))"))
 
-        assert(source.contains("Hold %@ to record"))
-        assert(source.contains("Tap %@ to start and stop"))
+        assert(steps.contains("Hold down %@"))
+        assert(steps.contains("Press %@"))
     }
 
-    /// #392: a ready Local AI model card must be a real button, not a
-    /// tap-only view, and keep its mouse look via an unstyled button style.
-    private static func testLocalAIModelCardIsKeyboardAndVoiceOverSelectable() throws {
-        let source = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
-        let card = sourceBlock(
-            in: source,
-            from: "private func localAITranscriptionCard(",
-            to: "\n    private func localAITranscriptionCardContent("
-        )
-        assert(!card.contains("onTapGesture"), "Local AI card must not rely on a tap gesture for selection")
-        assert(card.contains("Button {\n                    localModel = .localAIModel(id: model.id)"))
-        assert(card.contains(".buttonStyle(SetupUnstyledCardButtonStyle())"))
-        // The download-finished handler sits on a stable container, not a
-        // Group, so it can't miss the model ID change when the card turns
-        // into a button.
-        assert(!card.contains("Group {"))
-        assert(card.contains("VStack(spacing: 0) {"))
-        assert(card.contains(".onChange(of: appState.localAITranscriptionModelID) { selectedID in"))
-        assert(card.contains(".accessibilityValue(isSelected ? Text(\"Selected\") : Text(\"Not selected\"))"))
-
-        let content = sourceBlock(
-            in: source,
-            from: "private func localAITranscriptionCardContent(",
-            to: "\n    private func focusStepTitleForVoiceOver("
-        )
-        assert(!content.contains("onTapGesture"))
-        assert(content.contains("Button(\"Download\")"), "Download stays a separate control")
-        assert(content.contains("\"circle\")\n                .foregroundStyle(isSelected ? Color.accentColor : .secondary)\n                .accessibilityHidden(true)"))
-
-        let style = sourceBlock(
-            in: source,
-            from: "private struct SetupUnstyledCardButtonStyle: ButtonStyle {",
-            to: "\n}\n"
-        )
-        assert(style.contains("configuration.label\n"), "Card button style must render the label unchanged")
-        assert(!style.contains("isPressed") && !style.contains("opacity"), "No pressed effect for mouse users")
+    /// #392: every choice, models included, is a real button that says
+    /// whether it is chosen, not a tap-only view.
+    private static func testChoicesAreKeyboardAndVoiceOverSelectable() throws {
+        let choices = try choicesSource()
+        assert(!choices.contains("onTapGesture"), "a choice must not rely on a tap gesture")
+        assert(choices.contains("return Button {\n            controller.processingLocation = location"))
+        assert(choices.contains(".accessibilityValue(isSelected ? Text(\"Selected\") : Text(\"Not selected\"))"))
+        assert(choices.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
+        let components = try source("Sources/SetupComponents.swift")
+        let check = sourceBlock(in: components, from: "struct SetupCheck: View {", to: "struct SetupCardBackground")
+        assert(check.contains(".accessibilityHidden(true)"))
+        // The pictures say nothing new.
+        for file in ["Sources/SetupScenes.swift", "Sources/SetupSyncDevices.swift"] {
+            let text = try source(file)
+            assert(text.contains(".accessibilityHidden(true)"))
+        }
     }
 
     /// #392: Back and Continue move VoiceOver to the new step heading.
     private static func testStepChangesMoveVoiceOverToHeading() throws {
-        let source = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
-        assert(source.contains("@AccessibilityFocusState private var isStepTitleFocused: Bool"))
-
-        let header = sourceBlock(
-            in: source,
-            from: "private func stepHeader(",
-            to: "\n    private func processingChoiceCard("
-        )
+        let view = try source("Sources/SetupView.swift")
+        assert(view.contains("@AccessibilityFocusState private var isStepTitleFocused: Bool"))
+        // Every step's title is the same heading.
+        let header = sourceBlock(in: view, from: "private func stepHeader(", to: "\n    private var allowed")
         assert(header.contains(".accessibilityAddTraits(.isHeader)"))
         assert(header.contains(".accessibilityFocused($isStepTitleFocused)"))
-
-        let welcome = sourceBlock(in: source, from: "var welcomeStep: some View", to: "\n    var processingStep")
-        assert(welcome.contains(".accessibilityAddTraits(.isHeader)"))
-        assert(welcome.contains(".accessibilityFocused($isStepTitleFocused)"))
-
-        let stepChange = sourceBlock(
-            in: source,
-            from: ".onChange(of: currentStep) { step in",
-            to: "\n        .onChange(of: micPermissionGranted)"
-        )
-        assert(stepChange.contains("focusStepTitleForVoiceOver()"))
-
+        let page = sourceBlock(in: view, from: "private func page<", to: "private func stepHeader(")
+        assert(page.contains("stepHeader(title: title, detail: detail)"))
+        assert(view.contains(".onChange(of: step) { _ in focusStepTitleForVoiceOver() }"))
         let focus = sourceBlock(
-            in: source,
+            in: view,
             from: "private func focusStepTitleForVoiceOver()",
             to: "\n    private func announcePermissionGranted("
         )
@@ -530,32 +644,34 @@ struct SetupFlowTests {
             focus.contains("guard NSWorkspace.shared.isVoiceOverEnabled else { return }"),
             "Focus moves only when VoiceOver is running"
         )
+        // Return presses the step's button.
+        assert(view.contains(".keyboardShortcut(.defaultAction)"))
     }
 
     /// #392: permissions granted during setup are announced without any
     /// visible change, and not twice while the permission guide is open.
     private static func testPermissionGrantsAreAnnounced() throws {
-        let source = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
-        for (value, message) in [
-            ("micPermissionGranted", "Microphone access granted"),
-            ("accessibilityGranted", "Accessibility access granted"),
-            ("appState.hasSpeechRecognitionPermission", "Speech Recognition access granted"),
-            ("appState.hasScreenRecordingPermission", "Screen & System Audio Recording access granted"),
-            ("notificationAuthorizationGranted", "Notifications allowed")
+        let view = try source("Sources/SetupView.swift")
+        for (value, step, message) in [
+            ("controller.microphone == .granted", "microphone", "Microphone access granted"),
+            ("controller.accessibilityGranted", "paste", "Accessibility access granted"),
+            ("appState.hasSpeechRecognitionPermission", "microphone", "Speech Recognition access granted"),
+            ("appState.hasScreenRecordingPermission", "macAudio", "Screen & System Audio Recording access granted"),
+            ("controller.notificationsAllowed", "reminders", "Notifications allowed")
         ] {
             assert(
-                source.contains(".onChange(of: \(value)) { granted in\n            announcePermissionGranted(granted, \"\(message)\")"),
+                view.contains(".onChange(of: \(value)) { granted in\n            announcePermissionGranted(granted, at: .\(step), \"\(message)\")"),
                 "Missing announcement for \(value)"
             )
         }
-
-        let announce = sourceBlock(
-            in: source,
-            from: "private func announcePermissionGranted(",
-            to: "\n    private func handleNativeWhisperStatusChange("
-        )
-        assert(announce.contains("guard granted, currentStep == .permissions, !appState.isPermissionGuidePresented"))
+        let announce = sourceBlock(in: view, from: "private func announcePermissionGranted(", to: "private struct SetupSyncAlerts")
+        assert(announce.contains("guard granted, step == permissionStep, !appState.isPermissionGuidePresented"))
         assert(announce.contains("notification: .announcementRequested"))
+        // Grants made in System Settings are noticed while a step waits.
+        let controller = try source("Sources/SetupController.swift")
+        let show = sourceBlock(in: controller, from: "private func show(_ next", to: "// MARK: How to transcribe")
+        assert(show.contains("case .microphone, .macAudio, .paste, .reminders:\n            refreshPermissionStatuses()\n            startPermissionPolling()"))
+        assert(show.contains("permissionTimer?.invalidate()"))
     }
 
     /// #516: Screen Recording relaunches Quill mid-setup; the choices
@@ -569,10 +685,11 @@ struct SetupFlowTests {
         assert(SetupFlow.loadSavedProgress(from: defaults) == nil)
 
         let progress = SetupFlow.SavedProgress(
-            step: 2,
+            step: .macAudio,
             processingLocation: .recordOnly,
             localModel: .localAIModel(id: "synthetic-model"),
             recordOnlyAudioSourceID: AudioRecordingSource.systemAudio.id,
+            waivedPermissions: [.microphone],
             savedAt: Date(timeIntervalSince1970: 1_000_000)
         )
         SetupFlow.saveProgress(progress, to: defaults)
@@ -587,7 +704,7 @@ struct SetupFlowTests {
         assert(SetupFlow.loadSavedProgress(from: defaults) == nil)
 
         let unknownSource = SetupFlow.SavedProgress(
-            step: 1,
+            step: .transcribe,
             processingLocation: .onThisMac,
             localModel: .appleSpeech,
             recordOnlyAudioSourceID: "unknown",
@@ -604,38 +721,98 @@ struct SetupFlowTests {
     }
 
     private static func testResumeStopsAtTheFirstBlockedStep() {
-        assert(SetupFlow.resumeStep(savedStep: 3, lastStep: 4) { _ in true } == 3)
-        assert(SetupFlow.resumeStep(savedStep: 3, lastStep: 4) { $0 != 1 } == 1)
-        assert(SetupFlow.resumeStep(savedStep: 0, lastStep: 4) { _ in false } == 0)
-        assert(SetupFlow.resumeStep(savedStep: 4, lastStep: 4) { _ in false } == 0)
-        // A step past the last one, from another build, stops at the last.
-        assert(SetupFlow.resumeStep(savedStep: 9, lastStep: 4) { _ in true } == 4)
+        var situation = SetupFlow.Situation(processingLocation: .onThisMac)
+        situation.granted = [.microphone, .speechRecognition, .screenRecording]
+        assert(SetupFlow.resumeStep(savedStep: .macAudio, in: situation) == .macAudio)
+        assert(SetupFlow.resumeStep(savedStep: .shortcut, in: situation) == .shortcut)
+        assert(SetupFlow.resumeStep(savedStep: .welcome, in: situation) == .welcome)
+        // A permission taken back meanwhile.
+        situation.granted = [.screenRecording]
+        assert(SetupFlow.resumeStep(savedStep: .macAudio, in: situation) == .microphone)
+        // Unless it had been given up on purpose.
+        situation.waived = [.microphone, .speechRecognition]
+        assert(SetupFlow.resumeStep(savedStep: .macAudio, in: situation) == .macAudio)
+        // A choice that didn't come back.
+        situation.processingLocation = nil
+        assert(SetupFlow.resumeStep(savedStep: .macAudio, in: situation) == .transcribe)
+        // The key was checked before the relaunch and isn't kept, so it
+        // isn't asked for again.
+        situation.processingLocation = .apiProvider
+        situation.granted = [.microphone]
+        assert(SetupFlow.resumeStep(savedStep: .macAudio, in: situation) == .macAudio)
+        // A step that isn't shown any more, such as sync: the next one.
+        assert(SetupFlow.resumeStep(savedStep: .sync, in: situation) == .shortcut)
+        // The saved source needs the permission that isn't there.
+        situation.processingLocation = .recordOnly
+        situation.recordOnlySource = .systemAudio
+        situation.granted = []
+        assert(SetupFlow.resumeStep(savedStep: .shortcut, in: situation) == .macAudio)
+    }
+
+    /// Quill 1.9.1 saved its step as a number that means another step now,
+    /// beside sync and AI tools choices (#1029).
+    private static func testProgressSavedByTheOldSetupIsRead() {
+        func load(_ json: String) -> SetupFlow.SavedProgress? {
+            let suite = "SetupFlowTests.oldProgress"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(Data(json.utf8), forKey: SetupFlow.savedProgressKey)
+            return SetupFlow.loadSavedProgress(from: defaults)
+        }
+        // Permissions, the step that relaunched Quill.
+        let saved = load("""
+        {"step":2,"processingLocation":{"onThisMac":{}},"localModel":{"nativeWhisper":{}},"wantsICloudSync":true,"wantsMCP":true,"savedAt":0}
+        """)
+        assert(saved?.step == .macAudio)
+        assert(saved?.processingLocation == .onThisMac)
+        assert(saved?.localModel == .nativeWhisper)
+        assert(saved?.waivedPermissions == nil)
+        // Its three-part source still comes back.
+        let recordOnly = load("""
+        {"step":2,"processingLocation":{"recordOnly":{}},"localModel":{"appleSpeech":{}},"recordOnlyAudioSourceID":"__system_audio__","savedAt":0}
+        """)
+        assert(recordOnly?.recordOnlyAudioSource == .systemAudio)
+        for (number, step) in [(0, SetupFlow.Step.welcome), (1, .transcribe), (3, .macAudio), (5, .macAudio), (99, .macAudio)] {
+            assert(load("{\"step\":\(number),\"localModel\":{\"appleSpeech\":{}},\"savedAt\":0}")?.step == step)
+        }
+        // A step another version named is no progress, not a wrong step.
+        assert(load("{\"step\":\"unknown\",\"localModel\":{\"appleSpeech\":{}},\"savedAt\":0}") == nil)
+        // What this version saves names its step.
+        let data = try! JSONEncoder().encode(SetupFlow.SavedProgress(
+            step: .paste, processingLocation: .onThisMac, localModel: .appleSpeech,
+            recordOnlyAudioSourceID: nil, savedAt: Date(timeIntervalSince1970: 0)
+        ))
+        assert(String(decoding: data, as: UTF8.self).contains("\"step\":\"paste\""))
     }
 
     private static func testSetupSavesAndRestoresProgress() throws {
-        let view = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
-        let onAppear = sourceBlock(in: view, from: ".onAppear {", to: ".onDisappear {")
-        assert(onAppear.contains("restoreSavedProgress()"))
-        // Saved only when granting Screen Recording, which relaunches Quill.
-        let screenRow = sourceBlock(in: view, from: "private var screenRecordingPermissionRow: some View", to: "private func permissionRow(")
-        assert(screenRow.contains("saveProgress()"))
-        assert(screenRow.contains("appState.requestScreenCapturePermission()"))
-        let stepChange = sourceBlock(in: view, from: ".onChange(of: currentStep) { step in", to: "focusStepTitleForVoiceOver()")
-        assert(stepChange.contains("if step == .permissions {"))
-        assert(stepChange.contains("saveProgress()"))
-        let finish = sourceBlock(in: view, from: "private func performPrimaryAction()", to: "if currentStep == .processing, let selectedPreset")
-        assert(finish.contains("SetupFlow.clearSavedProgress(in: .standard)"))
-        // A resume skips the model check on Processing, so finishing checks it.
-        let gate = sourceBlock(in: view, from: "private func canContinue(from step: SetupStep) -> Bool", to: "private var processingSummary")
-        assert(gate.contains("return !isValidatingKey && isSelectedModelReady"))
-        let restore = sourceBlock(in: view, from: "private func restoreSavedProgress()", to: "private func previousStep(")
-        assert(restore.contains("guard currentStep == .welcome else { return }"))
+        let controller = try source("Sources/SetupController.swift")
+        let start = sourceBlock(in: controller, from: "func start() {", to: "func stop() {")
+        assert(start.contains("restoreSavedProgress()"))
+        // Granting Screen Recording relaunches Quill: from its step, or
+        // straight in System Settings at a later one.
+        let screen = sourceBlock(in: controller, from: "func requestScreenRecording()", to: "func refreshPermissionStatuses()")
+        let save = screen.range(of: "saveProgress()")
+        let request = screen.range(of: "system.requestScreenRecording()")
+        assert(save != nil && request != nil && save!.lowerBound < request!.lowerBound)
+        assert(controller.contains("requestScreenRecording: { appState.requestScreenCapturePermission() }"))
+        let show = sourceBlock(in: controller, from: "private func show(_ next", to: "// MARK: How to transcribe")
+        assert(show.contains("case .welcome, .transcribe, .apiKey: break\n        default: saveProgress()"))
+        let finish = sourceBlock(in: controller, from: "func finish() -> Bool", to: "// MARK: Resuming")
+        assert(finish.contains("SetupFlow.clearSavedProgress(in: system.progressDefaults)"))
+        // A permission taken back meanwhile goes back to its step.
+        assert(finish.contains("refreshPolledPermissionStatuses()\n        if let blocked = SetupFlow.blockedStep(in: situation) {"))
+        assert(finish.contains("system.selectAudioSource(recordOnlyAudioSource)"))
+        let restore = sourceBlock(in: controller, from: "private func restoreSavedProgress()", to: "private func resumeDownload(")
+        assert(restore.contains("guard step == .welcome else { return }"))
         // Restored once, and only soon after the grant: cleared right
         // after it is read, even when it is old or unreadable.
-        let clearIndex = restore.range(of: "SetupFlow.clearSavedProgress(in: .standard)")
+        let clearIndex = restore.range(of: "SetupFlow.clearSavedProgress(in: system.progressDefaults)")
         let recentIndex = restore.range(of: "saved.isRecent(now: Date())")
         assert(clearIndex != nil && recentIndex != nil && clearIndex!.lowerBound < recentIndex!.lowerBound)
-        assert(restore.contains("return canResume(past: step)"))
+        assert(restore.contains("SetupFlow.resumeStep(savedStep: saved.step, in: situation)"))
+        // The relaunch ends a running download; the chosen model goes on.
+        assert(restore.contains("resumeDownload(of: model)"))
         let delegate = try String(contentsOfFile: "Sources/AppDelegate.swift", encoding: .utf8)
         let setupClose = sourceBlock(in: delegate, from: "private func handleSetupWindowDidClose(", to: "@objc private func handleShowSettings()")
         assert(setupClose.contains("SetupFlow.clearSavedProgress(in: .standard)"))
@@ -647,13 +824,30 @@ struct SetupFlowTests {
         assert(!saved.contains("APIKey"))
     }
 
-    /// #530: setup offers iCloud sync and AI tools, both off; sync starts
-    /// only when setup finishes; existing users get the two switches once.
+    /// #1029: setup turns sync on the way Settings › Sync does, says what
+    /// is stored first, and leaves AI tools to Settings. #530: existing
+    /// users get the two switches once.
     private static func testConnectionsStartOffAndExistingUsersSeeThemOnce() throws {
-        let view = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
-        assert(view.contains("@State private var connectionsSelection = ConnectionsChoices.Selection()"))
-        let finish = sourceBlock(in: view, from: "private func performPrimaryAction()", to: "if currentStep == .processing, let selectedPreset")
-        assert(finish.contains("onComplete(connectionsSelection)"))
+        let steps = try source("Sources/SetupStepViews.swift")
+        let places = sourceBlock(in: steps, from: "struct SetupSyncPlaces: View {", to: "struct SetupShortcutCards")
+        assert(places.contains("SyncTurnOnDisclosure(model: model, place: place") && places.contains(".opacity(place == model.chosenPlace ? 1 : 0)"), "turning on is the consent to what it says")
+        assert(places.contains("SyncTurnOnBlockedNotice(model: model)"))
+        assert(places.contains("place(.iCloud") && places.contains("place(.googleDrive"))
+        let settings = try source("Sources/SyncSettingsView.swift")
+        assert(settings.contains("SyncTurnOnDisclosure(model: turningOn, place: turningOn.chosenPlace)"))
+        assert(settings.contains("turningOn.turnOn()"))
+        let controller = try source("Sources/SetupController.swift")
+        assert(controller.contains("$0.unavailableReason == nil ? SyncTurnOnModel(controller: $0) : nil"))
+        // Setup turns sync on only from its button, and nothing else does.
+        let turnOn = sourceBlock(in: controller, from: "func turnOnSync()", to: "// MARK: Finishing")
+        assert(turnOn.contains("sync.turnOn()"))
+        assert(controller.components(separatedBy: "sync.turnOn()").count == 2)
+        // Leaving the step, or the window, stops waiting for Google.
+        assert(controller.contains("if step == .sync, next != .sync { sync?.cancelChoosing() }"))
+        for file in ["Sources/SetupView.swift", "Sources/SetupStepViews.swift", "Sources/SetupController.swift"] {
+            let text = try source(file)
+            assert(!text.contains("isMCPServerEnabled"), "AI tools keep what Settings has")
+        }
 
         // Neither switch applies while choosing; both apply together.
         let choices = try String(contentsOfFile: "Sources/ConnectionsChoicesView.swift", encoding: .utf8)
@@ -664,7 +858,10 @@ struct SetupFlowTests {
         let delegate = try String(contentsOfFile: "Sources/AppDelegate.swift", encoding: .utf8)
         let launch = sourceBlock(in: delegate, from: "func applicationDidFinishLaunching(", to: "func applicationShouldTerminate(")
         assert(launch.contains("startPostSetupServices()\n            showNewSettingsIfNeeded()"))
-        assert(delegate.contains("self?.completeSetup()\n            self?.applyConnectionsChoices(selection)"))
+        // Someone who just finished setup doesn't get the window too.
+        let complete = sourceBlock(in: delegate, from: "func completeSetup()", to: "private func showNewSettingsIfNeeded()")
+        assert(complete.contains("UserDefaults.standard.set(true, forKey: ConnectionsChoices.seenStorageKey)"))
+        assert(!complete.contains("applyConnectionsChoices"))
         let newSettings = sourceBlock(in: delegate, from: "private func showNewSettingsIfNeeded()", to: "private func applyConnectionsChoices(")
         assert(newSettings.contains("guard !UserDefaults.standard.bool(forKey: ConnectionsChoices.seenStorageKey)"))
         // Closing the window applies the choices, as Done does.
@@ -688,6 +885,50 @@ struct SetupFlowTests {
         assert(!terminate.contains("seenStorageKey"))
         // A failed turn-on is said, since the choice isn't offered again.
         assert(apply.contains("self?.showICloudSyncTurnOnFailure(failure)"))
+    }
+
+    /// Every string the steps show is in the catalog, in Korean too: many
+    /// pass through the step's own views, where the extraction of the
+    /// localization tests doesn't see them.
+    private static func testEveryStepStringIsTranslated() throws {
+        let catalog = try JSONSerialization.jsonObject(
+            with: Data(contentsOf: URL(fileURLWithPath: "Resources/Localization/Localizable.xcstrings"))
+        ) as! [String: Any]
+        let strings = catalog["strings"] as! [String: Any]
+        // Titles, details, notes, and buttons: quoted text that starts with a
+        // capital and has a space, or is one of the buttons.
+        let pattern = try NSRegularExpression(pattern: #""((?:[^"\\]|\\n|\\\([^"]*\)\))+)""#)
+        var checked = 0
+        for file in ["Sources/SetupView.swift", "Sources/SetupStepViews.swift", "Sources/SetupScenes.swift",
+                     "Sources/SetupSyncDevices.swift", "Sources/SetupComponents.swift", "Sources/SyncTurnOn.swift"] {
+            for line in try source(file).components(separatedBy: "\n") where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                for match in pattern.matches(in: line, range: NSRange(line.startIndex..., in: line)) {
+                    var key = String(line[Range(match.range(at: 1), in: line)!])
+                    guard let first = key.unicodeScalars.first, CharacterSet.uppercaseLetters.contains(first),
+                          key.contains(" ") || ["Allow", "Allowed", "Later", "Stop", "Continue", "Back"].contains(key) else { continue }
+                    // Counted plurals are the localization tests' business.
+                    guard !key.contains("\\(noteCount)") && !key.contains("\\(size)") else { continue }
+                    key = key.replacingOccurrences(of: "\\n", with: "\n")
+                        .replacingOccurrences(of: #"\\\(.*\)\)"#, with: "%@", options: .regularExpression)
+                    let entry = strings[key] as? [String: Any]
+                    let korean = ((entry?["localizations"] as? [String: Any])?["ko"] as? [String: Any])?["stringUnit"] as? [String: Any]
+                    assert(korean?["state"] as? String == "translated", "\(file): no Korean for \(key)")
+                    checked += 1
+                }
+            }
+        }
+        assert(checked > 80, "only \(checked) strings were found")
+    }
+
+    private static func source(_ path: String) throws -> String {
+        try String(contentsOfFile: path, encoding: .utf8)
+    }
+
+    private static func choicesSource() throws -> String {
+        sourceBlock(
+            in: try source("Sources/SetupStepViews.swift"),
+            from: "struct SetupTranscriptionChoices: View {", to: "struct SetupAPIKeyField: View {"
+        )
     }
 
     private static func sourceBlock(

@@ -132,7 +132,7 @@ struct CalendarSourcesTests {
         precondition(needsAccess.contains("Button(\"Ask Again\")"), "denied state can ask for access again")
         precondition(needsAccess.contains("appState.askForAppleCalendarAccessAgain()"))
         precondition(needsAccess.contains("appState.guidePermission(.calendars)"), "System Settings stays reachable")
-        let askAgain = block(appState, from: "func askForAppleCalendarAccessAgain()", to: "\n    }\n")
+        let askAgain = block(appState, from: "func askForAppleCalendarAccessAgain(", to: "\n    }\n")
         precondition(askAgain.contains("AppleCalendarAccessReset.run("), "resets only Quill's Calendar decision")
         precondition(askAgain.contains("requestAccess()"), "then shows the system prompt again")
         precondition(appState.contains("appleCalendarLastRequestDeclined = !granted"), "a declined request is remembered")
@@ -219,7 +219,7 @@ struct CalendarSourcesTests {
         precondition(row.contains("appState.dismissGoogleSignInMessage()"), "the already-connected note can be closed")
         precondition(settings.contains("\"Add Google Account…\""))
         precondition(settings.contains("\"Finish signing in to Google in your browser\""))
-        let sheet = block(settings, from: "private struct CalendarSelectionSheet: View", to: "    var body: some View")
+        let sheet = block(settings, from: "struct CalendarSelectionSheet: View", to: "    var body: some View")
         precondition(sheet.contains("let googleAccountKey: String?"))
     }
 
@@ -471,7 +471,7 @@ struct CalendarSourcesTests {
 
     static func testSelectionSheetHasSelectAll() throws {
         let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
-        let sheet = block(settings, from: "private struct CalendarSelectionSheet: View", to: "    @ViewBuilder\n    private var googleList")
+        let sheet = block(settings, from: "struct CalendarSelectionSheet: View", to: "    @ViewBuilder\n    private var googleList")
         precondition(sheet.contains("CalendarBulkSelection.allSelected("), "sheet knows whether all are selected")
         precondition(sheet.contains("\"Deselect All\"") && sheet.contains("\"Select All\""), "sheet offers Select All / Deselect All")
         let appState = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
@@ -495,7 +495,7 @@ struct CalendarSourcesTests {
         precondition(settings.contains("case .unknown:\n            Label(\"Connected\", systemImage: \"checkmark.circle\")\n                .foregroundStyle(.secondary)"), "unchecked Google is not green")
 
         let appState = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
-        let askAgain = block(appState, from: "func askForAppleCalendarAccessAgain()", to: "\n    }\n")
+        let askAgain = block(appState, from: "func askForAppleCalendarAccessAgain(", to: "\n    }\n")
         precondition(askAgain.contains("guard !isAskingForAppleCalendarAccess"), "one Ask Again at a time")
         precondition(askAgain.contains("guidePermission(.calendars)"), "failed reset falls back to System Settings")
         precondition(!appState.contains("appleCalendarLastCheckedAt = Date()"), "check time moves only after a real read")

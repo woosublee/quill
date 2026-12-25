@@ -21,6 +21,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var newSettingsWindow: NSWindow?
     private var newSettingsModel: ConnectionsChoicesModel?
     private var shouldRestoreAfterSetupWindowClose = false
+    /// False while setup, first or run again, still holds them back.
+    private var didStartPostSetupServices = false
 
     private func patchSettingsMenuItem() {
         guard let appMenu = NSApp.mainMenu?.items.first?.submenu else { return }
@@ -130,6 +132,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             name: .showNoteBrowser,
             object: nil
         )
+        if scene == .setup {
+            showSetupSceneWindow()
+            return
+        }
         updateActivationPolicy()
         showNoteBrowserWindow()
         if let window = noteBrowserWindow {
@@ -137,6 +143,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             window.center()
         }
         MainActor.assumeIsolated { DesignSceneFixture.present(scene, in: appState) }
+    }
+
+    /// One setup step (`-QuillDesignSetupStep`), never in front, and off
+    /// screen when it is only drawn into a file.
+    private func showSetupSceneWindow() {
+        MainActor.assumeIsolated {
+            NSApp.appearance = DesignSceneFixture.setupAppearance
+            let window = makeSetupWindow(DesignSceneFixture.setupView(in: appState).environmentObject(appState))
+            if DesignSceneFixture.usesMinimumSize { window.setFrame(NSRect(origin: .zero, size: SetupView.minSize), display: false) }
+            window.orderBack(nil)
+            if DesignSceneFixture.isSnapshot {
+                window.setFrameOrigin(NSPoint(x: -8000, y: -8000))
+            }
+            setupWindow = window
+            DesignSceneFixture.saveSnapshotsIfAsked()
+        }
     }
     #endif
 
@@ -189,8 +211,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     @objc func handleShowSetup() {
-        // Setup offers the same switches, so the New settings window just
-        // closes; its choices aren't applied over the wizard.
+        // Setup asks about sync too, so the New settings window just closes;
+        // its choices aren't applied over the wizard.
         newSettingsModel = nil
         newSettingsWindow?.close()
         // Single wizard at a time — opening a second leaks the first's
@@ -206,20 +228,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         appState.hasCompletedSetup = false
         appState.stopAccessibilityPolling()
         appState.stopHotkeyMonitoring()
-        showSetupWindow()
-
-        // Restore prior state if the user closes the wizard without completing.
-        // completeSetup() flips hasCompletedSetup back to true before window.close(),
-        // so the !hasCompletedSetup check below correctly skips the restore there.
-        if wasCompleted, let window = setupWindow {
-            shouldRestoreAfterSetupWindowClose = true
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(handleSetupWindowDidClose),
-                name: NSWindow.willCloseNotification,
-                object: window
-            )
-        }
+        showSetupWindow(isRerun: wasCompleted)
     }
 
     @MainActor
@@ -233,10 +242,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         shouldRestoreAfterSetupWindowClose = false
         // A re-run closed early ends here; its choices aren't resumed later.
         SetupFlow.clearSavedProgress(in: .standard)
+        UserDefaults.standard.removeObject(forKey: SetupFlow.rerunKey)
         if shouldRestore, !appState.hasCompletedSetup {
             appState.hasCompletedSetup = true
-            appState.startHotkeyMonitoring()
-            appState.startAccessibilityPolling()
+            if didStartPostSetupServices {
+                appState.startHotkeyMonitoring()
+                appState.startAccessibilityPolling()
+            } else {
+                // Quill was quit during the re-run, so this launch opened it
+                // again instead of starting them.
+                startPostSetupServices()
+            }
         }
         setupWindow = nil
         updateActivationPolicy()
@@ -374,29 +390,46 @@ private func showNoteBrowserWindow() {
     }
 
 
-    func showSetupWindow() {
-        NSApp.setActivationPolicy(.regular)
-
-        let setupView = SetupView(onComplete: { [weak self] selection in
-            self?.completeSetup()
-            self?.applyConnectionsChoices(selection)
-        })
-        .environmentObject(appState)
-
+    /// The window of one setup, or of one of its steps for a screenshot.
+    @MainActor
+    private func makeSetupWindow(_ view: some View) -> NSWindow {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 780, height: 720),
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 720),
             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = AppName.displayName
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
-        window.contentView = NSHostingView(rootView: setupView)
-        window.minSize = NSSize(width: 620, height: 600)
-        window.center()
-        window.makeKeyAndOrderFront(nil)
+        let hostingView = NSHostingView(rootView: view)
+        // Only `minSize` limits the window, not what a step would like.
+        hostingView.sizingOptions = []
+        window.contentView = hostingView
+        window.minSize = SetupView.minSize
         window.isReleasedWhenClosed = false
+        window.center()
+        return window
+    }
+
+    @MainActor
+    func showSetupWindow(isRerun: Bool = false) {
+        NSApp.setActivationPolicy(.regular)
+
+        // A re-run that Quill was quit in the middle of is still one.
+        let isRerun = isRerun || UserDefaults.standard.bool(forKey: SetupFlow.rerunKey)
+        let controller = SetupController(appState: appState, isRerun: isRerun)
+        let setupView = SetupView(controller: controller, onComplete: { [weak self] in
+            self?.completeSetup()
+        })
+        .environmentObject(appState)
+
+        let window = makeSetupWindow(setupView)
+        // Nothing that finishes after it closes may save or apply. The
+        // controller listens itself, whatever the observers below do first.
+        controller.stop(whenClosing: window)
+        window.makeKeyAndOrderFront(nil)
 
         clearInitialFocus(in: window)
 
@@ -412,6 +445,18 @@ private func showNoteBrowserWindow() {
         ) { [weak self, weak window] _ in
             guard let self, let window, self.setupWindow === window else { return }
             self.isSetupWindowOpen = false
+        }
+        // Restore prior state if the user closes the wizard without completing.
+        // completeSetup() flips hasCompletedSetup back to true before window.close(),
+        // so the !hasCompletedSetup check there correctly skips the restore.
+        if isRerun {
+            shouldRestoreAfterSetupWindowClose = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleSetupWindowDidClose),
+                name: NSWindow.willCloseNotification,
+                object: window
+            )
         }
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -432,6 +477,9 @@ private func showNoteBrowserWindow() {
     @MainActor
     func completeSetup() {
         appState.hasCompletedSetup = true
+        // Setup asked about sync itself, and AI tools stay in Settings: the
+        // one-time New settings window is only for people who updated.
+        UserDefaults.standard.set(true, forKey: ConnectionsChoices.seenStorageKey)
         setupWindow?.close()
         setupWindow = nil
         startPostSetupServices()
@@ -507,26 +555,42 @@ private func showNoteBrowserWindow() {
         guard selection.wantsICloudSync,
               let controller = appState.noteSyncController,
               !controller.isEnabled else { return }
-        // Setup offers iCloud; Google Drive is chosen in Settings, with its
-        // sign-in. Moving here from Google Drive is held back as Settings
+        // New settings offers iCloud; Google Drive is chosen in Settings,
+        // with its sign-in. Moving here from Google Drive is held back as Settings
         // holds it: audio still to delete there, or recordings only there
         // (or not countable), stay for Settings to sort out.
-        if NoteSyncDestinationPreference.current() != .iCloud {
+        func canMoveToICloud() -> Bool {
+            guard NoteSyncDestinationPreference.current() != .iCloud else { return true }
             let audioLeft = controller.audioLeftInICloud && !controller.audioLeftOnlyInOtherAccounts
-            guard !audioLeft, controller.recordingsOnlyInICloud?.isEmpty == true else {
-                print("[NoteSync] Setup left sync off: recordings are only in Google Drive")
-                return
+            return !audioLeft && controller.recordingsOnlyInICloud?.isEmpty == true
+        }
+        // The place is set as sync starts: Settings may be turning on
+        // Google Drive meanwhile, and then it stays.
+        func turnOnICloud() async -> NoteSyncTurnOnFailure? {
+            // Checked and read at each try: Settings may change it between two.
+            guard canMoveToICloud() else {
+                print("[NoteSync] New settings left sync off: recordings are only in Google Drive")
+                return nil
             }
-            NoteSyncDestinationPreference.set(.iCloud)
+            var previous = NoteSyncDestinationPreference.current()
+            let outcome = await controller.turnOn(
+                prepare: {
+                    previous = NoteSyncDestinationPreference.current()
+                    NoteSyncDestinationPreference.set(.iCloud)
+                },
+                undo: { NoteSyncDestinationPreference.set(previous) }
+            )
+            if case .failed(let failure) = outcome { return failure }
+            return nil
         }
         Task { @MainActor [weak self] in
             // Right after launch the note store may still be loading.
-            var failure = await controller.turnOn()
+            var failure = await turnOnICloud()
             var attempts = 0
             while failure == .notReady, attempts < 10, !controller.isEnabled {
                 attempts += 1
                 try? await Task.sleep(for: .seconds(1))
-                failure = await controller.turnOn()
+                failure = await turnOnICloud()
             }
             // Sync may have been turned on in Settings meanwhile.
             if let failure, !controller.isEnabled {
@@ -571,6 +635,7 @@ private func showNoteBrowserWindow() {
     /// this is the single shared entry point for both.
     @MainActor
     private func startPostSetupServices() {
+        didStartPostSetupServices = true
         updateActivationPolicy()
         // 앱 시작과 함께 노트 브라우저 자동 오픈
         showNoteBrowserWindow()

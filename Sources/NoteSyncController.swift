@@ -69,6 +69,17 @@ struct NoteSyncEngineEvents {
     let remoteChange: @MainActor (NoteSyncRemoteChange) -> Void
 }
 
+/// How `NoteSyncController.turnOn(prepare:undo:)` ended.
+enum NoteSyncTurnOnOutcome: Equatable {
+    case turnedOn
+    /// Sync was already on, or another window was turning it on or off:
+    /// nothing was prepared.
+    case superseded
+    /// `prepare` failed, so nothing started.
+    case notPrepared
+    case failed(NoteSyncTurnOnFailure)
+}
+
 /// iCloud sync on and off, its status for Settings, and the engine's life.
 /// Sync is off until the user turns it on; an account change or a deletion
 /// from another Mac turns it off again, keeping every local note.
@@ -526,12 +537,37 @@ final class NoteSyncController: ObservableObject {
     /// before (such as why sync stopped) stays when turning on fails.
     @discardableResult
     func turnOn() async -> NoteSyncTurnOnFailure? {
-        guard unavailableReason == nil, !isEnabled, !isTurningOn else { return nil }
-        guard store?.isReadyForSync == true else { return .notReady }
-        let previousStatus = status
+        if case .failed(let failure) = await turnOn(prepare: {}, undo: {}) { return failure }
+        return nil
+    }
+
+    /// Sync is off, and nothing turns it on or off right now.
+    var canStartTurningOn: Bool {
+        unavailableReason == nil && !isEnabled && !isTurningOn && turnOffInProgress == nil && !isDeletingFromICloud
+    }
+
+    /// Turns on with what it needs (the place, the Google account) set by
+    /// `prepare`, in one step with taking the turn: two windows can choose
+    /// at once, and the one that comes second changes nothing. `undo` runs
+    /// before anyone else can start, when turning on failed.
+    func turnOn(prepare: () throws -> Void, undo: () -> Void) async -> NoteSyncTurnOnOutcome {
+        guard canStartTurningOn else { return .superseded }
+        guard store?.isReadyForSync == true else { return .failed(.notReady) }
+        do {
+            try prepare()
+        } catch {
+            return .notPrepared
+        }
         isTurningOn = true
-        status = .starting
         defer { isTurningOn = false }
+        guard let failure = await performTurnOn() else { return .turnedOn }
+        undo()
+        return .failed(failure)
+    }
+
+    private func performTurnOn() async -> NoteSyncTurnOnFailure? {
+        let previousStatus = status
+        status = .starting
         clearTagsLeftFromADelete()
         _ = await audioZoneDelete?.value
         let account = Task { await accountID() }

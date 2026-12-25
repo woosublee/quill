@@ -149,7 +149,14 @@ struct AppStateNoteSyncTests {
             return fetchSucceeds
         }
         func syncNow() async {}
-        func deleteAllFromICloud() async throws -> Bool { true }
+        /// Whether Turn Off and Delete waits before it finishes.
+        var holdsDelete = false
+        var deletesStarted = 0
+        func deleteAllFromICloud() async throws -> Bool {
+            deletesStarted += 1
+            while holdsDelete { try await Task.sleep(for: .milliseconds(5)) }
+            return true
+        }
         func stop(forgetState: Bool) {}
         /// What iCloud answers for each note; unlisted notes get no answer.
         var copies: [UUID: NoteCloudCopy] = [:]

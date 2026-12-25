@@ -479,7 +479,7 @@ struct ModelsSettingsUIContractTests {
         let settingsWindow = block(
             in: appDelegate,
             from: "private func presentSettingsWindow()",
-            to: "\n\n    func showSetupWindow()"
+            to: "\n\n    /// The window of one setup"
         )
 
         precondition(models.contains("initializeManagedNativeModel()"))

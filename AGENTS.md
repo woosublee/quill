@@ -18,6 +18,16 @@ otherwise.
 - `Sources/PipelineHistoryStore.swift` and `Sources/NoteAssetStore.swift`: local note history.
 - `Sources/UpdateManager.swift`: Sparkle update behavior.
 - `Sources/SettingsView.swift`, `Sources/SetupView.swift`, and other SwiftUI files: UI.
+- Setup (#1029): `Sources/SetupFlow.swift` holds the rules (which steps show,
+  what each needs, where a relaunch resumes);
+  `Sources/SetupController.swift` keeps the state and does the work through
+  `SetupSystem`, which `Tests/SetupControllerTests.swift` replaces with an
+  invented one; `Sources/SetupView.swift` draws the frame,
+  `Sources/SetupStepViews.swift` and `Sources/SetupComponents.swift` each
+  step's content, and `Sources/SetupScenes.swift` and
+  `Sources/SetupSyncDevices.swift` the moving pictures, the iPhone app's.
+  `Sources/SyncTurnOn.swift` is how a place is chosen and sync turned on, for
+  setup and Settings › Sync alike.
 - `Sources/SpeakerLabel*.swift`, `Sources/SpeakerTranscriptView.swift`, and
   `Helpers/QuillSpeakers/`: speaker labels (#190). The helper is its own Swift
   package because FluidAudio needs macOS 14 (Apple silicon only); the app runs
@@ -47,6 +57,10 @@ otherwise.
   then run `open -n "$HOME/Library/Caches/quill-shots-build/Quill Shots.app" --args -QuillDesignScene noSelection -AppleLanguages '(ko)'`.
   Add `-QuillDesignSnapshot <path prefix>` to draw the windows into PNG files
   and quit, when the screen is locked (glass doesn't draw this way).
+  The `setup` scene draws one step of setup: add `-QuillDesignSetupStep
+  <name>` (a `DesignSceneFixture.SetupPicture` case) and
+  `-QuillDesignAppearance dark` for the dark look, `-QuillDesignMinimumSize`
+  for the smallest window; it asks for no permission.
   Quit the open scene (`pkill -x "Quill Shots"`) before launching the next:
   every scene uses the same temporary folder and empties it at launch and quit.
 - `Sources/DevelopmentModelSharing.swift`: Quill Dev uses the models the

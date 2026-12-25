@@ -2004,6 +2004,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
             selectLocalAITranscriptionModel(id)
             disablePostProcessing = true
             disableContextCapture = true
+        case .legacyMlxWhisper(let modelID):
+            // Only offered to someone already on it: AI cleanup and Context
+            // stay as they are.
+            transcriptionEnabled = true
+            setNoteBrowserTranscriptionChoice(.legacyMlxWhisper(model: TranscriptionModel.find(id: modelID)))
         case .apiStandard:
             transcriptionEnabled = true
             setNoteBrowserTranscriptionChoice(
@@ -2251,15 +2256,21 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     /// Asks for Calendar access when Quill does not have it yet; a declined
-    /// request shows the Ask Again state on the Apple row.
+    /// request shows the Ask Again state on the Apple row. `isWanted` is
+    /// asked after the prompt: setup may have moved on or closed meanwhile,
+    /// and then nothing is connected.
     @MainActor
-    func connectAppleCalendar() {
+    func connectAppleCalendar(isWanted: @escaping @MainActor () -> Bool = { true }) {
         Task { @MainActor in
             if AppleCalendarService.authorization() != .granted {
                 // Returns at once without a prompt when macOS already has a
                 // decision; a false result shows the Ask Again state.
                 let granted = await appleCalendarService.requestAccess()
                 appleCalendarLastRequestDeclined = !granted
+                guard isWanted() else {
+                    refreshAppleCalendarAuthorization()
+                    return
+                }
             }
             appleCalendarEnabled = true
             UserDefaults.standard.set(true, forKey: Self.appleCalendarEnabledStorageKey)
@@ -2273,14 +2284,21 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     /// After Don't Allow, macOS neither lists Quill in the Calendars pane nor
     /// shows the prompt again, so reset Quill's own decision and ask again.
-    /// Declining again leaves the row in the Ask Again state.
+    /// Declining again leaves the row in the Ask Again state. `isWanted` is
+    /// asked after the reset and after the prompt, before anything new
+    /// shows: setup may have moved on or closed.
     @MainActor
-    func askForAppleCalendarAccessAgain() {
+    func askForAppleCalendarAccessAgain(isWanted: @escaping @MainActor () -> Bool = { true }) {
         guard !isAskingForAppleCalendarAccess else { return }
         isAskingForAppleCalendarAccess = true
         Task { @MainActor in
             defer { isAskingForAppleCalendarAccess = false }
-            guard await AppleCalendarAccessReset.run() else {
+            let isReset = await AppleCalendarAccessReset.run()
+            guard isWanted() else {
+                refreshAppleCalendarAuthorization()
+                return
+            }
+            guard isReset else {
                 // Without a reset macOS will not prompt again.
                 guidePermission(.calendars)
                 return
@@ -2289,6 +2307,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let granted = await appleCalendarService.requestAccess()
             appleCalendarLastRequestDeclined = !granted
             refreshAppleCalendarAuthorization()
+            guard isWanted() else { return }
             if appleCalendarAuthorization == .granted, appleCalendarSelectedIDs.isEmpty {
                 calendarSelectionSheetProvider = .apple
             }
@@ -3921,7 +3940,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var hasShownScreenshotPermissionAlert = false
     private var isEscapeCancelAlertPresented = false
     private var isModelDownloadQuitAlertPresented = false
-    private var isModelTerminationCleanupPending = false
+    private(set) var isModelTerminationCleanupPending = false
     private var shouldTerminateAfterTranscription = false
     private var pendingAudioOnlyStopIDs: Set<UUID> = []
     private var audioDeviceObservers: [NSObjectProtocol] = []

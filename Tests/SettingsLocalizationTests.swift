@@ -292,7 +292,7 @@ struct SettingsLocalizationTests {
         assert(settings.contains("Image(systemName: \"applelogo\")"))
         assert(settings.contains("GoogleLogoMark()"))
         let calendarSettings = settings.components(separatedBy: "struct CalendarSettingsView: View")[1]
-            .components(separatedBy: "private struct CalendarSelectionSheet")[0]
+            .components(separatedBy: "struct CalendarSelectionSheet")[0]
         assert(calendarSettings.components(separatedBy: "Image(systemName: \"arrow.clockwise\")").count - 1 == 2, "each source row has a refresh button")
     }
 
@@ -383,7 +383,9 @@ struct SettingsLocalizationTests {
         assert(SettingsTab.aiTools.title == "AI Tools" && SettingsTab.aiTools.icon == "link")
         assert(localizedCatalogString("AI Tools", language: "ko", bundle: bundle) == "AI 도구")
         assert(localizedCatalogString("Allow AI tools like Claude Code to connect to Quill", language: "ko", bundle: bundle) == "Claude Code 같은 AI 도구가 Quill에 연결하도록 허용")
+        // Turning on is shared with setup (#1029).
         let view = try String(contentsOfFile: "Sources/SyncSettingsView.swift", encoding: .utf8)
+            + String(contentsOfFile: "Sources/SyncTurnOn.swift", encoding: .utf8)
         assert(localizedCatalogString("Just now", language: "ko", bundle: bundle) == "방금")
         // A sync that just finished reads "Just now", never "in 0 seconds",
         // and later times stay in the same language as "Just now".
@@ -468,9 +470,9 @@ struct SettingsLocalizationTests {
         assert(view.contains("TimelineView(.periodic(from: .now, by: 30))"))
         // Turning on waits for iCloud and says so when it can't be reached.
         // The alert names the place that was tried, not the one restored.
-        assert(view.contains("let failure = await controller.turnOn()"))
-        assert(view.contains("failedPlace = destination\n                destinationRaw = previous"))
-        assert(view.contains(".alert(failedOnDrive ? \"Couldn't turn on Google Drive sync\" : \"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
+        assert(view.contains("let outcome = await controller.turnOn(prepare: {"))
+        assert(view.contains("failedPlace = destination\n                turnOnFailure = failure"))
+        assert(view.contains(".alert(model.failedOnDrive ? \"Couldn't turn on Google Drive sync\" : \"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
         // The counts read in words (#1032), and the row draws them with the
         // spinner, or the last sync's time with Sync Now: no progress bar,
         // no "Up to date", no middle dots.
@@ -494,7 +496,7 @@ struct SettingsLocalizationTests {
         // Turning on asks where (#1007): iCloud turns on at once, Google
         // Drive signs in first; the place picks the engine.
         assert(view.contains("Text(\"Where should notes sync?\")"))
-        assert(view.contains("Button(chosenPlace == .googleDrive ? \"Sign in with Google and Turn On\" : \"Turn On and Upload\")"))
+        assert(view.contains("Button(turningOn.chosenPlace == .googleDrive ? \"Sign in with Google and Turn On\" : \"Turn On and Upload\")"))
         assert(view.contains("await controller.syncNow()"))
         assert(view.contains(".help(\"Sync Now\")"))
         assert(view.contains("Button(usesDrive ? \"Turn Off and Delete from Google Drive\" : \"Turn Off and Delete from iCloud\", role: .destructive) {\n                deleteFromICloudPressed()"))
@@ -533,14 +535,15 @@ struct SettingsLocalizationTests {
         assert(view.contains("return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.syncPausedMessageKey : deleteCopy.syncPausedMessageKey)"))
         // The confirmations say how much audio goes up, and what deleting
         // from iCloud would lose.
-        assert(view.contains("(turnOnSummary + Text(\" \") + Text(\"Choose the same place on your other devices.\"))"))
+        assert(view.contains("(turnOnSummary + Text(verbatim: \" \") + Text(\"Choose the same place on your other devices.\"))"))
         // What is stored shows where the place is chosen: turning on is the
         // consent (#530), with every field the privacy policy lists.
-        assert(view.contains("Text(chosenPlace == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)"))
+        assert(view.contains("SyncTurnOnDisclosure(model: turningOn, place: turningOn.chosenPlace)"))
+        assert(view.contains("Text(place == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)"))
         // Turning the switch off cancels the choice, and a sign-in.
-        assert(view.contains("get: { controller.isEnabled || isChoosingPlace || isStartingSync },"))
-        assert(view.contains("} else if isChoosingPlace {\n                    cancelChoosing()"))
-        assert(view.contains("private func cancelChoosing() {\n        signIn?.cancel()"))
+        assert(view.contains("get: { controller.isEnabled || turningOn.isChoosingPlace || turningOn.isStartingSync },"))
+        assert(view.contains("} else if turningOn.isChoosingPlace {\n                    turningOn.cancelChoosing()"))
+        assert(view.contains("func cancelChoosing() {\n        signIn?.cancel()"))
         assert(view.contains("guard signInAttempt == attempt, !Task.isCancelled, isChoosingPlace else { return }"))
         // Both disclosures name every field the privacy policy lists, in
         // English and Korean.

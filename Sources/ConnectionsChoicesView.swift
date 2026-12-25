@@ -5,8 +5,8 @@ enum ConnectionsChoices {
     /// Set once setup finishes or an existing user closes "New settings".
     static let seenStorageKey = "connections_choices_seen"
 
-    /// What the user picked. Both apply together when setup finishes or
-    /// the New settings window closes, never while choosing.
+    /// What the user picked. Both apply together when the New settings
+    /// window closes, never while choosing.
     struct Selection: Equatable {
         var wantsICloudSync = false
         var wantsMCP = false
@@ -20,7 +20,7 @@ enum ConnectionsChoices {
     static let iCloudCalendarDisclosure: LocalizedStringKey = "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your private iCloud too."
 
     /// What a connected AI tool receives: the consent text for every
-    /// AI tools switch (setup, New settings, Settings › AI Tools).
+    /// AI tools switch (New settings, Settings › AI Tools).
     static let mcpDisclosure: LocalizedStringKey = "A connected AI tool can start and stop recordings, add notes to a recording, and read your notes and dictations. It receives their titles, transcripts (original and edited), summaries, recording times, a summary of the app and screen context Quill noted while recording (it can mention window titles or selected text), audio file locations, and matched calendar events (title, times, and each attendee's name, email, response, and whether they're optional or you), and gets each new transcript as soon as it's ready. While this is on, any app on this Mac can connect. Quill doesn't train AI on this data; once a tool has it, its provider's terms decide whether it keeps the data or trains on it, so check your AI tool's data settings."
 }
 
@@ -37,8 +37,9 @@ final class ConnectionsChoicesModel: ObservableObject {
 
 /// iCloud sync and AI tools (MCP), both off until the user turns them on.
 /// What each one shares is shown next to its switch the whole time, so
-/// turning a switch on is the consent (#530). Used by the setup step and
-/// by the one-time "New settings" window existing users see.
+/// turning a switch on is the consent (#530). Used by the one-time "New
+/// settings" window existing users see; setup asks where to sync itself
+/// (#1029), and AI tools are only in Settings.
 struct ConnectionsChoicesView: View {
     @EnvironmentObject var appState: AppState
     @Binding var selection: ConnectionsChoices.Selection

@@ -6,7 +6,8 @@ struct QuillUserIssueUIContractTests {
     static func main() throws {
         let issueView = try source("Sources/QuillUserIssueView.swift")
         let noteBrowser = try source("Sources/NoteBrowserView.swift")
-        let setup = try source("Sources/SetupView.swift")
+        let setup = try ["SetupView", "SetupStepViews", "SetupController"]
+            .map { try source("Sources/\($0).swift") }.joined(separator: "\n")
         let settings = try source("Sources/SettingsView.swift")
         let menuBar = try source("Sources/MenuBarView.swift")
         let appState = try source("Sources/AppState.swift")
