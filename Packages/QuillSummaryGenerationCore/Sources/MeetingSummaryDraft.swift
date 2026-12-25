@@ -244,6 +244,27 @@ extension MeetingSummaryDraftContentV2 {
         )
     }
 
+    /// The same sentence in two lists shows once (#1052): as an action item
+    /// first, then a decision, an open question, and a key point. Only the
+    /// same words count, so nothing said is lost.
+    func withoutItemsInSeveralLists() -> MeetingSummaryDraftContentV2 {
+        var seen = Set(actionItems.map { Self.trimmed($0.task) })
+        func remaining(_ points: [MeetingSummaryPoint]) -> [MeetingSummaryPoint] {
+            let kept = points.filter { !seen.contains(Self.trimmed($0.text)) }
+            seen.formUnion(kept.map { Self.trimmed($0.text) })
+            return kept
+        }
+        let decisions = remaining(decisions)
+        let openQuestions = remaining(openQuestions)
+        return MeetingSummaryDraftContentV2(
+            overview: overview,
+            keyPoints: remaining(keyPoints),
+            decisions: decisions,
+            actionItems: actionItems,
+            openQuestions: openQuestions
+        )
+    }
+
     private static func trimmed(_ text: String?) -> String {
         text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }

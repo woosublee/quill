@@ -581,7 +581,7 @@ public struct MeetingSummaryGenerator: Sendable {
 
     private func generationResult(_ final: DraftResult) -> MeetingSummaryGenerationResult {
         MeetingSummaryGenerationResult(
-            draft: final.draft,
+            draft: final.draft.withoutItemsInSeveralLists(),
             promptVersion: MeetingSummaryPromptFactory.version,
             modelID: final.modelID,
             backendKind: final.backendKind,

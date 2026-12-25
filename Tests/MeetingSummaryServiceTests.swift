@@ -57,6 +57,7 @@ struct MeetingSummaryServiceTests {
         try await testLocalMergeFallsBackToTheExtractionRoom()
         try await testLocalSchemaLimitsEachListButNotTheQuotes()
         try await testMergeDropsRepeatedItems()
+        try await testSameSentenceShowsInOneList()
         try await testMergeThatRepeatsItselfJoinsThePartialSummaries()
         try await testChunkThatRepeatsItselfIsSplitOnce()
         try await testUnreadableMergeJoinsThePartialSummaries()
@@ -1638,10 +1639,12 @@ struct MeetingSummaryServiceTests {
         let point = #"{"text":"Venue is booked","sourceQuote":"Evidence line."}"#
         let padded = #"{"text":" Venue is booked ","sourceQuote":"Evidence line."}"#
         let other = #"{"text":"Budget is open","sourceQuote":"Evidence line."}"#
+        let settled = #"{"text":"Open at nine","sourceQuote":"Evidence line."}"#
+        let question = #"{"text":"Who opens the door?","sourceQuote":"Evidence line."}"#
         // An owner stays only when its quote names it, so these are its words.
         let first = #"{"task":"Call","owner":"Evidence","dueDate":null,"sourceQuote":"Evidence line."}"#
         let second = #"{"task":"Call","owner":"line","dueDate":null,"sourceQuote":"Evidence line."}"#
-        let merged = #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(point),\#(other),\#(padded)],"decisions":[\#(point),\#(point)],"actionItems":[\#(first),\#(second),\#(first)],"openQuestions":[\#(other),\#(other)]}"#
+        let merged = #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(point),\#(other),\#(padded)],"decisions":[\#(settled),\#(settled)],"actionItems":[\#(first),\#(second),\#(first)],"openQuestions":[\#(question),\#(question)]}"#
         let draft = try await generateThreeChunks(
             numberedPartialsRequester { merged }
         ).draft
@@ -1654,6 +1657,25 @@ struct MeetingSummaryServiceTests {
         try expect(
             draft.actionItems.map(\.owner) == ["Evidence", "line"],
             "the same task for another person is another item"
+        )
+    }
+
+    /// #1052: a small model writes one sentence in several lists.
+    private static func testSameSentenceShowsInOneList() async throws {
+        func point(_ text: String) -> String {
+            #"{"text":"\#(text)","sourceQuote":"Evidence line."}"#
+        }
+        let task = #"{"task":"Send the poster","owner":null,"dueDate":null,"sourceQuote":"Evidence line."}"#
+        let merged = #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(point("Send the poster")),\#(point("Open at nine")),\#(point("Who pays?")),\#(point("Send the poster early"))],"decisions":[\#(point("Open at nine")),\#(point("Send the poster"))],"actionItems":[\#(task)],"openQuestions":[\#(point("Who pays?")),\#(point("Open at nine"))]}"#
+        let draft = try await generateThreeChunks(
+            numberedPartialsRequester { merged }
+        ).draft
+        try expect(draft.actionItems.map(\.task) == ["Send the poster"], "an action item stays")
+        try expect(draft.decisions.map(\.text) == ["Open at nine"], "a decision that is also an action item shows once")
+        try expect(draft.openQuestions.map(\.text) == ["Who pays?"], "a question that is also a decision shows once")
+        try expect(
+            draft.keyPoints.map(\.text) == ["Send the poster early"],
+            "a key point stays only when no other list has the same words"
         )
     }
 
