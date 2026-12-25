@@ -171,15 +171,6 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                 )
             } catch let error as MeetingSummaryError {
                 lastError = error
-                if case .rateLimited(_, let retryAfter, _) = error {
-                    await LLMCooldownManager.shared.setCooldown(
-                        LLMCooldownIdentity(
-                            baseURL: backendExecutor.cloudBaseURL,
-                            model: modelID
-                        ),
-                        retryAfterSeconds: retryAfter
-                    )
-                }
                 let canRetry = index + 1 < models.count
                     && Self.isFallbackEligible(
                         error,
@@ -248,6 +239,17 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                 let providerCode = providerErrorCode(data)
                 if http.statusCode == 429 {
                     let cooldown = LLMCooldownManager.rateLimitCooldown(from: http)
+                    if endpoint.kind == .cloud {
+                        // A daily limit outlives a relaunch, however short.
+                        await LLMCooldownManager.shared.setCooldown(
+                            LLMCooldownIdentity(
+                                baseURL: backendExecutor.cloudBaseURL,
+                                model: endpoint.selectedModelID
+                            ),
+                            retryAfterSeconds: cooldown.seconds,
+                            persist: cooldown.isDaily
+                        )
+                    }
                     throw MeetingSummaryError.rateLimited(
                         model: endpoint.selectedModelID,
                         retryAfter: cooldown.seconds,

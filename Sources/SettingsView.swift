@@ -286,21 +286,6 @@ struct DebugSettingsView: View {
                     }
                 }
 
-                SettingsCard("Update Overlay", icon: "arrow.down.circle") {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Display the update available overlay after dictation finishes.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        Toggle("Show after dictation", isOn: $appState.debugShowsUpdateReminderAfterDictation)
-                            .toggleStyle(.settingsOption)
-
-                        Button("Show Update Overlay Now") {
-                            appState.showDebugUpdateAvailableOverlay()
-                        }
-                    }
-                }
-
                 SettingsCard("Meeting Reminder", icon: "calendar") {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Show a sample calendar reminder overlay. Turn on Debug Overlay first to preview the recording (wrapping) variant.")
@@ -5439,10 +5424,6 @@ struct RunLogEntryView: View {
         item.userIssuePresentation()?.body ?? item.postProcessingStatus
     }
 
-    private var copyableTranscript: String {
-        resolvedTranscriptForCopy()
-    }
-
     @ViewBuilder
     private func actionIconButton(
         systemName: String,
@@ -6751,4 +6732,11 @@ struct ModelRowView: View {
             }
         }
     }
+}
+
+private func imageFromDataURL(_ dataURL: String) -> NSImage? {
+    guard let commaIndex = dataURL.lastIndex(of: ",") else { return nil }
+    let base64 = String(dataURL[dataURL.index(after: commaIndex)...])
+    guard let data = Data(base64Encoded: base64, options: .ignoreUnknownCharacters) else { return nil }
+    return NSImage(data: data)
 }

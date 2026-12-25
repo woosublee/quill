@@ -1362,13 +1362,3 @@ private final class TranscriptionTimeoutRaceState: @unchecked Sendable {
         finish(.failure(CancellationError()))
     }
 }
-
-private struct PreparedUploadAudio {
-    let fileURL: URL
-    let deleteOnCleanup: Bool
-
-    func cleanup() {
-        guard deleteOnCleanup else { return }
-        try? FileManager.default.removeItem(at: fileURL)
-    }
-}
