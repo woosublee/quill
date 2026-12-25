@@ -2469,70 +2469,6 @@
         }
       }
     },
-    "  %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  %@"
-          }
-        }
-      }
-    },
-    "  Custom: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Custom: %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  사용자 지정: %@"
-          }
-        }
-      }
-    },
-    "  Disabled": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Disabled"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  사용 안 함"
-          }
-        }
-      }
-    },
-    "  System Default": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  System Default"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  시스템 기본값"
-          }
-        }
-      }
-    },
     "%@ to try again": {
       "localizations": {
         "en": {
@@ -3125,22 +3061,6 @@
         }
       }
     },
-    "  Microphone": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Microphone"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  마이크"
-          }
-        }
-      }
-    },
     "No audio file was created.": {
       "localizations": {
         "en": {
@@ -3729,70 +3649,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@”"
-          }
-        }
-      }
-    },
-    "✓ %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ %@"
-          }
-        }
-      }
-    },
-    "✓ Custom: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Custom: %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 사용자 지정: %@"
-          }
-        }
-      }
-    },
-    "✓ Disabled": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Disabled"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 사용 안 함"
-          }
-        }
-      }
-    },
-    "✓ System Default": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ System Default"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 시스템 기본값"
           }
         }
       }
@@ -25488,6 +25344,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "화상 회의처럼 Mac에서 나는 소리를 같이 담아요."
+          }
+        }
+      }
+    },
+    "Custom: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용자 지정: %@"
           }
         }
       }
