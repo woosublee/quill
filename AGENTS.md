@@ -125,12 +125,16 @@ otherwise.
   It also holds what both apps' settings decide around the place: whether
   sync can move to the other place (`NoteSyncPlaceMove`: audio a Turn Off
   and Delete left, recordings only in the last place, or a count that
-  can't be read, with its copy keys), Turn Off and Delete or Turn Off
-  keeping every recording (`NoteAudioDownloadRun`, the Mac's
-  `NoteAudioDownloadThenDelete`), deleting again what an unfinished Turn
-  Off and Delete left in Drive (`DriveClient.deleteLeftovers`), and Drive's
-  copy keys both apps say alike (`NoteSyncDriveCopy`, with the short
-  status beside the place, `NoteSyncLine.shortCopyKey`).
+  can't be read, with its copy keys), turning on there
+  (`NoteSyncPlaceTurnOn`: the Google sign-in, whether it still counts once
+  it finishes, and the place and account put back when turning on fails;
+  the Mac's `SyncTurnOnModel` passes it the controller's turn), Turn Off
+  and Delete or Turn Off keeping every recording (`NoteAudioDownloadRun`,
+  the Mac's `NoteAudioDownloadThenDelete`), deleting again what an
+  unfinished Turn Off and Delete left in Drive
+  (`DriveClient.deleteLeftovers`), and Drive's copy keys both apps say
+  alike (`NoteSyncDriveCopy`, with the short status beside the place,
+  `NoteSyncLine.shortCopyKey`).
 - `Packages/QuillAITextCore/`: AI text rules shared with the iPhone app:
   spoken- and output-language checks, protected atoms, text chunking, the
   post-processing prompt policy, vocabulary parsing, the instruction-execution

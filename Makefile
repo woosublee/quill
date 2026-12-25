@@ -948,6 +948,8 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/NoteAudioOffloadPolicyTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSyncDriveLayoutTests.swift -o $(TEST_BUILD_DIR)/NoteSyncDriveLayoutTests
 	@$(TEST_BUILD_DIR)/NoteSyncDriveLayoutTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSyncPlaceTurnOnTests.swift -o $(TEST_BUILD_DIR)/NoteSyncPlaceTurnOnTests
+	@$(TEST_BUILD_DIR)/NoteSyncPlaceTurnOnTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSyncDriveAPITests.swift -o $(TEST_BUILD_DIR)/NoteSyncDriveAPITests
 	@$(TEST_BUILD_DIR)/NoteSyncDriveAPITests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteAudioAvailabilityTests.swift -o $(TEST_BUILD_DIR)/NoteAudioAvailabilityTests
