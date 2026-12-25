@@ -18,7 +18,7 @@ public struct MeetingSummaryPrompt: Equatable, Sendable {
     func withLanguageReminder(_ language: String) -> MeetingSummaryPrompt {
         MeetingSummaryPrompt(
             system: system,
-            user: user + "\n\nWrite the overview and every item in \(language). Only source quotes and names keep their original language."
+            user: user + "\n\nWrite the overview and every item in \(language). Only source quotes, names, and due dates keep their original wording."
         )
     }
 }

@@ -2911,7 +2911,7 @@ private struct MeetingSummaryServiceTestFailure: Error, CustomStringConvertible 
     }
 }
 
-/// Answers each extraction by its number, from 1, and each merge with `merge`.
+/// Gives the replies in order, one for each request.
 private final class MeetingSummaryReplyQueue: @unchecked Sendable {
     private let lock = NSLock()
     private var replies: [String]
@@ -2919,6 +2919,7 @@ private final class MeetingSummaryReplyQueue: @unchecked Sendable {
     func next() -> String { lock.withLock { replies.removeFirst() } }
 }
 
+/// Answers each extraction by its number, from 1, and each merge with `merge`.
 private final class MeetingSummaryScriptedRequester: MeetingSummaryDraftRequesting, @unchecked Sendable {
     let backendKind = MeetingSummaryBackendKind.local
     private let extraction: @Sendable (Int) throws -> String
