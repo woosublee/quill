@@ -109,6 +109,11 @@ otherwise.
   file with no marker is no audio), no marker yet, waiting for Wi-Fi, then
   the last failure for the same marker. Each app reads the inputs and runs
   the download itself.
+  It also holds what both CloudKit engines ask iCloud apart from
+  `CKSyncEngine` (`NoteSyncCloudReads`: which audio parts and notes it
+  holds, whether the notes zone is there, why a zone wasn't deleted, and
+  the hash that tells accounts apart); each engine, its delete, and its
+  uploads stay in the app.
   It also holds Google Drive sync's shared parts (#1010): the requests and
   their replies (`NoteSyncDriveAPI`, `NoteSyncDriveLayout`), sending them
   with a token refreshed once when Drive refuses it (`DriveClient`), Google

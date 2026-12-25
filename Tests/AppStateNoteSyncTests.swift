@@ -15,7 +15,6 @@ struct AppStateNoteSyncTests {
         try await testRemoteChangeShowsNoteAndWritesTranscript()
         try await testRemoteDeletionRemovesTheNote()
         try testWriteTranscriptRejectsUnsafeNames()
-        if #available(macOS 14.0, *) { testOnlyARecordOwnLookupErrorLeavesAPartUnread() }
         try testSourceContracts()
         if #available(macOS 14.0, *) { testAudioFetchErrorsSayOffline() }
         try await testEmptyAudioFileCountsAsNoFile()
@@ -70,21 +69,6 @@ struct AppStateNoteSyncTests {
         try await testOffloadWaitsDuringTheICloudCheck()
         try await testDeleteWithoutRecordingsNeverListsICloud()
         print("AppStateNoteSyncTests passed")
-    }
-
-    // #846: a per-record error about that record alone leaves it unread, so
-    // only its note waits; iCloud being busy, offline, or the account still
-    // fails the whole lookup, so no note is held back for a day.
-    @available(macOS 14.0, *)
-    static func testOnlyARecordOwnLookupErrorLeavesAPartUnread() {
-        for code in [CKError.Code.permissionFailure, .serverRejectedRequest, .invalidArguments, .assetFileNotFound] {
-            precondition(NoteSyncCloudKitEngine.isAboutThisRecordOnly(CKError(code)), "\(code) is about the record")
-        }
-        for code in [CKError.Code.networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited,
-                     .zoneBusy, .notAuthenticated, .quotaExceeded, .accountTemporarilyUnavailable] {
-            precondition(!NoteSyncCloudKitEngine.isAboutThisRecordOnly(CKError(code)), "\(code) is about iCloud")
-        }
-        precondition(!NoteSyncCloudKitEngine.isAboutThisRecordOnly(URLError(.timedOut)))
     }
 
     final class FakeEngine: NoteSyncEngineHandle {
