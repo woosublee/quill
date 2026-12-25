@@ -170,9 +170,13 @@ otherwise.
 - `Packages/QuillSummaryGenerationCore/`: how a meeting summary is made: the
   prompts, chunking (which, like cleanup, splits again any chunk whose
   counted prompt doesn't fit) and merging, the strict draft decoder,
-  evidence repair and output checks, the summary errors, and a summary of a
-  transcript with speakers (`MeetingSummarySpeakers`, #190). Model
-  requests, fallbacks, and cooldowns stay in
+  evidence repair and output checks, the summary errors, a summary of a
+  transcript with speakers (`MeetingSummarySpeakers`, #190), which failures
+  try the fallback model (`MeetingSummaryFallbackPolicy`), and the order a
+  cloud request tries its models in (`MeetingSummaryCloudModelOrder`:
+  resting models skipped, the chosen model's error reported when both
+  fail). Model requests, setting cooldowns, and falling back between cloud
+  and local stay in
   `Sources/MeetingSummaryService.swift`, which plugs into the generator as
   its draft requester.
 - `Packages/QuillProviderCore/`: model rules shared with the iPhone app: the

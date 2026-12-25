@@ -144,54 +144,25 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
         prompt: MeetingSummaryPrompt
     ) async throws -> MeetingSummaryDraftReply {
         let primary = backendExecutor.choice.modelID
-        let fallback = normalizedFallback(primary: primary)
-        guard let effective = await LLMCooldownManager.shared.effectivePrimary(
-            baseURL: backendExecutor.cloudBaseURL,
+        let baseURL = backendExecutor.cloudBaseURL
+        return try await MeetingSummaryCloudModelOrder(
             primary: primary,
-            fallback: fallback
-        ) else {
-            throw MeetingSummaryError.allModelsCoolingDown
-        }
-
-        var models = [effective]
-        if effective == primary, let fallback {
-            models.append(fallback)
-        }
-
-        var lastError: Error?
-        var primaryError: Error?
-        for (index, modelID) in models.enumerated() {
-            do {
-                return try await requestDraft(
-                    prompt: prompt,
-                    executor: backendExecutor.replacingChoice(
-                        .cloud(modelID: modelID)
-                    ),
-                    localResponseFormat: nil
+            fallback: normalizedFallback(primary: primary),
+            isResting: { modelID in
+                await LLMCooldownManager.shared.isInCooldown(
+                    LLMCooldownIdentity(baseURL: baseURL, model: modelID)
                 )
-            } catch let error as MeetingSummaryError {
-                lastError = error
-                let canRetry = index + 1 < models.count
-                    && Self.isFallbackEligible(
-                        error,
-                        primaryIsLocal: false,
-                        fallbackIsLocal: false
-                    )
-                if canRetry {
-                    primaryError = error
-                    continue
-                }
-                // When the fallback fails too, report the primary's error.
-                throw primaryError ?? error
-            } catch {
-                if let primaryError, !AIProcessingFallbackPolicy.isCancellation(error) {
-                    throw primaryError
-                }
-                lastError = error
-                throw error
-            }
+            },
+            mayTryFallback: { _ in !Task.isCancelled }
+        ).run { [self] modelID in
+            try await requestDraft(
+                prompt: prompt,
+                executor: backendExecutor.replacingChoice(
+                    .cloud(modelID: modelID)
+                ),
+                localResponseFormat: nil
+            )
         }
-        throw lastError ?? MeetingSummaryError.allModelsCoolingDown
     }
 
     private func requestDraft(
@@ -388,9 +359,8 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
         return fallback
     }
 
-    /// A cloud model that is offline or timed out is retried only on a local
-    /// fallback; a cloud fallback shares the same provider.
-    static func isFallbackEligible(
+    /// Whether the whole summary may run again on the fallback.
+    private static func isFallbackEligible(
         _ error: Error,
         primaryIsLocal: Bool,
         fallbackIsLocal: Bool
@@ -399,25 +369,12 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
         if primaryIsLocal, AIProcessingFallbackPolicy.isLocalRuntimeFailure(error) {
             return true
         }
-        let reachesAnotherHost = primaryIsLocal || fallbackIsLocal
         guard let error = error as? MeetingSummaryError else { return false }
-        switch error {
-        case .rateLimited, .allModelsCoolingDown:
-            return !primaryIsLocal
-        case .invalidResponse(let subtype, _):
-            // A prompt that doesn't fit the budget won't fit the fallback.
-            return subtype != .contextBudget && subtype != .mergeBudget
-        case .outputRejected, .emptyOutput:
-            return true
-        case .requestTimedOut:
-            return reachesAnotherHost
-        case .requestFailed(let statusCode, _, _):
-            // Status 0 is a transport failure such as a lost connection.
-            return (statusCode == 0 && reachesAnotherHost)
-                || AIProcessingFallbackPolicy.isServerError(statusCode: statusCode)
-        case .invalidInput, .sourceChanged:
-            return false
-        }
+        return MeetingSummaryFallbackPolicy.shouldFallBack(
+            after: error,
+            fromLocal: primaryIsLocal,
+            toLocal: fallbackIsLocal
+        )
     }
 }
 
