@@ -8,6 +8,23 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.10.0] - 2026-12-25
+
+### Added
+
+- **Google Drive sync in setup.** The first setup can now turn on sync with Google Drive as well as iCloud, and shows what is stored there first.
+
+### Changed
+
+- **A new setup, one question per screen.** Every model that runs on your Mac is listed when you choose how speech becomes text, and optional steps have Later. If macOS reopens Quill after you allow Screen Recording, setup goes on from the same step. To see it again, choose Re-run Setup in the menu bar.
+- **Connecting AI tools (MCP) is no longer part of setup.** Turn it on in Settings.
+- **Turning on sync sends less.** Notes that iCloud or Google Drive already has, just as they are on this Mac, aren't sent again.
+
+### Fixed
+
+- **A long dictation with decimals or web addresses is cleaned up again.** Quill could split it inside one, such as 3.5 or example.com, and then the cleanup was thrown away.
+- **Cleanup works with a long vocabulary.** With about 200 terms or more, a dictation could be left without cleanup.
+
 ## [1.9.1] - 2026-12-24
 
 ### Changed
