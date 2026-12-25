@@ -1764,7 +1764,7 @@ struct MeetingSummaryServiceTests {
         struct Requester: MeetingSummaryDraftRequesting {
             var backendKind: MeetingSummaryBackendKind { .local }
             func requestDraft(_ request: MeetingSummaryDraftRequest) async throws -> MeetingSummaryDraftReply {
-                let quote = "전시는 11 월 26 일에 열어요"
+                let quote = "전시는 11 월 26 일에 3 조가 열어요"
                 func point(_ text: String) -> MeetingSummaryPoint {
                     MeetingSummaryPoint(id: UUID(), text: text, sourceQuote: quote)
                 }
@@ -1775,10 +1775,10 @@ struct MeetingSummaryServiceTests {
                         keyPoints: [point("포스터는 3 장이에요"), point("포스터는 3장이에요")],
                         decisions: [point("11 월 26 일에 열기")],
                         actionItems: [MeetingSummaryActionItem(
-                            id: UUID(), task: "의자 25 개 빌리기", owner: nil, dueDate: "11 월 26 일",
+                            id: UUID(), task: "의자 25 개 빌리기", owner: "3 조", dueDate: "11 월 26 일",
                             sourceQuote: quote, isCompleted: false
                         )],
-                        openQuestions: [point("2 회의실을 쓸 수 있나요")]
+                        openQuestions: [point("2 회의실을 쓸 수 있나요"), point("오류 14 시 재시도하나요")]
                     ),
                     modelID: "local",
                     backendKind: .local
@@ -1789,20 +1789,21 @@ struct MeetingSummaryServiceTests {
             requester: Requester(),
             tokenBudgeter: LocalAITokenBudgeter(contextWindow: 131_072, tokenCounter: MeetingSummaryRatioTokenCounter())
         ).generate(source: MeetingSummarySource(
-            transcript: "전시는 11월 26일에 열어요. 포스터는 3장이고 의자는 25개예요.",
+            transcript: "전시는 11월 26일에 3조가 열어요. 포스터는 3장이고 의자는 25개예요. 오류 14 시 재시도해요.",
             calendar: nil,
             languageContext: MeetingSummaryLanguageContext(
                 requestedOutputLanguage: "", appliedLanguageCode: "ko", resolutionSource: .configured
             )
         )).draft
-        let quote = "전시는 11월 26일에 열어요"
+        let quote = "전시는 11월 26일에 3조가 열어요."
         try expect(draft.overview.text == "11월 전시 준비를 이야기했어요.", "overview")
         try expect(draft.overview.sourceQuotes == [quote], "overview quote")
         try expect(draft.keyPoints.map(\.text) == ["포스터는 3장이에요"], "the same item once")
         try expect(draft.decisions.map(\.text) == ["11월 26일에 열기"], "decision")
         try expect(draft.actionItems.map(\.task) == ["의자 25개 빌리기"], "task")
         try expect(draft.actionItems.map(\.dueDate) == ["11월 26일"], "due date")
-        try expect(draft.openQuestions.map(\.text) == ["2 회의실을 쓸 수 있나요"], "a room number stays")
+        try expect(draft.openQuestions.map(\.text) == ["2 회의실을 쓸 수 있나요", "오류 14 시 재시도하나요"], "a room number and the transcript's own space stay")
+        try expect(draft.actionItems.map(\.owner) == ["3조"], "owner")
         try expect(draft.decisions.map(\.sourceQuote) == [quote], "the quote is the transcript's")
     }
 

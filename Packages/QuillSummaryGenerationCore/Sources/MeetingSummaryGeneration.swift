@@ -1028,7 +1028,7 @@ public struct MeetingSummaryGenerator: Sendable {
             throw MeetingSummaryError.outputRejected(error, modelID: result.modelID)
         }
         return DraftResult(
-            draft: repaired.draft.withUnitsJoined(),
+            draft: repaired.draft.withUnitsJoined(source: source.transcript),
             modelID: result.modelID,
             backendKind: result.backendKind,
             evidenceVerification: combinedVerification(

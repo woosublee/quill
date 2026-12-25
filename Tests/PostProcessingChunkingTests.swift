@@ -605,12 +605,12 @@ struct PostProcessingChunkingTests {
 
         let (spaced, _) = try await run([paragraphs[1]], language: "ko") { $0.transcript }
         try expect(
-            try spaced.get().transcript == "음 다음 회의는 12월 7일이고 자료는 25개를 준비하기로 했어요",
-            "a space the transcript had goes too"
+            try spaced.get().transcript == paragraphs[1],
+            "a space the transcript had stays"
         )
 
-        let (term, _) = try await run(["음 시즌 2 회 대본을 3 회 읽었어요"], language: "ko", vocabulary: ["시즌 2 회"]) {
-            $0.transcript
+        let (term, _) = try await run(["음 시즌 2회 대본을 3회 읽었어요"], language: "ko", vocabulary: ["시즌 2 회"]) { _ in
+            "음 시즌 2 회 대본을 3 회 읽었어요"
         }
         try expect(try term.get().transcript == "음 시즌 2 회 대본을 3회 읽었어요", "a vocabulary term stays")
     }

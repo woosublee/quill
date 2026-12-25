@@ -289,21 +289,24 @@ extension MeetingSummaryDraftContentV2 {
     }
 
     /// The written fields without the space a local model puts between a
-    /// number and its Korean unit (#1055). Quotes were already matched to the
-    /// transcript, whose spelling they keep.
-    func withUnitsJoined() -> MeetingSummaryDraftContentV2 {
+    /// number and its Korean unit (#1055), where the transcript has none.
+    /// Quotes were already matched to the transcript, whose spelling they keep.
+    func withUnitsJoined(source: String) -> MeetingSummaryDraftContentV2 {
+        func joined(_ text: String) -> String {
+            KoreanUnitSpacing.joined(text, source: source)
+        }
         func points(_ items: [MeetingSummaryPoint]) -> [MeetingSummaryPoint] {
             items.map {
                 MeetingSummaryPoint(
                     id: $0.id,
-                    text: KoreanUnitSpacing.joined($0.text),
+                    text: joined($0.text),
                     sourceQuote: $0.sourceQuote
                 )
             }
         }
         return MeetingSummaryDraftContentV2(
             overview: MeetingSummaryEvidenceText(
-                text: KoreanUnitSpacing.joined(overview.text),
+                text: joined(overview.text),
                 sourceQuotes: overview.sourceQuotes
             ),
             keyPoints: points(keyPoints),
@@ -311,9 +314,9 @@ extension MeetingSummaryDraftContentV2 {
             actionItems: actionItems.map {
                 MeetingSummaryActionItem(
                     id: $0.id,
-                    task: KoreanUnitSpacing.joined($0.task),
-                    owner: $0.owner,
-                    dueDate: $0.dueDate.map { KoreanUnitSpacing.joined($0) },
+                    task: joined($0.task),
+                    owner: $0.owner.map(joined),
+                    dueDate: $0.dueDate.map(joined),
                     sourceQuote: $0.sourceQuote,
                     isCompleted: $0.isCompleted
                 )

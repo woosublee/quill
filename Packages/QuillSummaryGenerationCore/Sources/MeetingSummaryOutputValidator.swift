@@ -355,13 +355,13 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
 
         func repairedQuote(_ quote: String?) -> String? {
             guard let quote = nonempty(quote),
-                  // The model may have put a space before a Korean unit that
-                  // the transcript doesn't have (#1055).
+                  // The model may write a number and the Korean after it with
+                  // a space the transcript doesn't have, or without (#1055).
                   let sourceQuote = matchingSourceSubstring(for: quote, in: sources)
-                    ?? matchingSourceSubstring(for: KoreanUnitSpacing.joined(quote), in: sources)
+                    ?? matchingSourceSubstring(for: quote, in: sources, ignoringSpacesAfterNumbers: true)
             else {
                 isVerified = false
-                return quote.map { KoreanUnitSpacing.joined($0) }
+                return quote.map { KoreanUnitSpacing.joined($0, source: sources.joined(separator: "\n")) }
             }
             return sourceQuote
         }
@@ -405,14 +405,20 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
             }
             let normalizedSourceQuote = normalized(sourceQuote) ?? ""
             if let value = nonempty(owner),
-               !normalizedSourceQuote.contains(normalized(value) ?? "") {
+               !normalizedSourceQuote.contains(normalized(value) ?? ""),
+               !KoreanUnitSpacing.comparable(normalizedSourceQuote)
+                   .contains(KoreanUnitSpacing.comparable(normalized(value) ?? "")) {
                 owner = nil
                 isVerified = false
             }
             if let value = nonempty(dueDate),
                !MeetingSummaryDateEvidenceMatcher.containsDateNormalized(
-                KoreanUnitSpacing.joined(value),
-                in: KoreanUnitSpacing.joined(sourceQuote)
+                value,
+                in: sourceQuote
+               ),
+               !MeetingSummaryDateEvidenceMatcher.containsDateNormalized(
+                KoreanUnitSpacing.comparable(value),
+                in: KoreanUnitSpacing.comparable(sourceQuote)
                ) {
                 dueDate = nil
                 isVerified = false
@@ -440,7 +446,8 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
 
     private func matchingSourceSubstring(
         for quote: String,
-        in sources: [String]
+        in sources: [String],
+        ignoringSpacesAfterNumbers: Bool = false
     ) -> String? {
         for source in sources {
             if let exact = source.range(of: quote, options: .literal) {
@@ -449,19 +456,25 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
             guard let normalizedQuote = normalized(quote),
                   let range = normalizedSourceRange(
                     matching: normalizedQuote,
-                    in: source
+                    in: source,
+                    ignoringSpacesAfterNumbers: ignoringSpacesAfterNumbers
                   ) else {
                 continue
             }
-            return String(source[range])
+            let found = String(source[range])
+            // The range runs on over the space after a sentence.
+            return ignoringSpacesAfterNumbers
+                ? found.trimmingCharacters(in: .whitespacesAndNewlines) : found
         }
         return nil
     }
 
     private func normalizedSourceRange(
         matching quote: String,
-        in source: String
+        in source: String,
+        ignoringSpacesAfterNumbers: Bool
     ) -> Range<String.Index>? {
+        let quote = ignoringSpacesAfterNumbers ? KoreanUnitSpacing.comparable(quote) : quote
         var normalizedSource = ""
         var ranges: [Range<String.Index>] = []
         var previousWasSpace = false
@@ -487,6 +500,14 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
         while normalizedSource.last == " " {
             normalizedSource.removeLast()
             ranges.removeLast()
+        }
+        if ignoringSpacesAfterNumbers {
+            let characters = Array(normalizedSource)
+            let kept = characters.indices.filter {
+                !KoreanUnitSpacing.isSpaceAfterNumber(at: $0, in: characters)
+            }
+            normalizedSource = String(kept.map { characters[$0] })
+            ranges = kept.map { ranges[$0] }
         }
         guard let match = normalizedSource.range(of: quote, options: .literal) else {
             return nil

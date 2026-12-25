@@ -258,6 +258,31 @@ struct MeetingSummaryOutputValidatorTests {
             precondition(source.contains(repaired.draft.actionItems[0].sourceQuote ?? "-"))
             precondition(repaired.draft.actionItems[0].dueDate == due, "the due date stays")
         }
+        for (quote, due, source) in [
+            ("자료는 11 월말까지 보내요", "11 월말", "자료는 11월말까지 보내요."),
+            ("2 주간 준비해서 보내요", "2 주간", "그럼 2주간 준비해서 보내요."),
+            ("마감은 3 시까지예요", "3 시", "마감은 3시까지예요."),
+            ("마감은 3시까지예요", "3 시까지", "마감은 3시까지예요."),
+            ("12월 7일이면 돼요", "12 월 7 일", "12월 7일이면 돼요.")
+        ] {
+            let repaired = MeetingSummaryEvidenceRepairer().repair(
+                v2WithDueDate(due, quote: quote),
+                sourceTexts: [source]
+            )
+            precondition(repaired.verification == .verified, quote)
+            precondition(repaired.draft.actionItems[0].dueDate == due, "\(due) stays")
+        }
+        let owned = MeetingSummaryEvidenceRepairer().repair(
+            v2WithOwner("3 조", quote: "3 조가 포스터를 만들어요"),
+            sourceTexts: ["3조가 포스터를 만들어요."]
+        )
+        precondition(owned.verification == .verified)
+        precondition(owned.draft.actionItems[0].owner == "3 조", "the owner stays")
+        let other = MeetingSummaryEvidenceRepairer().repair(
+            v2WithOwner("4 조", quote: "3조가 포스터를 만들어요"),
+            sourceTexts: ["3조가 포스터를 만들어요."]
+        )
+        precondition(other.draft.actionItems[0].owner == nil, "another group is not the owner")
     }
 
     private static func testEvidenceRepairMarksUnresolvedCitationUnverified() {
