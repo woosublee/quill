@@ -590,9 +590,11 @@ public struct MeetingSummaryGenerator: Sendable {
     }
 
     /// One chunk's partial summary, without repeated items. A chunk whose
-    /// reply repeats itself is split once and its pieces are summarized; the
-    /// chunk's own summary stays when it can't be split or a piece's reply
-    /// can't be read. A piece isn't split again.
+    /// reply repeats itself is split once and its pieces are summarized. The
+    /// chunk's own summary is already usable, so it stays when the chunk
+    /// can't be split or a piece fails in any way but cancellation. A piece
+    /// isn't split again: when one repeats itself too, the chunk's own items
+    /// are kept with the pieces'.
     private func extract(
         _ extraction: FittedExtraction,
         promptLanguage: String?,
@@ -634,17 +636,38 @@ public struct MeetingSummaryGenerator: Sendable {
         guard pieces.count > 1 else { return [whole.record] }
         do {
             var records: [MergeRecord] = []
+            var pieceRepeatsItself = false
             for piece in pieces {
                 let prompt = try MeetingSummaryPromptFactory.chunkExtraction(
                     chunk: piece,
                     calendar: source.calendar,
                     outputLanguage: promptLanguage
                 )
-                records.append(try await record(prompt, budget: nil).record)
+                let summarized = try await record(prompt, budget: nil)
+                records.append(summarized.record)
+                pieceRepeatsItself = pieceRepeatsItself || summarized.repeatsItself
             }
-            return records
-        } catch let error as MeetingSummaryError where Self.isUnusableReply(error) {
+            guard pieceRepeatsItself else { return records }
+            let all = joined([whole.record] + records)
+            return [
+                MergeRecord(
+                    draft: MeetingSummaryDraftContentV2(
+                        overview: whole.record.draft.overview,
+                        keyPoints: all.draft.keyPoints,
+                        decisions: all.draft.decisions,
+                        actionItems: all.draft.actionItems,
+                        openQuestions: all.draft.openQuestions
+                    ),
+                    modelID: all.modelID,
+                    backendKind: all.backendKind,
+                    evidenceVerification: all.evidenceVerification
+                )
+            ]
+        } catch {
             try Task.checkCancellation()
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw error
+            }
             return [whole.record]
         }
     }

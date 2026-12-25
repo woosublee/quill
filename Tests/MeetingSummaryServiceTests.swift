@@ -1721,15 +1721,59 @@ struct MeetingSummaryServiceTests {
         try expect(split.points == ["The team reviewed piece 2.", "The team reviewed piece 3."], "the pieces replace the looping chunk")
         try expect(split.extractions == 3 && split.merges == 1, "one split, then a merge")
 
-        let everyReplyLoops = try await run(transcript: two) { _ in loop }
-        try expect(everyReplyLoops.points == [venue], "a repeated item is kept once")
-        try expect(everyReplyLoops.extractions == 3, "a piece isn't split again")
-
-        let unreadablePiece = try await run(transcript: two) { number in
-            guard number < 3 else { throw MeetingSummaryError.invalidResponse(.jsonSchema) }
-            return number == 1 ? loop : summary(keyPoints: ["The team reviewed piece 2."])
+        // Both pieces repeat the venue: the chunk's budget item stays, and
+        // the pieces' own items join it.
+        let chunkLoop = summary(keyPoints: [venue, budget, venue, venue, venue])
+        let loopingPieces = try await run(transcript: two) { number in
+            number == 1
+                ? chunkLoop
+                : summary(keyPoints: [venue, venue, venue, venue, "The team reviewed piece \(number)."])
         }
-        try expect(unreadablePiece.points == [venue], "the chunk's own summary stays")
+        try expect(
+            loopingPieces.points == [
+                venue, budget, "The team reviewed piece 2.", "The team reviewed piece 3."
+            ],
+            "a looping piece leaves none of the chunk's items out"
+        )
+        try expect(loopingPieces.extractions == 3, "a piece isn't split again")
+        try expect(loopingPieces.merges == 0, "the chunk stays one partial")
+
+        // The chunk's summary is usable, so a piece's failure doesn't matter.
+        let failures: [any Error] = [
+            MeetingSummaryError.invalidResponse(.jsonSchema),
+            MeetingSummaryError.rateLimited(model: "local", retryAfter: 5),
+            MeetingSummaryError.requestTimedOut(420),
+            MeetingSummaryError.emptyOutput(),
+            MeetingSummaryError.outputRejected(.languageMismatch),
+            MeetingSummaryError.requestFailed(statusCode: 500, providerCode: nil),
+            URLError(.cannotConnectToHost)
+        ]
+        for failure in failures {
+            let result = try await run(transcript: two) { number in
+                guard number < 3 else { throw failure }
+                return number == 1 ? chunkLoop : summary(keyPoints: ["The team reviewed piece 2."])
+            }
+            try expect(result.points == [venue, budget], "\(failure) in a piece keeps the chunk's own summary")
+        }
+
+        // A cancellation still ends the summary, also when the request
+        // reports it as another error.
+        for cancelsTask in [false, true] {
+            let cancelled = Task {
+                try await run(transcript: two) { number in
+                    guard number > 1 else { return chunkLoop }
+                    guard cancelsTask else { throw CancellationError() }
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    throw MeetingSummaryError.requestFailed(statusCode: 0, providerCode: nil)
+                }
+            }
+            do {
+                _ = try await cancelled.value
+            } catch is CancellationError {
+                continue
+            }
+            throw MeetingSummaryServiceTestFailure("a cancelled piece should cancel the summary")
+        }
 
         let harmless = try await run(transcript: two) { _ in summary(keyPoints: [venue, budget, venue]) }
         try expect(harmless.points == [venue, budget], "one repeat is dropped from a single chunk")
