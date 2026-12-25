@@ -3,6 +3,16 @@ import Foundation
 /// Local models often write a space between a number and its Korean unit
 /// ("11 월 26 일", #1055). This takes out only a space the model added.
 public enum KoreanUnitSpacing {
+    /// The Korean words a text writes after each number and a space, read once
+    /// to compare several texts with it.
+    public struct Spelling: Sendable {
+        fileprivate let words: [String: Set<String>]
+
+        public init(of source: String) {
+            words = source.isEmpty ? [:] : spacedWords(in: source)
+        }
+    }
+
     /// `text` with each such space removed, except where `source`, the text
     /// the model worked from, writes the same number and unit with the space:
     /// that spelling may mean something else ("404 시 재시도", "2 대 1").
@@ -17,10 +27,17 @@ public enum KoreanUnitSpacing {
         source: String = "",
         keeping terms: [String] = []
     ) -> String {
+        joined(text, source: Spelling(of: source), keeping: terms)
+    }
+
+    public static func joined(
+        _ text: String,
+        source: Spelling,
+        keeping terms: [String] = []
+    ) -> String {
         let string = text as NSString
         let matches = expression.matches(in: text, range: NSRange(location: 0, length: string.length))
         guard !matches.isEmpty else { return text }
-        let spelled = source.isEmpty ? [:] : spacedWords(in: source)
         let kept = terms.flatMap { occurrences(of: $0, in: string) }
         let result = NSMutableString(string: text)
         for match in matches.reversed() {
@@ -31,7 +48,7 @@ public enum KoreanUnitSpacing {
                 .map { string.substring(with: $0) } ?? ""
             // No clock says 404.
             if unit == "시", (Double(number) ?? 0) > 24 { continue }
-            if spelled[number]?.contains(where: { $0.hasPrefix(unit) }) == true { continue }
+            if source.words[number]?.contains(where: { $0.hasPrefix(unit) }) == true { continue }
             if kept.contains(where: { $0.location <= gap.location && NSMaxRange(gap) <= NSMaxRange($0) }) { continue }
             result.deleteCharacters(in: gap)
         }
@@ -43,6 +60,26 @@ public enum KoreanUnitSpacing {
     public static func comparable(_ text: String) -> String {
         let characters = Array(text)
         return String(characters.indices.filter { !isSpaceAfterNumber(at: $0, in: characters) }.map { characters[$0] })
+    }
+
+    /// Where `text` has `part`, but not from the middle of a number: "1조"
+    /// isn't in "11조", nor "5일" in "1.5일".
+    public static func range(of part: String, in text: String) -> Range<String.Index>? {
+        var start = text.startIndex
+        while let found = text.range(of: part, options: .literal, range: start..<text.endIndex) {
+            if !cutsNumber(at: found.lowerBound, in: text) { return found }
+            start = text.index(after: found.lowerBound)
+        }
+        return nil
+    }
+
+    /// Whether the digit at `index` goes on with a number before it.
+    public static func cutsNumber(at index: String.Index, in text: String) -> Bool {
+        guard index < text.endIndex, text[index].isNumber, index > text.startIndex else { return false }
+        let before = text.index(before: index)
+        if text[before].isNumber { return true }
+        return (text[before] == "." || text[before] == ",") && before > text.startIndex
+            && text[text.index(before: before)].isNumber
     }
 
     /// Whether the character is one of the spaces between a digit and Korean.
@@ -98,10 +135,10 @@ public enum KoreanUnitSpacing {
         // "3 주간" is a span, but "주간 보고" is a weekly report.
         let periodical = "보고|회의|미팅|계획|일정|업무|통계|리포트|매출|실적|뉴스|소식|잡지|신문|운영|현황|점검|브리핑|목표|스케줄|순위|랭킹|동향|공지|정리|요약|식단|날씨"
         // Each unit, without the particles that make another word of it:
-        // 회의, 회로, 건의, 명의, 시도, 시가, 차도, 주의, 주는, 일과, 조도, 종이.
+        // 회의, 회로, 건의, 시도, 시가, 차도, 주의, 주는, 일과, 조도, 종이.
         let consonant = "시간|주일|년간|개월간|(?:주간|일간)(?!\(gap)+(?:\(periodical)))|시간당|개당|건당"
             + "|(?:천|백|십)?만|(?:천|백|십)?억|천|년|번|층|장|권|원|곳|쪽|문항|학년|호선"
-            + "|명(?!의)|분(?!과)|건(?!의)|종(?!이)"
+            + "|명|분(?!과)|건(?!의)|종(?!이)"
         let rieul = "개월|월말|월|일(?!과)|살"
         let count = "이상|이하|이내|미만|정도|모두|더"
         let vowel = "년도|년대|년차|회차|주차|일차|월초|페이지|마리|단계|세트|퍼센트|달러|미터|개|초|배"
@@ -110,7 +147,7 @@ public enum KoreanUnitSpacing {
         // "3 만명", "5 천원"
         let scaled = "(?:(?:천|백|십)?만|(?:천|백|십)?억|천)"
         let units = [
-            "(\(consonant)|\(scaled)(?:원|명(?!의)|건(?!의)))" + particles(afterConsonant, "으로"),
+            "(\(consonant)|\(scaled)(?:원|명|건(?!의)))" + particles(afterConsonant, "으로"),
             "(\(rieul))" + particles(afterConsonant, "로"),
             "(\(vowel)|\(scaled)개)" + particles(afterVowel, "로"),
             // 도로 and 도의 are words.

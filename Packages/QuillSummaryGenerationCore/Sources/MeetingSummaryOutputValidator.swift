@@ -39,7 +39,7 @@ private enum MeetingSummaryDateEvidenceMatcher {
     ) -> Bool {
         let normalizedDueDate = normalizedWhitespace(dueDate)
         let normalizedSourceQuote = normalizedWhitespace(sourceQuote)
-        if normalizedSourceQuote.range(of: normalizedDueDate, options: .literal) != nil {
+        if KoreanUnitSpacing.range(of: normalizedDueDate, in: normalizedSourceQuote) != nil {
             return true
         }
         guard let dueDateValue = parseDate(normalizedDueDate) else {
@@ -351,6 +351,7 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
         let sources = sourceTexts.filter {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
+        let spelling = KoreanUnitSpacing.Spelling(of: sources.joined(separator: "\n"))
         var isVerified = true
 
         func repairedQuote(_ quote: String?) -> String? {
@@ -361,7 +362,7 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
                     ?? matchingSourceSubstring(for: quote, in: sources, ignoringSpacesAfterNumbers: true)
             else {
                 isVerified = false
-                return quote.map { KoreanUnitSpacing.joined($0, source: sources.joined(separator: "\n")) }
+                return quote.map { KoreanUnitSpacing.joined($0, source: spelling) }
             }
             return sourceQuote
         }
@@ -403,11 +404,11 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
                     isCompleted: action.isCompleted
                 )
             }
-            let normalizedSourceQuote = normalized(sourceQuote) ?? ""
             if let value = nonempty(owner),
-               !normalizedSourceQuote.contains(normalized(value) ?? ""),
-               !KoreanUnitSpacing.comparable(normalizedSourceQuote)
-                   .contains(KoreanUnitSpacing.comparable(normalized(value) ?? "")) {
+               matchingSourceSubstring(for: value, in: [sourceQuote]) == nil,
+               matchingSourceSubstring(
+                for: value, in: [sourceQuote], ignoringSpacesAfterNumbers: true
+               ) == nil {
                 owner = nil
                 isVerified = false
             }
@@ -450,7 +451,7 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
         ignoringSpacesAfterNumbers: Bool = false
     ) -> String? {
         for source in sources {
-            if let exact = source.range(of: quote, options: .literal) {
+            if let exact = KoreanUnitSpacing.range(of: quote, in: source) {
                 return String(source[exact])
             }
             guard let normalizedQuote = normalized(quote),
@@ -509,18 +510,28 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
             normalizedSource = String(kept.map { characters[$0] })
             ranges = kept.map { ranges[$0] }
         }
-        guard let match = normalizedSource.range(of: quote, options: .literal) else {
-            return nil
+        // The punctuation of a number is gone here, so the source itself tells
+        // whether a match starts inside one.
+        var start = normalizedSource.startIndex
+        var match: Range<String.Index>?
+        var lower = 0
+        while let found = normalizedSource.range(
+            of: quote, options: .literal, range: start..<normalizedSource.endIndex
+        ) {
+            lower = normalizedSource.distance(from: normalizedSource.startIndex, to: found.lowerBound)
+            guard lower < ranges.count else { return nil }
+            if !KoreanUnitSpacing.cutsNumber(at: ranges[lower].lowerBound, in: source) {
+                match = found
+                break
+            }
+            start = normalizedSource.index(after: found.lowerBound)
         }
-        let lower = normalizedSource.distance(
-            from: normalizedSource.startIndex,
-            to: match.lowerBound
-        )
+        guard let match else { return nil }
         let upper = normalizedSource.distance(
             from: normalizedSource.startIndex,
             to: match.upperBound
         )
-        guard lower < ranges.count, upper > 0, upper <= ranges.count else { return nil }
+        guard upper > 0, upper <= ranges.count else { return nil }
         var end = ranges[upper - 1].upperBound
         while end < source.endIndex {
             let next = source.index(after: end)

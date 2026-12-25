@@ -1778,7 +1778,7 @@ struct MeetingSummaryServiceTests {
                             id: UUID(), task: "의자 25 개 빌리기", owner: "3 조", dueDate: "11 월 26 일",
                             sourceQuote: quote, isCompleted: false
                         )],
-                        openQuestions: [point("2 회의실을 쓸 수 있나요"), point("오류 14 시 재시도하나요")]
+                        openQuestions: [point("2 회의실을 쓸 수 있나요"), point("오류 14 시 재시도하나요"), point("시즌 2 회 준비는 되나요")]
                     ),
                     modelID: "local",
                     backendKind: .local
@@ -1790,7 +1790,10 @@ struct MeetingSummaryServiceTests {
             tokenBudgeter: LocalAITokenBudgeter(contextWindow: 131_072, tokenCounter: MeetingSummaryRatioTokenCounter())
         ).generate(source: MeetingSummarySource(
             transcript: "전시는 11월 26일에 3조가 열어요. 포스터는 3장이고 의자는 25개예요. 오류 14 시 재시도해요.",
-            calendar: nil,
+            calendar: MeetingSummaryCalendarContext(
+                title: "시즌 2 회 준비", start: Date(timeIntervalSince1970: 0),
+                end: Date(timeIntervalSince1970: 3_600), attendees: []
+            ),
             languageContext: MeetingSummaryLanguageContext(
                 requestedOutputLanguage: "", appliedLanguageCode: "ko", resolutionSource: .configured
             )
@@ -1802,7 +1805,8 @@ struct MeetingSummaryServiceTests {
         try expect(draft.decisions.map(\.text) == ["11월 26일에 열기"], "decision")
         try expect(draft.actionItems.map(\.task) == ["의자 25개 빌리기"], "task")
         try expect(draft.actionItems.map(\.dueDate) == ["11월 26일"], "due date")
-        try expect(draft.openQuestions.map(\.text) == ["2 회의실을 쓸 수 있나요", "오류 14 시 재시도하나요"], "a room number and the transcript's own space stay")
+        try expect(draft.openQuestions.map(\.text) == ["2 회의실을 쓸 수 있나요", "오류 14 시 재시도하나요", "시즌 2 회 준비는 되나요"],
+            "a room number and the spaces of the transcript and the event stay")
         try expect(draft.actionItems.map(\.owner) == ["3조"], "owner")
         try expect(draft.decisions.map(\.sourceQuote) == [quote], "the quote is the transcript's")
     }

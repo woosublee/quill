@@ -289,11 +289,12 @@ extension MeetingSummaryDraftContentV2 {
     }
 
     /// The written fields without the space a local model puts between a
-    /// number and its Korean unit (#1055), where the transcript has none.
+    /// number and its Korean unit (#1055), where the sources have none.
     /// Quotes were already matched to the transcript, whose spelling they keep.
-    func withUnitsJoined(source: String) -> MeetingSummaryDraftContentV2 {
+    func withUnitsJoined(sources: [String]) -> MeetingSummaryDraftContentV2 {
+        let spelling = KoreanUnitSpacing.Spelling(of: sources.joined(separator: "\n"))
         func joined(_ text: String) -> String {
-            KoreanUnitSpacing.joined(text, source: source)
+            KoreanUnitSpacing.joined(text, source: spelling)
         }
         func points(_ items: [MeetingSummaryPoint]) -> [MeetingSummaryPoint] {
             items.map {

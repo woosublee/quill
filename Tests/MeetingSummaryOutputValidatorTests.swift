@@ -283,6 +283,37 @@ struct MeetingSummaryOutputValidatorTests {
             sourceTexts: ["3조가 포스터를 만들어요."]
         )
         precondition(other.draft.actionItems[0].owner == nil, "another group is not the owner")
+
+        // A match can't start inside a longer number, however it is spelled.
+        for (quote, owner, due) in [
+            ("11조가 포스터를 만들어요", "1 조", "1조"),
+            ("자료는 11월 5일까지 보내요", "1월", "1 월 5 일"),
+            ("자료는 11월 5일까지 보내요", "1월", "1월 5일"),
+            ("비용은 1.5조, 인원은 1,200명이에요", "5 조", "200명")
+        ] {
+            for draft in [v2WithOwner(owner, quote: quote), v2WithDueDate(due, quote: quote)] {
+                let repaired = MeetingSummaryEvidenceRepairer().repair(draft, sourceTexts: [quote])
+                precondition(repaired.verification == .unverified, "\(quote): \(owner), \(due)")
+                precondition(repaired.draft.actionItems[0].owner == nil && repaired.draft.actionItems[0].dueDate == nil)
+            }
+        }
+        for (quote, source) in [
+            ("1조가 포스터를 만들어요", "11조가 포스터를 만들어요."),
+            ("5 조예요", "비용은 1.5조예요.")
+        ] {
+            precondition(
+                MeetingSummaryEvidenceRepairer().repair(v2WithQuote(quote), sourceTexts: [source]).verification
+                    == .unverified, quote
+            )
+        }
+        // The next whole one is still found, and a range has two numbers.
+        for (quote, source, found) in [
+            ("1 조가 만들어요", "11조가 만들어요. 1조가 만들어요.", "1조가 만들어요."),
+            ("3 시에 봐요", "내일 2~3시에 봐요.", "3시에 봐요.")
+        ] {
+            let repaired = MeetingSummaryEvidenceRepairer().repair(v2WithQuote(quote), sourceTexts: [source])
+            precondition(repaired.verification == .verified && repaired.draft.overview.sourceQuotes == [found], quote)
+        }
     }
 
     private static func testEvidenceRepairMarksUnresolvedCitationUnverified() {
