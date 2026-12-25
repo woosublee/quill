@@ -144,7 +144,9 @@ otherwise.
   spoken- and output-language checks, protected atoms, text chunking, the
   post-processing prompt policy, vocabulary parsing, the instruction-execution
   detector, the post-processing output validator (which also rejects a
-  passage copied from the request), the prompt data envelope,
+  passage copied from the request), the space a model puts between a number
+  and its Korean unit (`KoreanUnitSpacing`, #1055, taken out of cleaned text
+  and generated summaries), the prompt data envelope,
   the local-model token budget, transcript cleanup (its prompt, splitter,
   and the chunk runner, which can take the model's own token counter and
   then splits again any chunk whose counted prompt doesn't fit; a chunk

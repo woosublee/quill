@@ -27,6 +27,7 @@ struct MeetingSummaryOutputValidatorTests {
         testEvidenceRepairMapsLowercaseExpansionToOriginalSourceSubstring()
         testEvidenceRepairMarksUnresolvedCitationUnverified()
         testEvidenceRepairSanitizesUngroundedActionMetadata()
+        testEvidenceRepairFindsKoreanUnitsWrittenWithASpace()
         print("MeetingSummaryOutputValidatorTests passed")
     }
 
@@ -241,6 +242,22 @@ struct MeetingSummaryOutputValidatorTests {
 
         precondition(repaired.verification == .verified)
         precondition(repaired.draft.overview.sourceQuotes == [sourceQuote])
+    }
+
+    /// #1055: the transcript's own spelling wins, either way.
+    private static func testEvidenceRepairFindsKoreanUnitsWrittenWithASpace() {
+        for (quote, due, source) in [
+            ("자료는 12 월 7 일까지 보내요", "12 월 7 일", "그럼 자료는 12월 7일까지 보내요."),
+            ("자료는 12 월 7 일까지 보내요", "12월 7일", "그럼 자료는 12 월 7 일까지 보내요.")
+        ] {
+            let repaired = MeetingSummaryEvidenceRepairer().repair(
+                v2WithDueDate(due, quote: quote),
+                sourceTexts: [source]
+            )
+            precondition(repaired.verification == .verified)
+            precondition(source.contains(repaired.draft.actionItems[0].sourceQuote ?? "-"))
+            precondition(repaired.draft.actionItems[0].dueDate == due, "the due date stays")
+        }
     }
 
     private static func testEvidenceRepairMarksUnresolvedCitationUnverified() {

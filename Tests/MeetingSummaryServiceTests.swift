@@ -57,6 +57,7 @@ struct MeetingSummaryServiceTests {
         try await testLocalMergeFallsBackToTheExtractionRoom()
         try await testLocalSchemaLimitsEachListButNotTheQuotes()
         try await testMergeDropsRepeatedItems()
+        try await testSummaryJoinsKoreanUnits()
         try await testSameSentenceShowsInOneList()
         try await testSameSentenceShowsInOneListWithoutAMerge()
         try await testKeptItemTakesTheDroppedItemsQuote()
@@ -1755,6 +1756,54 @@ struct MeetingSummaryServiceTests {
         }
         let result = try await generateThreeChunks(numberedPartialsRequester { partial(1) })
         try expect(result.promptVersion == 3, "a new prompt has its own version")
+    }
+
+    /// #1055: every written field loses the space before a Korean unit, and
+    /// a quote is the transcript's own words.
+    private static func testSummaryJoinsKoreanUnits() async throws {
+        struct Requester: MeetingSummaryDraftRequesting {
+            var backendKind: MeetingSummaryBackendKind { .local }
+            func requestDraft(_ request: MeetingSummaryDraftRequest) async throws -> MeetingSummaryDraftReply {
+                let quote = "전시는 11 월 26 일에 열어요"
+                func point(_ text: String) -> MeetingSummaryPoint {
+                    MeetingSummaryPoint(id: UUID(), text: text, sourceQuote: quote)
+                }
+                return MeetingSummaryDraftReply(
+                    draft: MeetingSummaryDraftContentV2(
+                        overview: MeetingSummaryEvidenceText(text: "11 월 전시 준비를 이야기했어요.", sourceQuotes: [quote]),
+                        // Alike but for the space, so shown once.
+                        keyPoints: [point("포스터는 3 장이에요"), point("포스터는 3장이에요")],
+                        decisions: [point("11 월 26 일에 열기")],
+                        actionItems: [MeetingSummaryActionItem(
+                            id: UUID(), task: "의자 25 개 빌리기", owner: nil, dueDate: "11 월 26 일",
+                            sourceQuote: quote, isCompleted: false
+                        )],
+                        openQuestions: [point("2 회의실을 쓸 수 있나요")]
+                    ),
+                    modelID: "local",
+                    backendKind: .local
+                )
+            }
+        }
+        let draft = try await MeetingSummaryGenerator(
+            requester: Requester(),
+            tokenBudgeter: LocalAITokenBudgeter(contextWindow: 131_072, tokenCounter: MeetingSummaryRatioTokenCounter())
+        ).generate(source: MeetingSummarySource(
+            transcript: "전시는 11월 26일에 열어요. 포스터는 3장이고 의자는 25개예요.",
+            calendar: nil,
+            languageContext: MeetingSummaryLanguageContext(
+                requestedOutputLanguage: "", appliedLanguageCode: "ko", resolutionSource: .configured
+            )
+        )).draft
+        let quote = "전시는 11월 26일에 열어요"
+        try expect(draft.overview.text == "11월 전시 준비를 이야기했어요.", "overview")
+        try expect(draft.overview.sourceQuotes == [quote], "overview quote")
+        try expect(draft.keyPoints.map(\.text) == ["포스터는 3장이에요"], "the same item once")
+        try expect(draft.decisions.map(\.text) == ["11월 26일에 열기"], "decision")
+        try expect(draft.actionItems.map(\.task) == ["의자 25개 빌리기"], "task")
+        try expect(draft.actionItems.map(\.dueDate) == ["11월 26일"], "due date")
+        try expect(draft.openQuestions.map(\.text) == ["2 회의실을 쓸 수 있나요"], "a room number stays")
+        try expect(draft.decisions.map(\.sourceQuote) == [quote], "the quote is the transcript's")
     }
 
     private static func points(_ texts: [String]) -> String {

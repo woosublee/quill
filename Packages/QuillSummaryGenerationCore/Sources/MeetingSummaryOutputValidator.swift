@@ -355,12 +355,13 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
 
         func repairedQuote(_ quote: String?) -> String? {
             guard let quote = nonempty(quote),
-                  let sourceQuote = matchingSourceSubstring(
-                    for: quote,
-                    in: sources
-                  ) else {
+                  // The model may have put a space before a Korean unit that
+                  // the transcript doesn't have (#1055).
+                  let sourceQuote = matchingSourceSubstring(for: quote, in: sources)
+                    ?? matchingSourceSubstring(for: KoreanUnitSpacing.joined(quote), in: sources)
+            else {
                 isVerified = false
-                return quote
+                return quote.map { KoreanUnitSpacing.joined($0) }
             }
             return sourceQuote
         }
@@ -410,8 +411,8 @@ public struct MeetingSummaryEvidenceRepairer: Sendable {
             }
             if let value = nonempty(dueDate),
                !MeetingSummaryDateEvidenceMatcher.containsDateNormalized(
-                value,
-                in: sourceQuote
+                KoreanUnitSpacing.joined(value),
+                in: KoreanUnitSpacing.joined(sourceQuote)
                ) {
                 dueDate = nil
                 isVerified = false

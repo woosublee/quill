@@ -1,4 +1,5 @@
 import Foundation
+import QuillAITextCore
 import QuillSummaryFormatCore
 
 public struct MeetingSummaryDraftPoint: Codable, Equatable, Sendable {
@@ -284,6 +285,40 @@ extension MeetingSummaryDraftContentV2 {
             decisions: decisions,
             actionItems: actionItems,
             openQuestions: openQuestions
+        )
+    }
+
+    /// The written fields without the space a local model puts between a
+    /// number and its Korean unit (#1055). Quotes were already matched to the
+    /// transcript, whose spelling they keep.
+    func withUnitsJoined() -> MeetingSummaryDraftContentV2 {
+        func points(_ items: [MeetingSummaryPoint]) -> [MeetingSummaryPoint] {
+            items.map {
+                MeetingSummaryPoint(
+                    id: $0.id,
+                    text: KoreanUnitSpacing.joined($0.text),
+                    sourceQuote: $0.sourceQuote
+                )
+            }
+        }
+        return MeetingSummaryDraftContentV2(
+            overview: MeetingSummaryEvidenceText(
+                text: KoreanUnitSpacing.joined(overview.text),
+                sourceQuotes: overview.sourceQuotes
+            ),
+            keyPoints: points(keyPoints),
+            decisions: points(decisions),
+            actionItems: actionItems.map {
+                MeetingSummaryActionItem(
+                    id: $0.id,
+                    task: KoreanUnitSpacing.joined($0.task),
+                    owner: $0.owner,
+                    dueDate: $0.dueDate.map { KoreanUnitSpacing.joined($0) },
+                    sourceQuote: $0.sourceQuote,
+                    isCompleted: $0.isCompleted
+                )
+            },
+            openQuestions: points(openQuestions)
         )
     }
 

@@ -786,7 +786,9 @@ public struct PostProcessingChunkRunner: Sendable {
                 ) {
                 return .rejected(.outputRejected(.instructionExecution), missingItems: [])
             }
-            return .accepted(accepted)
+            // After the checks, which compare what the model wrote. A chunk
+            // that keeps its original text isn't changed.
+            return .accepted(KoreanUnitSpacing.joined(accepted, keeping: inputs.vocabulary.terms))
         case .failure(.protectedAtomMissing):
             return .rejected(
                 .outputRejected(.protectedAtomMissing),
