@@ -173,8 +173,11 @@ otherwise.
   note's transcript and matched event
   (`MeetingSummarySource(transcript:calendarMatch:languageContext:)`, which
   imports `QuillNoteCore`), and summary editing (what counts as an empty row, dropping
-  empty rows, saving an edit, reverting to the original, keeping done
-  states, and keeping rows on a same-text regeneration).
+  empty rows, adding and removing rows, when New Item gives way to the row
+  being typed in, the save delay, what a saved summary that changed does to
+  the draft (`MeetingSummaryDraftUpdate`), saving an edit, reverting to the original, keeping done
+  states, and keeping rows on a same-text regeneration). Fields, focus, and
+  carets stay in each app.
   The attempt's on-screen details stay in `Sources/MeetingSummaryModels.swift`.
 - `Packages/QuillSummaryGenerationCore/`: how a meeting summary is made: the
   prompts, chunking (which, like cleanup, splits again any chunk whose
@@ -247,7 +250,12 @@ otherwise.
   timed words put on the note's own transcript, corrections, and
   `fitted(to:)`, which moves them to an edited or new transcript), the speaker
   models' files, download, and checks (`SpeakerLabelModel`,
-  `SpeakerLabelModelStore`, `SpeakerLabelModelInstaller`), how a recording
+  `SpeakerLabelModelStore`, `SpeakerLabelModelInstaller`), finding a note's
+  speakers (`NoteSpeakerRun`: one note at a time, waiting for the models'
+  download, progress, cancelling, and what the note is told; each app's
+  `Steps` read the recording and transcript, run the models, and save, so
+  storage, audio holds, background time, and asking before a mobile-data
+  download stay in the apps), how a recording
   goes through them (`SpeakerPipelineRules`: two-minute windows cut at a
   quiet moment, the model's language, and the 80% word-time check), what is kept
   for a note (`NoteSpeakerRecord`: the labels and the speakers its summary
@@ -255,8 +263,8 @@ otherwise.
   note's `speakers` bytes, so keep its keys), the names offered while naming
   one (`NoteSpeakerNameSuggestions`), and the menu, confirmations, names, and
   reasons the speakers can't be found (`NoteSpeakerCommand`,
-  `NoteSpeakerConfirmation`, `NoteSpeakersUnavailable`; the iPhone shows and
-  corrects speakers, and doesn't find them),
+  `NoteSpeakerConfirmation`, `NoteSpeakersUnavailable`; both
+  apps find, show, and correct speakers),
   how a note's date reads in a list row, its detail, and as an untitled
   note's name (`NoteTimestampFormatter`), a title as one line wherever it
   shows, is saved, or names a file (`NoteTitleText`: each run of line
@@ -264,7 +272,12 @@ otherwise.
   applied titles read through it, #361), what a note's title field shows
   and when it saves on both apps (`NoteTitleEditorState`, #697: a title
   changed elsewhere replaces the draft only while it has no edit of its own;
-  each app draws its field and decides when to commit), how its audio time reads
+  each app draws its field and decides when to commit), how the note list's
+  search compares (`NoteSearchQuery`: case and accents ignored, and
+  line breaks too in titles on the Mac, or any run of spaces and line breaks
+  everywhere on the iPhone) and what it reads (`NoteSearchFields`: the title,
+  the event's title, the transcript, and the summary; each app keeps its cache
+  and loading), how its audio time reads
   (`NoteAudioDuration`: `m:ss` or `h:mm:ss`), the tags on its detail meta line
   (`NoteMetaTags`: LOCAL/CLOUD or Audio only, CTX, LLM, the fixed language,
   and their spoken words), the notices above its transcript
@@ -373,7 +386,9 @@ otherwise.
   (`NoteAudioPlayerCard`: the glass play button, 44 pt on iOS, the bars
   and time in `NoteAudioTimelineRow`, and a slot for the Mac's volume
   button; `NoteAudioCardSurface`,
-  `NoteAudioCircle`, and `NoteAudioTimeText` also draw the download bar;
+  `NoteAudioCircle`, and `NoteAudioTimeText` also draw the download bar,
+  `NoteAudioDownloadCard`: its button and ring, the flat bars, and a slot for
+  the length or the Mac's reason;
   playback, seeking, and downloads stay in each app); the layout helper `QuillWidthClass`, which turns a container's width
   into compact, regular, or wide, so screens lay out by width, never by
   device model; and the note layout rules (`QuillNoteLayout`): the window's
