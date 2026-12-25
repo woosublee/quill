@@ -148,7 +148,8 @@ public enum MeetingSummaryPromptFactory {
         Set owner and dueDate to null unless they are explicitly present in that action item's source quote.
         Write every text and task as a short, complete note, rephrased for someone who was not there.
         A proposal, opinion, or request is not a decision. A product feature, example, or remark is not an action item.
-        Put each matter in the one list that fits best. When nobody took on any work, actionItems is []; the same goes for every list with nothing to say.
+        Put each matter in the one list that fits best. When nobody agreed or was asked to do anything, actionItems is []; the same goes for every list with nothing to say.
+        Never leave a text or task empty; leave the item out.
         \(languageRule)
 
         Use exactly this JSON shape:
