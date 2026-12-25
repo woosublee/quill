@@ -205,10 +205,14 @@ public struct PostProcessingChunkRunner: Sendable {
         let byteTexts = PostProcessingTranscriptSplitter(
             maximumSourceBytes: maximumSourceBytes
         ).chunks(for: transcript).map(\.text)
-        let byteSeparators = [""] + Self.separators(between: byteTexts, in: transcript)
-        let byteChunks = zip(byteTexts, byteSeparators).map { text, separator in
+        let byteChunks = zip(byteTexts, Self.passages(of: byteTexts, in: transcript)).map { text, passage in
             // Byte-cut chunks are joined by a blank line, as before #162.
-            PlannedChunk(text: text, separatorBefore: "\n\n", originalSeparatorBefore: separator)
+            PlannedChunk(
+                text: text,
+                original: passage.text,
+                separatorBefore: "\n\n",
+                originalSeparatorBefore: passage.separatorBefore
+            )
         }
         guard !byteChunks.isEmpty else {
             throw PostProcessingError.invalidInput("Transcript must not be empty")
@@ -265,6 +269,7 @@ public struct PostProcessingChunkRunner: Sendable {
             try checkOnlyChunk(cleaned[0], transcript: transcript, inputs: inputs)
         } else {
             keepOriginalsOfShortChunksThatFailTogether(&cleaned, inputs: inputs)
+            keepOriginalsAroundJoinedLeaks(&cleaned, inputs: inputs)
             keepOriginalsAroundBrokenAtoms(&cleaned, inputs: inputs)
         }
 
@@ -369,6 +374,47 @@ public struct PostProcessingChunkRunner: Sendable {
         if PostProcessingOutputValidator.isDisproportionatelyCollapsed(source: source, output: output) {
             for index in short { chunks[index].reject(.disproportionateCollapse) }
         }
+    }
+
+    /// Replies can each hold a part of a copied instruction too short to tell,
+    /// and complete it where they are joined. The chunks it runs over keep
+    /// their original text.
+    private func keepOriginalsAroundJoinedLeaks(
+        _ chunks: inout [CleanedChunk],
+        inputs: PromptInputs
+    ) {
+        // Putting some chunks back changes what their neighbors join to.
+        var changed = true
+        while changed {
+            changed = false
+            for last in chunks.indices.dropFirst() {
+                // Short replies between two others can lie inside one leak.
+                var wordsBetween = 0
+                for first in (0..<last).reversed() {
+                    if leaks(chunks[first...last], inputs: inputs) {
+                        for index in first...last where chunks[index].failure == nil {
+                            chunks[index].reject(.promptLeak)
+                        }
+                        changed = true
+                        break
+                    }
+                    wordsBetween += PostProcessingOutputValidator.plainWordCount(chunks[first].text)
+                    if wordsBetween >= PostProcessingOutputValidator.longestLeakWordCount { break }
+                }
+            }
+        }
+    }
+
+    private func leaks(_ chunks: ArraySlice<CleanedChunk>, inputs: PromptInputs) -> Bool {
+        guard chunks.contains(where: { $0.acceptedText?.isEmpty == false }) else { return false }
+        let output = Self.joined(Array(chunks))
+        let source = chunks.map(\.source.text).joined(separator: "\n\n")
+        return PostProcessingOutputValidator.containsPostProcessingPromptLeak(output: output, source: source)
+            || PostProcessingOutputValidator.copiesPromptPassage(
+                output: output,
+                source: source,
+                promptParts: chunks.flatMap { inputs.copyCheckedParts(for: $0.source.text) }
+            )
     }
 
     /// A number, URL, or name that had to be cut lies in no chunk whole, so no
@@ -485,7 +531,7 @@ public struct PostProcessingChunkRunner: Sendable {
         }
 
         /// The cleaned text, or the original when the cleanup failed.
-        var text: String { acceptedText ?? source.text }
+        var text: String { acceptedText ?? source.original }
 
         mutating func reject(_ failure: AIValidationFailure) {
             reply = .rejected(.outputRejected(failure), missingItems: [])
@@ -500,7 +546,10 @@ public struct PostProcessingChunkRunner: Sendable {
 
     /// One chunk to clean and the text that separated it from the one before.
     private struct PlannedChunk {
+        /// What is sent. Splitting at words leaves one space between them.
         let text: String
+        /// The same passage as the transcript has it, line breaks and all.
+        let original: String
         let separatorBefore: String
         /// What the transcript has there: nothing where a word was cut.
         let originalSeparatorBefore: String
@@ -624,12 +673,15 @@ public struct PostProcessingChunkRunner: Sendable {
             guard pieces.count > 1 else {
                 throw PostProcessingError.contextBudgetExceeded
             }
-            let separators = Self.separators(between: pieces, in: chunk.text)
+            let sent = Self.passages(of: pieces, in: chunk.text)
+            let originals = Self.passages(of: pieces, in: chunk.original)
             let planned = pieces.enumerated().map { index, piece in
                 PlannedChunk(
                     text: piece,
-                    separatorBefore: index == 0 ? chunk.separatorBefore : separators[index - 1],
-                    originalSeparatorBefore: index == 0 ? chunk.originalSeparatorBefore : separators[index - 1]
+                    original: originals[index].text,
+                    separatorBefore: index == 0 ? chunk.separatorBefore : sent[index].separatorBefore,
+                    originalSeparatorBefore: index == 0
+                        ? chunk.originalSeparatorBefore : originals[index].separatorBefore
                 )
             }
             pending.append(contentsOf: planned.reversed())
@@ -655,30 +707,34 @@ public struct PostProcessingChunkRunner: Sendable {
         }
     }
 
-    /// The source text between consecutive pieces: the whitespace after each
-    /// piece's last character, or "" where a word was cut. The splitter keeps
-    /// every non-whitespace character in order, so each piece is found by
-    /// walking the source.
-    private static func separators(between pieces: [String], in source: String) -> [String] {
-        var index = source.startIndex
-        var separators: [String] = []
-        for piece in pieces.dropLast() {
-            for character in piece where !character.isWhitespace {
-                while index < source.endIndex && source[index] != character {
-                    index = source.index(after: index)
+    /// Each piece as the source has it, and the whitespace before it: none
+    /// for the first piece or where a word was cut. The splitter changes only
+    /// whitespace, so each piece is found by walking the source.
+    private static func passages(
+        of pieces: [String],
+        in source: String
+    ) -> [(text: String, separatorBefore: String)] {
+        let scalars = source.unicodeScalars
+        var index = scalars.startIndex
+        var passages: [(text: String, separatorBefore: String)] = []
+        for piece in pieces {
+            let end = index
+            while index < scalars.endIndex && scalars[index].properties.isWhitespace {
+                index = scalars.index(after: index)
+            }
+            let separator = passages.isEmpty ? "" : String(source[end..<index])
+            let start = index
+            for scalar in piece.unicodeScalars where !scalar.properties.isWhitespace {
+                while index < scalars.endIndex && scalars[index] != scalar {
+                    index = scalars.index(after: index)
                 }
-                if index < source.endIndex {
-                    index = source.index(after: index)
+                if index < scalars.endIndex {
+                    index = scalars.index(after: index)
                 }
             }
-            var separator = ""
-            while index < source.endIndex && source[index].isWhitespace {
-                separator.append(source[index])
-                index = source.index(after: index)
-            }
-            separators.append(separator)
+            passages.append((String(source[start..<index]), separator))
         }
-        return separators
+        return passages
     }
 
     /// Sends one chunk and checks the reply. Only a failed request throws.

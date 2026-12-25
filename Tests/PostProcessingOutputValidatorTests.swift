@@ -54,6 +54,24 @@ struct PostProcessingOutputValidatorTests {
         guard case .failure(.protectedAtomMissing) = otherAtom else {
             throw PostProcessingOutputValidatorTestFailure("other protected atoms still must survive, got \(otherAtom)")
         }
+        // A heard number or date may be written another way, but only whole.
+        func missing(_ source: String, heard: String) -> [String] {
+            PostProcessingOutputValidator.missingProtectedAtoms(
+                source: source, output: "Changed.", vocabulary: [], correctionHeardForms: [heard]
+            )
+        }
+        for (source, heard) in [
+            ("room 1000 now", "１０００"), ("room １０００ now", "1000"), ("room 1,000 now", "1000"),
+            ("room 1000 now", "1,000"), ("room 1000 now", "１，０００"), ("on 2026-08-15 now", "２０２６-０８-１５"),
+        ] where !missing(source, heard: heard).isEmpty {
+            throw PostProcessingOutputValidatorTestFailure("\(heard) exempts the number in \(source)")
+        }
+        for (source, heard) in [
+            ("room 1000 now", "room １０００"), ("room 1000 now", "１００"), ("room 1020 now", "10,20"),
+            ("on 2026-08-15 now", "２０２６"),
+        ] where missing(source, heard: heard).isEmpty {
+            throw PostProcessingOutputValidatorTestFailure("\(heard) isn't the number in \(source)")
+        }
         // A heard form doesn't exempt other atoms: `v42` must not unprotect `42`.
         let numberChanged = validator.validate(
             source: "Book 42 seats for the review.",

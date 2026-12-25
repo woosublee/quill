@@ -45,6 +45,8 @@ public enum ProtectedAtomScanner {
         vocabulary: [String],
         exempting exemptForms: Set<String> = []
     ) -> [String] {
+        // A heard form may write its number another way than the source does.
+        let exemptNumbers = Set(exemptForms.map(normalizedNumber))
         let foldedSource = foldingFullWidthNumbers(source)
         let foldedOutput = foldingFullWidthNumbers(output)
         var outputNumbers: [Kind: Set<String>] = [:]
@@ -56,7 +58,11 @@ public enum ProtectedAtomScanner {
         }
         return classifiedAtoms(in: source, numbersIn: foldedSource, vocabulary: vocabulary)
             .filter { atom in
-                guard !exemptForms.contains(atom.text.lowercased()) else { return false }
+                let isExempt = switch atom.kind {
+                case .identifier, .vocabulary: exemptForms.contains(atom.text.lowercased())
+                case .date, .number, .numberRange: exemptNumbers.contains(normalizedNumber(atom.text))
+                }
+                guard !isExempt else { return false }
                 switch atom.kind {
                 case .identifier:
                     return !output.contains(atom.text)
@@ -139,6 +145,15 @@ public enum ProtectedAtomScanner {
         + #"\s*(?:to|[-–—])\s*[-+]?"# + number + numberEnd
 
     private static let asciiRunPattern = #"[A-Za-z0-9_]+(?:[._/:@-]+[A-Za-z0-9_]+)*"#
+
+    /// The text with its full-width digits folded, and without the commas of
+    /// each number that has thousands separators.
+    private static func normalizedNumber(_ text: String) -> String {
+        let folded = foldingFullWidthNumbers(text).lowercased()
+        return matches(of: #"(?<![\d,.])\d{1,3}(?:,\d{3})+(?![\d,])"#, in: folded).reduce(folded) {
+            $0.replacingOccurrences(of: $1, with: withoutSeparators($1))
+        }
+    }
 
     private static func withoutSeparators(_ number: String) -> String {
         number.replacingOccurrences(of: ",", with: "")

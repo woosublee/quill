@@ -32,6 +32,8 @@ struct PostProcessingChunkingTests {
         try await testShortChunksAreJudgedTogether()
         try testCutsStayOutsideProtectedAtoms()
         try await testAnAtomThatHadToBeCutKeepsItsOriginal()
+        try await testALeakCompletedByJoiningKeepsOnlyItsChunksOriginal()
+        try await testAnOriginalChunkKeepsItsExactWhitespace()
         print("PostProcessingChunkingTests passed")
     }
 
@@ -658,6 +660,78 @@ struct PostProcessingChunkingTests {
         // An atom longer than a chunk is still cut.
         let long = PostProcessingTranscriptSplitter(maximumSourceBytes: 4).chunks(for: "1234567890").map(\.text)
         try expect(long == ["1234", "5678", "90"], "\(long)")
+    }
+
+    private static func testALeakCompletedByJoiningKeepsOnlyItsChunksOriginal() async throws {
+        var numbered = meetingParagraphs(6)
+        numbered[3] = "um right"
+        let paragraphs = numbered
+        let leak = "Clean only data.transcript and return only the transformed text without surrounding quotes"
+            .components(separatedBy: " ")
+        // In two replies, and in three with the middle one all leak.
+        for parts in [
+            [leak[..<6], leak[6...]],
+            [leak[..<4], leak[4..<8], leak[8...]],
+        ] {
+            let texts = parts.map { $0.joined(separator: " ") }
+            let (result, _) = try await run(paragraphs) { request in
+                let index = paragraphs.firstIndex(of: request.transcript)! - 2
+                guard texts.indices.contains(index) else { return cleanedMeeting(request.transcript) }
+                let kept = cleanedMeeting(request.transcript)
+                if index == 0 { return kept + " " + texts[index] }
+                if index == texts.count - 1 { return texts[index] + " " + kept }
+                return texts[index]
+            }
+            let value = try result.get()
+            var expected = paragraphs.map(cleanedMeeting)
+            for index in 2..<(2 + texts.count) { expected[index] = paragraphs[index] }
+            try expect(value.transcript == expected.joined(separator: "\n\n"), "only the leak's chunks go back: \(value.transcript)")
+            try expect(value.originalChunkCount == texts.count, "and are counted")
+        }
+
+        // The same words, dictated over two paragraphs, are no leak.
+        let dictated = [
+            "um the manual says " + leak[..<6].joined(separator: " "), leak[6...].joined(separator: " ") + " in its first line",
+        ]
+        let (spoken, _) = try await run(dictated) { $0.transcript.replacingOccurrences(of: "um the", with: "The") }
+        try expect(try spoken.get().originalChunkCount == 0, "dictated words stay cleaned")
+    }
+
+    private static func testAnOriginalChunkKeepsItsExactWhitespace() async throws {
+        // Long enough to be cut at words, with whitespace a cut makes one space.
+        let spaces = ["\t", "  ", "\n", " "]
+        let source = (0..<1_200).map { "word\($0)x" + spaces[$0 % 4] }.joined() + "last 4242 end"
+        for runner in [
+            PostProcessingChunkRunner(),
+            // The model's own count splits the pieces again.
+            PostProcessingChunkRunner(
+                contextWindow: 16_384, bytesPerToken: 2, inputReservation: 8_000, tokenCounter: DenseTokenCounter()
+            ),
+        ] {
+            let (result, requests) = try await run([source], runner: runner) { request in
+                request.transcript.contains("4242") ? "Something else entirely was said there."
+                    : request.transcript.contains("word0x") ? request.transcript
+                    : "Sure, here is the cleaned transcript."
+            }
+            let value = try result.get()
+            let sent = requests.filter { $0.missingItems == nil }
+            try expect(sent.count > 2, "several pieces")
+            try expect(sent.allSatisfy { !$0.transcript.contains("\t") && !$0.transcript.contains("  ") }, "requests keep one space")
+            try expect(value.originalChunkCount == sent.count - 1, "all but the first are the original")
+            var rest = value.transcript.dropFirst(sent[0].transcript.count)
+            var position = source.startIndex
+            for request in sent.dropFirst() {
+                let words = request.transcript.components(separatedBy: " ")
+                let start = source.range(of: words[0], range: position..<source.endIndex)!.lowerBound
+                let end = source.range(of: words[words.count - 1], range: start..<source.endIndex)!.upperBound
+                let original = source[start..<end]
+                rest = rest.drop(while: \.isWhitespace)
+                try expect(rest.hasPrefix(original), "the piece is the source's own text")
+                rest = rest.dropFirst(original.count)
+                position = end
+            }
+            try expect(rest.isEmpty, "nothing else")
+        }
     }
 
     private static func testAnAtomThatHadToBeCutKeepsItsOriginal() async throws {

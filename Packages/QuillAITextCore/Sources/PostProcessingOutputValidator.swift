@@ -19,6 +19,18 @@ public enum AIProcessingOutcome: Codable, Equatable, Sendable {
 public struct PostProcessingOutputValidator {
     public init() {}
 
+    /// The longest text a leak check looks for, in words: a signature or a
+    /// copied passage.
+    static let longestLeakWordCount = max(
+        copiedPassageWordCount,
+        normalizedDataEnvelopePromptLeakSignatures.map(plainWordCount).max() ?? 0
+    )
+
+    /// How many words a leak check reads in the text.
+    static func plainWordCount(_ text: String) -> Int {
+        normalizedPromptLeakText(text).split(separator: " ").count
+    }
+
     private static let normalizedDataEnvelopePromptLeakSignatures =
         PostProcessingPromptPolicy.leakSignatures.map(normalizedPromptLeakText)
 
