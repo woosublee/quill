@@ -182,9 +182,13 @@ otherwise.
 - `Packages/QuillSummaryGenerationCore/`: how a meeting summary is made: the
   prompts, chunking (which, like cleanup, splits again any chunk whose
   counted prompt doesn't fit) and merging, the strict draft decoder,
-  evidence repair and output checks, the summary errors, and a summary of a
-  transcript with speakers (`MeetingSummarySpeakers`, #190). Model
-  requests, fallbacks, and cooldowns stay in
+  evidence repair and output checks, the summary errors, a summary of a
+  transcript with speakers (`MeetingSummarySpeakers`, #190), which failures
+  try the fallback model (`MeetingSummaryFallbackPolicy`), and the order a
+  cloud request tries its models in (`MeetingSummaryCloudModelOrder`:
+  resting models skipped, the chosen model's error reported when both
+  fail). Model requests, setting cooldowns, and falling back between cloud
+  and local stay in
   `Sources/MeetingSummaryService.swift`, which plugs into the generator as
   its draft requester.
 - `Packages/QuillProviderCore/`: model rules shared with the iPhone app: the
@@ -201,7 +205,12 @@ otherwise.
   job saved one, else the selected model (`CloudTranscriptionResumeModel`, #784),
   the realtime
   session rules (WebSocket URL, connection request, `session.update`), the
-  chat completion request, and cloud consent (#693): the per-origin grants
+  chat completion request and sending it (`ChatCompletionClient`: the reply's
+  text, or why it failed: a timeout, a 429 with its cooldown and whether it
+  is daily, another status with the provider's code, an unreadable reply, or
+  one cut off at its limit; each caller says which statuses pass, which code
+  is kept (`ProviderErrorCodeRule`), and whether a cut-off reply is reported),
+  and cloud consent (#693): the per-origin grants
   (`CloudConsentLedger`), which providers a set of saved keys goes to and
   what withdrawing one clears (`CloudConsentTargets`), asking them one at a
   time and checking the change again on the last Agree
@@ -209,8 +218,9 @@ otherwise.
   consent rows (`CloudConsentRow`: a provider, and the date it was agreed to
   or not yet), which provider clearing
   a key withdraws (#723), and the copy keys for the prompt, the consent
-  rows, and withdrawing (`CloudConsentCopy`). Each app still sends the
-  request with its own transport and logging, reads the reply, and runs the
+  rows, and withdrawing (`CloudConsentCopy`). Each app still sends a
+  transcription with its own transport and logging, reads its reply, rests a
+  rate-limited model, and runs the
   realtime socket itself, and draws its own consent prompt. Cooldowns, the
   temperature cache, the Groq model migration, and the consent grants read
   and write `UserDefaults`. API keys and the rest of the settings stay in the app.

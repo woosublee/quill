@@ -303,10 +303,6 @@ enum AIProcessingFallbackPolicy {
         return networkFailureCodes.contains(urlError.code)
     }
 
-    static func isServerError(statusCode: Int) -> Bool {
-        PostProcessingFallbackPolicy.isServerError(statusCode: statusCode)
-    }
-
     /// The local runtime couldn't run the request: unknown or unsupported
     /// model, a server that didn't start or crashed, or a lost connection.
     static func isLocalRuntimeFailure(_ error: Error) -> Bool {
