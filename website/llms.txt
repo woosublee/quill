@@ -45,11 +45,11 @@ Available MCP tools:
 - stop_recording — stop the recording and trigger transcription.
 - get_status — check whether Quill is idle, recording, or transcribing.
 - list_notes — list notes in the Note Browser's order (newest first) as JSON: id, title (the note's own or applied calendar title, else the transcript's first line), recording time, matched calendar event title, whether a summary exists, and a short preview. Filter with query (searched like Quill's note search), since/until (a YYYY-MM-DD day or an ISO 8601 date-time), limit, and offset.
-- get_note — fetch one note by id as JSON: title and where it comes from, ISO 8601 timestamps, matched calendar event and attendees, audio file path (and whether it is on the Mac or only in iCloud), the meeting summary (Markdown, marked stale when the transcript changed after it), transcript, original transcript, and app context.
+- get_note — fetch one note by id as JSON: title and where it comes from, ISO 8601 timestamps, matched calendar event and attendees, audio file path (and whether it is on the Mac or only in iCloud or Google Drive), the meeting summary (Markdown, marked stale when the transcript changed after it), transcript, original transcript, and app context.
 
 ## Privacy
 
-There is no Quill-operated server that stores user transcripts, audio recordings, calendar data, OAuth tokens, or app history. Quill stores app data locally on the user's device. Two features the user turns on move notes elsewhere: iCloud sync stores notes, audio, and matched calendar events in the user's own private iCloud (CloudKit) database, and the local MCP server lets an AI tool the user connects read notes, including matched calendar events.
+There is no Quill-operated server that stores user transcripts, audio recordings, calendar data, OAuth tokens, or app history. Quill stores app data locally on the user's device. Two features the user turns on move notes elsewhere: sync stores notes, audio, and matched calendar events in the one place the user chooses, their own private iCloud (CloudKit) database or an app-only folder in their own Google Drive, and the local MCP server lets an AI tool the user connects read notes, including matched calendar events.
 
 When configured by the user, Quill may send necessary audio, transcript, selected text, prompt, or context data directly from the app to the user's configured transcription or AI provider. Google Calendar API calls are made directly from the app to Google.
 
@@ -63,7 +63,7 @@ When configured by the user, Quill may send necessary audio, transcript, selecte
 - Custom vocabulary and custom prompts.
 - Independent microphone selection with microphone, system audio, or combined capture that can be switched mid-recording.
 - Recording overlay with a live waveform and optional elapsed-time display.
-- Optional iCloud sync of notes between the user's devices (off by default).
+- Optional sync of notes between the user's devices, through their own iCloud or Google Drive (off by default).
 - Optional local MCP server for driving recordings and reading notes from Claude Code (off by default).
 - Optional read-only Google Calendar note title suggestions and in-app meeting reminders.
 - Local run history for reviewing and retrying dictation results.
