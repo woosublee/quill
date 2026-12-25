@@ -419,6 +419,14 @@ public protocol MeetingSummaryDraftRequesting: Sendable {
     ) async throws -> MeetingSummaryDraftReply
 }
 
+/// A merge whose reply was cut off, can't be read, or repeats itself (#1050),
+/// with the partial summaries joined without the model: what to show when no
+/// other model redoes the summary.
+public struct MeetingSummaryMergeFailure: Error {
+    public let cause: MeetingSummaryError
+    public let joinedPartials: MeetingSummaryGenerationResult
+}
+
 /// Splits the transcript into chunks that fit, summarizes each, merges the
 /// partial summaries, and repairs and checks every draft against the
 /// transcript. The model calls go through `MeetingSummaryDraftRequesting`.
@@ -437,6 +445,12 @@ public struct MeetingSummaryGenerator: Sendable {
         let evidenceVerification: MeetingSummaryEvidenceVerification
     }
 
+    /// A merge failed; `records` are the partials to join instead.
+    private struct UnusableMerge: Error {
+        let cause: MeetingSummaryError
+        let records: [MergeRecord]
+    }
+
     /// A chunk, its extraction prompt, and the budget it was counted against.
     private typealias FittedExtraction = (
         chunk: MeetingSummaryTextChunk,
@@ -449,10 +463,10 @@ public struct MeetingSummaryGenerator: Sendable {
     private let chunker: MeetingSummaryTextChunker
     private let joinsPartialsWhenMergeFails: Bool
 
-    /// - Parameter joinsPartialsWhenMergeFails: when a merge's reply is cut
-    ///   off or can't be read, the partial summaries are put together
-    ///   without the model (#1050). False throws that error, for an app
-    ///   that then runs the whole summary on a fallback model.
+    /// - Parameter joinsPartialsWhenMergeFails: when a merge fails, returns
+    ///   the partial summaries joined without the model (#1050). False throws
+    ///   `MeetingSummaryMergeFailure`, for an app that first redoes the whole
+    ///   summary on a fallback model.
     public init(
         requester: any MeetingSummaryDraftRequesting,
         tokenBudgeter: LocalAITokenBudgeter,
@@ -527,24 +541,11 @@ public struct MeetingSummaryGenerator: Sendable {
         )
         var records: [MergeRecord] = []
         for extraction in extractions {
-            let partial = try await generateDraft(
-                prompt: extraction.prompt,
-                role: .summaryExtraction,
-                outputLanguageCode: languageCode,
-                checkedBudget: extraction.budget
-            )
-            let repaired = try repairAndValidate(
-                partial,
+            records += try await extract(
+                extraction,
+                promptLanguage: promptLanguage,
                 outputLanguageCode: languageCode,
                 source: sourceData
-            )
-            records.append(
-                MergeRecord(
-                    draft: repaired.draft,
-                    modelID: repaired.modelID,
-                    backendKind: repaired.backendKind,
-                    evidenceVerification: repaired.evidenceVerification
-                )
             )
         }
 
@@ -557,21 +558,102 @@ public struct MeetingSummaryGenerator: Sendable {
                 evidenceVerification: only.evidenceVerification
             )
         } else {
-            final = try await merge(
-                records: records,
-                promptLanguage: promptLanguage,
-                outputLanguageCode: languageCode,
-                source: sourceData
-            )
+            do {
+                final = try await merge(
+                    records: records,
+                    promptLanguage: promptLanguage,
+                    outputLanguageCode: languageCode,
+                    source: sourceData
+                )
+            } catch let failure as UnusableMerge {
+                try Task.checkCancellation()
+                final = joined(failure.records)
+                guard joinsPartialsWhenMergeFails else {
+                    throw MeetingSummaryMergeFailure(
+                        cause: failure.cause,
+                        joinedPartials: generationResult(final)
+                    )
+                }
+            }
         }
+        return generationResult(final)
+    }
 
-        return MeetingSummaryGenerationResult(
+    private func generationResult(_ final: DraftResult) -> MeetingSummaryGenerationResult {
+        MeetingSummaryGenerationResult(
             draft: final.draft,
             promptVersion: MeetingSummaryPromptFactory.version,
             modelID: final.modelID,
             backendKind: final.backendKind,
             evidenceVerification: final.evidenceVerification
         )
+    }
+
+    /// One chunk's partial summary, without repeated items. A chunk whose
+    /// reply repeats itself is split once and its pieces are summarized; the
+    /// chunk's own summary stays when it can't be split or a piece's reply
+    /// can't be read. A piece isn't split again.
+    private func extract(
+        _ extraction: FittedExtraction,
+        promptLanguage: String?,
+        outputLanguageCode: String,
+        source: SummarySourceData
+    ) async throws -> [MergeRecord] {
+        func record(
+            _ prompt: MeetingSummaryPrompt,
+            budget: LocalAITokenBudget?
+        ) async throws -> (record: MergeRecord, repeatsItself: Bool) {
+            let reply = try await generateDraft(
+                prompt: prompt,
+                role: .summaryExtraction,
+                outputLanguageCode: outputLanguageCode,
+                checkedBudget: budget
+            )
+            let repaired = try repairAndValidate(
+                reply,
+                outputLanguageCode: outputLanguageCode,
+                source: source
+            )
+            return (
+                MergeRecord(
+                    draft: repaired.draft.withoutRepeatedItems(),
+                    modelID: repaired.modelID,
+                    backendKind: repaired.backendKind,
+                    evidenceVerification: repaired.evidenceVerification
+                ),
+                repaired.draft.repeatsItself
+            )
+        }
+
+        let whole = try await record(extraction.prompt, budget: extraction.budget)
+        guard whole.repeatsItself else { return [whole.record] }
+        let text = extraction.chunk.text
+        let pieces = MeetingSummaryTextChunker(
+            maximumSourceBytes: max(1, text.utf8.count / 2)
+        ).chunks(for: text).filter { !$0.text.allSatisfy(\.isWhitespace) }
+        guard pieces.count > 1 else { return [whole.record] }
+        do {
+            var records: [MergeRecord] = []
+            for piece in pieces {
+                let prompt = try MeetingSummaryPromptFactory.chunkExtraction(
+                    chunk: piece,
+                    calendar: source.calendar,
+                    outputLanguage: promptLanguage
+                )
+                records.append(try await record(prompt, budget: nil).record)
+            }
+            return records
+        } catch let error as MeetingSummaryError where Self.isUnusableReply(error) {
+            try Task.checkCancellation()
+            return [whole.record]
+        }
+    }
+
+    /// A reply that was cut off or isn't the summary's JSON, as a looping
+    /// model leaves it.
+    private static func isUnusableReply(_ error: MeetingSummaryError) -> Bool {
+        guard case .invalidResponse(let subtype, _) = error else { return false }
+        return subtype == .outputTruncated || subtype == .jsonSchema
     }
 
     /// Counts each byte-cut chunk's extraction prompt with the token
@@ -668,14 +750,13 @@ public struct MeetingSummaryGenerator: Sendable {
                 finalPrompt,
                 role: finalRole
             ) {
-                guard let final = try await mergedDraft(
+                let final = try await mergedDraft(
                     prompt: finalPrompt,
                     role: finalRole,
                     outputLanguageCode: outputLanguageCode,
-                    source: source
-                ) else {
-                    return joined(records)
-                }
+                    source: source,
+                    unmerged: records
+                )
                 return DraftResult(
                     draft: final.draft,
                     modelID: final.modelID,
@@ -717,16 +798,15 @@ public struct MeetingSummaryGenerator: Sendable {
                     validatedPartials: inputs,
                     outputLanguage: promptLanguage
                 )
-                guard let result = try await mergedDraft(
+                // Joined partials may not fit another merge, so a failure
+                // here joins everything that is left too.
+                let result = try await mergedDraft(
                     prompt: prompt,
                     role: batchRole,
                     outputLanguageCode: outputLanguageCode,
-                    source: source
-                ) else {
-                    // Joined partials may not fit another merge, so this
-                    // joins everything that is left too.
-                    return joined(merged + batches[index...].flatMap { $0 })
-                }
+                    source: source,
+                    unmerged: merged + batches[index...].flatMap { $0 }
+                )
                 merged.append(
                     MergeRecord(
                         draft: result.draft,
@@ -754,15 +834,17 @@ public struct MeetingSummaryGenerator: Sendable {
         )
     }
 
-    /// One merge request, repaired, checked, and without repeated items; nil
-    /// when its reply was cut off or can't be read and the partials are to be
-    /// joined instead.
+    /// One merge request, repaired, checked, and without repeated items. A
+    /// reply that was cut off, can't be read, or repeats itself throws
+    /// `UnusableMerge` with `unmerged`: a list that repeats itself has pushed
+    /// real items out.
     private func mergedDraft(
         prompt: MeetingSummaryPrompt,
         role: LocalAITokenBudgetRole,
         outputLanguageCode: String,
-        source: SummarySourceData
-    ) async throws -> DraftResult? {
+        source: SummarySourceData,
+        unmerged: @autoclosure () -> [MergeRecord]
+    ) async throws -> DraftResult {
         let reply: DraftResult
         do {
             reply = try await generateDraft(
@@ -770,11 +852,15 @@ public struct MeetingSummaryGenerator: Sendable {
                 role: role,
                 outputLanguageCode: outputLanguageCode
             )
-        } catch MeetingSummaryError.invalidResponse(let subtype, _)
-            where joinsPartialsWhenMergeFails
-                && (subtype == .outputTruncated || subtype == .jsonSchema) {
-            try Task.checkCancellation()
-            return nil
+        } catch let error as MeetingSummaryError where Self.isUnusableReply(error) {
+            throw UnusableMerge(cause: error, records: unmerged())
+        }
+        // Before the checks: this reply isn't used, whatever they would say.
+        guard !reply.draft.repeatsItself else {
+            throw UnusableMerge(
+                cause: .invalidResponse(.outputTruncated, modelID: reply.modelID),
+                records: unmerged()
+            )
         }
         let repaired = try repairAndValidate(
             reply,

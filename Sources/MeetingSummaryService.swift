@@ -97,13 +97,19 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     ) async throws -> MeetingSummaryGenerationResult {
         do {
             return try await generateWithPrimary(source: source)
-        } catch {
+        } catch let thrown {
+            // A failed merge leaves the partial summaries, which are better
+            // than none when the fallback can't redo the summary (#1050).
+            let mergeFailure = thrown as? MeetingSummaryMergeFailure
+            let error = mergeFailure?.cause ?? thrown
+            let joinedPartials = mergeFailure.map { withProviderHost($0.joinedPartials) }
             guard let fallback = wholeSummaryFallbackExecutor(),
                   Self.isFallbackEligible(
                       error,
                       primaryIsLocal: backendExecutor.choice.isLocal,
                       fallbackIsLocal: fallback.choice.isLocal
                   ) else {
+                if let joinedPartials { return joinedPartials }
                 throw error
             }
             // The fallback service applies its own calendar rule: a cloud
@@ -121,6 +127,7 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                 if AIProcessingFallbackPolicy.isCancellation(fallbackError) {
                     throw fallbackError
                 }
+                if let joinedPartials { return joinedPartials }
                 throw error
             }
         }
@@ -129,13 +136,20 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     private func generateWithPrimary(
         source: MeetingSummarySource
     ) async throws -> MeetingSummaryGenerationResult {
-        var result = try await MeetingSummaryGenerator(
+        let result = try await MeetingSummaryGenerator(
             requester: self,
             tokenBudgeter: tokenBudgeter,
             chunker: chunker,
-            // A fallback the person chose still redoes the whole summary.
+            // A fallback the person chose redoes the whole summary first.
             joinsPartialsWhenMergeFails: wholeSummaryFallbackExecutor() == nil
         ).generate(source: source)
+        return withProviderHost(result)
+    }
+
+    private func withProviderHost(
+        _ result: MeetingSummaryGenerationResult
+    ) -> MeetingSummaryGenerationResult {
+        var result = result
         if result.backendKind == .cloud {
             result.providerHost = URL(string: backendExecutor.cloudBaseURL)?.host
         }
@@ -266,9 +280,9 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     /// its key order is fixed: llama-server makes the model write keys in
     /// schema order, which follows the order the prompt shows. `maxItems`
     /// stops a list that repeats itself before it uses up the response room
-    /// (#1050); it is well above what a chunk or a merge really lists.
+    /// (#1050).
     private static let responseFormatTemplate = #"""
-    {"type":"json_schema","json_schema":{"name":"meeting_summary","schema":{"type":"object","additionalProperties":false,"required":["overview","keyPoints","decisions","actionItems","openQuestions"],"properties":{"overview":{"type":"object","additionalProperties":false,"required":["text","sourceQuotes"],"properties":{"text":PROSE,"sourceQuotes":{"type":"array","items":{"type":"string"}}}},"keyPoints":{"type":"array","maxItems":30,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"decisions":{"type":"array","maxItems":30,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"actionItems":{"type":"array","maxItems":30,"items":{"type":"object","additionalProperties":false,"required":["task","owner","dueDate","sourceQuote"],"properties":{"task":PROSE,"owner":{"type":["string","null"]},"dueDate":{"type":["string","null"]},"sourceQuote":{"type":["string","null"]}}}},"openQuestions":{"type":"array","maxItems":30,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}}}}}}
+    {"type":"json_schema","json_schema":{"name":"meeting_summary","schema":{"type":"object","additionalProperties":false,"required":["overview","keyPoints","decisions","actionItems","openQuestions"],"properties":{"overview":{"type":"object","additionalProperties":false,"required":["text","sourceQuotes"],"properties":{"text":PROSE,"sourceQuotes":{"type":"array","items":{"type":"string"}}}},"keyPoints":{"type":"array","maxItems":LIMIT,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"decisions":{"type":"array","maxItems":LIMIT,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"actionItems":{"type":"array","maxItems":LIMIT,"items":{"type":"object","additionalProperties":false,"required":["task","owner","dueDate","sourceQuote"],"properties":{"task":PROSE,"owner":{"type":["string","null"]},"dueDate":{"type":["string","null"]},"sourceQuote":{"type":["string","null"]}}}},"openQuestions":{"type":"array","maxItems":LIMIT,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}}}}}}
     """#
 
     private static let proseSchema = #"{"type":"string","minLength":1}"#
@@ -280,9 +294,14 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     /// would let the model run past the string's end.
     private static let proseWithoutHanSchema = #"{"type":"string","pattern":"^([^\"\\\\\\x00-\\x1f\u3400-\u9fff\uf900-\ufaff]|\\\\[\"\\\\/bfnrt])+$"}"#
 
-    private static let responseFormat = responseFormatTemplate
+    private static let limitedResponseFormatTemplate = responseFormatTemplate
+        .replacingOccurrences(
+            of: "LIMIT",
+            with: String(MeetingSummaryDraftContentV2.listItemLimit)
+        )
+    private static let responseFormat = limitedResponseFormatTemplate
         .replacingOccurrences(of: "PROSE", with: proseSchema)
-    private static let responseFormatWithoutHan = responseFormatTemplate
+    private static let responseFormatWithoutHan = limitedResponseFormatTemplate
         .replacingOccurrences(of: "PROSE", with: proseWithoutHanSchema)
 
     /// Source quotes are not constrained, so Hanja spoken in the meeting is

@@ -185,6 +185,25 @@ public enum MeetingSummarySourceLocator {
 }
 
 extension MeetingSummaryDraftContentV2 {
+    /// Where the Mac's local response format stops each list, so one that
+    /// repeats itself ends before the response room runs out (#1050).
+    public static let listItemLimit = 30
+
+    /// Whether a list looks cut short: it has exactly `listItemLimit` items,
+    /// where the response format stops it, or three or more items that repeat
+    /// earlier ones. One or two repeats are harmless. A model without the
+    /// limit can list more than that.
+    var repeatsItself: Bool {
+        func looksCut(_ listed: Int, _ distinct: Int) -> Bool {
+            listed == Self.listItemLimit || listed - distinct >= 3
+        }
+        let kept = withoutRepeatedItems()
+        return looksCut(keyPoints.count, kept.keyPoints.count)
+            || looksCut(decisions.count, kept.decisions.count)
+            || looksCut(actionItems.count, kept.actionItems.count)
+            || looksCut(openQuestions.count, kept.openQuestions.count)
+    }
+
     /// Partial summaries of one meeting as one: their items in order without
     /// repeats, and their overviews one after another with at most two source
     /// quotes, each from a different partial when it can be.
