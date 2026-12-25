@@ -420,6 +420,7 @@ public protocol MeetingSummaryDraftRequesting: Sendable {
 }
 
 /// A merge whose reply was cut off, can't be read, or repeats itself (#1050),
+/// or stayed in the wrong language when asked again (#1056),
 /// with the partial summaries joined without the model: what to show when no
 /// other model redoes the summary.
 public struct MeetingSummaryMergeFailure: Error {
@@ -595,6 +596,9 @@ public struct MeetingSummaryGenerator: Sendable {
     /// can't be split or a piece fails in any way but cancellation. A piece
     /// isn't split again: when one repeats itself too, the chunk's own items
     /// are kept with the pieces'.
+    ///
+    /// The chunk is asked for once more when its reply is in the wrong
+    /// language (#1056); a piece isn't, as the chunk already has a summary.
     private func extract(
         _ extraction: FittedExtraction,
         promptLanguage: String?,
@@ -603,7 +607,7 @@ public struct MeetingSummaryGenerator: Sendable {
     ) async throws -> [MergeRecord] {
         func record(
             _ prompt: MeetingSummaryPrompt,
-            budget: LocalAITokenBudget?
+            budget: LocalAITokenBudget? = nil
         ) async throws -> (record: MergeRecord, repeatsItself: Bool) {
             let reply = try await generateDraft(
                 prompt: prompt,
@@ -627,7 +631,13 @@ public struct MeetingSummaryGenerator: Sendable {
             )
         }
 
-        let whole = try await record(extraction.prompt, budget: extraction.budget)
+        let whole = try await askingAgainForLanguage(
+            extraction.prompt,
+            outputLanguageCode: outputLanguageCode
+        ) { prompt, asksAgain in
+            // The budget was counted without the reminder.
+            try await record(prompt, budget: asksAgain ? nil : extraction.budget)
+        }
         guard whole.repeatsItself else { return [whole.record] }
         let text = extraction.chunk.text
         let pieces = MeetingSummaryTextChunker(
@@ -643,7 +653,7 @@ public struct MeetingSummaryGenerator: Sendable {
                     calendar: source.calendar,
                     outputLanguage: promptLanguage
                 )
-                let summarized = try await record(prompt, budget: nil)
+                let summarized = try await record(prompt)
                 records.append(summarized.record)
                 pieceRepeatsItself = pieceRepeatsItself || summarized.repeatsItself
             }
@@ -665,11 +675,45 @@ public struct MeetingSummaryGenerator: Sendable {
             ]
         } catch {
             try Task.checkCancellation()
-            if error is CancellationError || (error as? URLError)?.code == .cancelled {
-                throw error
-            }
+            if Self.isCancellation(error) { throw error }
             return [whole.record]
         }
+    }
+
+    /// Runs a request, and runs it once more when its reply is refused only
+    /// for its language: a small model can write a Korean overview and then
+    /// English items (#1056). The second prompt names the language last,
+    /// right before the answer. When that one doesn't give a summary either,
+    /// the first refusal is what failed.
+    private func askingAgainForLanguage<Reply>(
+        _ prompt: MeetingSummaryPrompt,
+        outputLanguageCode: String,
+        request: (_ prompt: MeetingSummaryPrompt, _ asksAgain: Bool) async throws -> Reply
+    ) async throws -> Reply {
+        do {
+            return try await request(prompt, false)
+        } catch let refusal as MeetingSummaryError {
+            guard Self.isLanguageRefusal(refusal),
+                  let language = MeetingSummaryPromptLanguage.name(for: outputLanguageCode) else {
+                throw refusal
+            }
+            try Task.checkCancellation()
+            do {
+                return try await request(prompt.withLanguageReminder(language), true)
+            } catch {
+                try Task.checkCancellation()
+                throw Self.isCancellation(error) ? error : refusal
+            }
+        }
+    }
+
+    private static func isLanguageRefusal(_ error: MeetingSummaryError) -> Bool {
+        guard case .outputRejected(.languageMismatch, _) = error else { return false }
+        return true
+    }
+
+    private static func isCancellation(_ error: any Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     /// A reply that was cut off or isn't the summary's JSON, as a looping
@@ -857,10 +901,11 @@ public struct MeetingSummaryGenerator: Sendable {
         )
     }
 
-    /// One merge request, repaired, checked, and without repeated items. A
-    /// reply that was cut off, can't be read, or repeats itself throws
+    /// One merge, repaired, checked, and without repeated items, asked for
+    /// once more when it is in the wrong language. One that was cut off,
+    /// can't be read, repeats itself, or stays in the wrong language throws
     /// `UnusableMerge` with `unmerged`: a list that repeats itself has pushed
-    /// real items out.
+    /// real items out, and the partials are in the right language.
     private func mergedDraft(
         prompt: MeetingSummaryPrompt,
         role: LocalAITokenBudgetRole,
@@ -868,34 +913,37 @@ public struct MeetingSummaryGenerator: Sendable {
         source: SummarySourceData,
         unmerged: @autoclosure () -> [MergeRecord]
     ) async throws -> DraftResult {
-        let reply: DraftResult
         do {
-            reply = try await generateDraft(
-                prompt: prompt,
-                role: role,
+            return try await askingAgainForLanguage(
+                prompt,
                 outputLanguageCode: outputLanguageCode
-            )
-        } catch let error as MeetingSummaryError where Self.isUnusableReply(error) {
+            ) { prompt, _ in
+                let reply = try await generateDraft(
+                    prompt: prompt,
+                    role: role,
+                    outputLanguageCode: outputLanguageCode
+                )
+                // Before the checks: this reply isn't used, whatever they
+                // would say.
+                guard !reply.draft.repeatsItself else {
+                    throw MeetingSummaryError.invalidResponse(.outputTruncated, modelID: reply.modelID)
+                }
+                let repaired = try repairAndValidate(
+                    reply,
+                    outputLanguageCode: outputLanguageCode,
+                    source: source
+                )
+                return DraftResult(
+                    draft: repaired.draft.withoutRepeatedItems(),
+                    modelID: repaired.modelID,
+                    backendKind: repaired.backendKind,
+                    evidenceVerification: repaired.evidenceVerification
+                )
+            }
+        } catch let error as MeetingSummaryError
+            where Self.isUnusableReply(error) || Self.isLanguageRefusal(error) {
             throw UnusableMerge(cause: error, records: unmerged())
         }
-        // Before the checks: this reply isn't used, whatever they would say.
-        guard !reply.draft.repeatsItself else {
-            throw UnusableMerge(
-                cause: .invalidResponse(.outputTruncated, modelID: reply.modelID),
-                records: unmerged()
-            )
-        }
-        let repaired = try repairAndValidate(
-            reply,
-            outputLanguageCode: outputLanguageCode,
-            source: source
-        )
-        return DraftResult(
-            draft: repaired.draft.withoutRepeatedItems(),
-            modelID: repaired.modelID,
-            backendKind: repaired.backendKind,
-            evidenceVerification: repaired.evidenceVerification
-        )
     }
 
     /// The partial summaries as one, without the model. Each was already

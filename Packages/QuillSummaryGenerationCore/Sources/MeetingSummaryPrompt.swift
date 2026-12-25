@@ -13,6 +13,14 @@ public struct MeetingSummaryPrompt: Equatable, Sendable {
         self.system = system
         self.user = user
     }
+
+    /// The same request with the language named after everything else.
+    func withLanguageReminder(_ language: String) -> MeetingSummaryPrompt {
+        MeetingSummaryPrompt(
+            system: system,
+            user: user + "\n\nWrite the overview and every item in \(language). Only source quotes and names keep their original language."
+        )
+    }
 }
 
 private struct SummaryMergeSourceData: Encodable, Sendable {

@@ -62,6 +62,7 @@ struct MeetingSummaryServiceTests {
         try await testSameSentenceShowsInOneListWithoutAMerge()
         try await testKeptItemTakesTheDroppedItemsQuote()
         try await testPromptSaysWhatBelongsInEachList()
+        try await testWrongLanguageIsAskedOnceMore()
         try await testMergeThatRepeatsItselfJoinsThePartialSummaries()
         try await testChunkThatRepeatsItselfIsSplitOnce()
         try await testUnreadableMergeJoinsThePartialSummaries()
@@ -1811,6 +1812,90 @@ struct MeetingSummaryServiceTests {
         try expect(draft.decisions.map(\.sourceQuote) == [quote], "the quote is the transcript's")
     }
 
+    /// #1056: a small model can write a right overview and then every item
+    /// in another language. It is asked once more, with the language last.
+    private static func testWrongLanguageIsAskedOnceMore() async throws {
+        let reminder = "Write the overview and every item in English."
+        let good = summary(keyPoints: ["The team agreed to open at nine."])
+        let foreign = summary(keyPoints: ["전시는 아홉 시에 엽니다.", "포스터는 금요일까지 인쇄소에 보냅니다.", "주차 자리는 아직 정하지 못했습니다."])
+        func run(
+            chunks: Int,
+            extraction: @escaping @Sendable (Int) throws -> String,
+            merge: @escaping @Sendable () throws -> String = { throw MeetingSummaryServiceTestFailure("no merge") }
+        ) async -> (result: Result<MeetingSummaryGenerationResult, any Error>, requester: MeetingSummaryScriptedRequester) {
+            let requester = MeetingSummaryScriptedRequester(extraction: extraction, merge: merge)
+            do {
+                return (.success(try await MeetingSummaryGenerator(
+                    requester: requester,
+                    tokenBudgeter: LocalAITokenBudgeter(
+                        contextWindow: 16_384,
+                        tokenCounter: MeetingSummaryRatioTokenCounter()
+                    ),
+                    chunker: MeetingSummaryTextChunker(maximumSourceBytes: 16)
+                ).generate(source: localMergeSource(chunks: chunks))), requester)
+            } catch {
+                return (.failure(error), requester)
+            }
+        }
+
+        let fine = await run(chunks: 1) { _ in good }
+        _ = try fine.result.get()
+        try expect(fine.requester.extractionCount() == 1, "a reply in the right language is asked for once")
+        try expect(!fine.requester.userPrompts().contains { $0.contains(reminder) }, "the first request has no reminder")
+
+        let second = await run(chunks: 1) { $0 == 1 ? foreign : good }
+        try expect(
+            try second.result.get().draft.keyPoints.map(\.text) == ["The team agreed to open at nine."],
+            "the second reply is the summary"
+        )
+        let prompts = second.requester.userPrompts()
+        try expect(prompts.count == 2, "one more request")
+        try expect(
+            prompts[1].hasPrefix(prompts[0]) && prompts[1].contains(reminder),
+            "the same request with the language named last"
+        )
+
+        // Asked once more at most; then the first refusal is the error, so a
+        // chosen fallback model is tried as before.
+        let secondReplies: [@Sendable () throws -> String] = [
+            { foreign },
+            { throw MeetingSummaryError.rateLimited(model: "local", retryAfter: 5) },
+            { throw MeetingSummaryError.invalidResponse(.outputTruncated) }
+        ]
+        for reply in secondReplies {
+            let failed = await run(chunks: 1) { $0 == 1 ? foreign : try reply() }
+            guard case .failure(MeetingSummaryError.outputRejected(.languageMismatch, _)) = failed.result else {
+                throw MeetingSummaryServiceTestFailure("the language refusal is reported, not \(failed.result)")
+            }
+            try expect(failed.requester.extractionCount() == 2, "never a third request")
+        }
+
+        let cancelled = await run(chunks: 1) { number in
+            guard number > 1 else { return foreign }
+            throw CancellationError()
+        }
+        guard case .failure(is CancellationError) = cancelled.result else {
+            throw MeetingSummaryServiceTestFailure("a cancellation still ends the summary")
+        }
+
+        // A merge is asked once more too, and then the partials, which are
+        // in the right language, are joined.
+        let partials: @Sendable (Int) -> String = { summary(keyPoints: ["The team reviewed part \($0)."]) }
+        let merges = MeetingSummaryReplyQueue([foreign, good])
+        let merged = await run(chunks: 3, extraction: partials, merge: { merges.next() })
+        try expect(
+            try merged.result.get().draft.keyPoints.map(\.text) == ["The team agreed to open at nine."],
+            "the second merge is the summary"
+        )
+        try expect(merged.requester.mergeCount() == 2, "one more merge request")
+        let joined = await run(chunks: 3, extraction: partials, merge: { foreign })
+        try expect(
+            try joined.result.get().draft.keyPoints.count == 3,
+            "a merge that stays in the wrong language joins the partials"
+        )
+        try expect(joined.requester.mergeCount() == 2, "never a third merge request")
+    }
+
     private static func points(_ texts: [String]) -> String {
         texts.map { #"{"text":"\#($0)","sourceQuote":"Evidence line."}"# }.joined(separator: ",")
     }
@@ -2827,6 +2912,13 @@ private struct MeetingSummaryServiceTestFailure: Error, CustomStringConvertible 
 }
 
 /// Answers each extraction by its number, from 1, and each merge with `merge`.
+private final class MeetingSummaryReplyQueue: @unchecked Sendable {
+    private let lock = NSLock()
+    private var replies: [String]
+    init(_ replies: [String]) { self.replies = replies }
+    func next() -> String { lock.withLock { replies.removeFirst() } }
+}
+
 private final class MeetingSummaryScriptedRequester: MeetingSummaryDraftRequesting, @unchecked Sendable {
     let backendKind = MeetingSummaryBackendKind.local
     private let extraction: @Sendable (Int) throws -> String
@@ -2834,6 +2926,7 @@ private final class MeetingSummaryScriptedRequester: MeetingSummaryDraftRequesti
     private let lock = NSLock()
     private var extractions = 0
     private var mergedPartials: [Int] = []
+    private var users: [String] = []
 
     init(
         extraction: @escaping @Sendable (Int) throws -> String,
@@ -2847,6 +2940,7 @@ private final class MeetingSummaryScriptedRequester: MeetingSummaryDraftRequesti
         _ request: MeetingSummaryDraftRequest
     ) async throws -> MeetingSummaryDraftReply {
         let text: String
+        lock.withLock { users.append(request.prompt.user) }
         if request.prompt.user.contains("validatedPartials") {
             let partials = request.prompt.user
                 .components(separatedBy: #""sourceQuotes":["#).count - 1
@@ -2862,6 +2956,7 @@ private final class MeetingSummaryScriptedRequester: MeetingSummaryDraftRequesti
         )
     }
 
+    func userPrompts() -> [String] { lock.withLock { users } }
     func extractionCount() -> Int { lock.withLock { extractions } }
     func mergeCount() -> Int { lock.withLock { mergedPartials.count } }
     /// How many partials each merge request carried.
