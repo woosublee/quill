@@ -202,11 +202,13 @@ public struct PostProcessingChunkRunner: Sendable {
         // `\\`). Reserve half of the byte-derived source budget so the encoded
         // envelope remains within the measured context window.
         let maximumSourceBytes = max(1, budget.sourceTokenLimit * bytesPerToken / 2)
-        let byteChunks = PostProcessingTranscriptSplitter(
+        let byteTexts = PostProcessingTranscriptSplitter(
             maximumSourceBytes: maximumSourceBytes
-        ).chunks(for: transcript).map {
+        ).chunks(for: transcript).map(\.text)
+        let byteSeparators = [""] + Self.separators(between: byteTexts, in: transcript)
+        let byteChunks = zip(byteTexts, byteSeparators).map { text, separator in
             // Byte-cut chunks are joined by a blank line, as before #162.
-            PlannedChunk(text: $0.text, separatorBefore: "\n\n")
+            PlannedChunk(text: text, separatorBefore: "\n\n", originalSeparatorBefore: separator)
         }
         guard !byteChunks.isEmpty else {
             throw PostProcessingError.invalidInput("Transcript must not be empty")
@@ -263,6 +265,7 @@ public struct PostProcessingChunkRunner: Sendable {
             try checkOnlyChunk(cleaned[0], transcript: transcript, inputs: inputs)
         } else {
             keepOriginalsOfShortChunksThatFailTogether(&cleaned, inputs: inputs)
+            keepOriginalsAroundBrokenAtoms(&cleaned, inputs: inputs)
         }
 
         // Nothing was cleaned: the first failure is the run's.
@@ -293,7 +296,7 @@ public struct PostProcessingChunkRunner: Sendable {
         var pendingSeparator = ""
         for (index, chunk) in chunks.enumerated() {
             if index > 0 {
-                pendingSeparator = strongerSeparator(pendingSeparator, chunk.source.separatorBefore)
+                pendingSeparator = strongerSeparator(pendingSeparator, chunk.separatorBefore)
             }
             guard !chunk.text.isEmpty else { continue }
             if !transcript.isEmpty { transcript += pendingSeparator }
@@ -368,6 +371,65 @@ public struct PostProcessingChunkRunner: Sendable {
         }
     }
 
+    /// A number, URL, or name that had to be cut lies in no chunk whole, so no
+    /// chunk's check sees it break. When the joined chunks around a cut no
+    /// longer have it, they keep their original text, joined as they were.
+    private func keepOriginalsAroundBrokenAtoms(
+        _ chunks: inout [CleanedChunk],
+        inputs: PromptInputs
+    ) {
+        var source = ""
+        var ranges: [Range<Int>] = []
+        for (index, chunk) in chunks.enumerated() {
+            if index > 0 { source += chunk.source.originalSeparatorBefore }
+            let start = source.utf16.count
+            source += chunk.source.text
+            ranges.append(start..<source.utf16.count)
+        }
+        var broken = ProtectedAtomScanner.ranges(in: source, vocabulary: inputs.vocabulary.terms)
+            .compactMap { atom -> (text: String, chunks: ClosedRange<Int>)? in
+                let end = atom.location + atom.length
+                guard let first = ranges.firstIndex(where: { $0.upperBound > atom.location }),
+                      let last = ranges.lastIndex(where: { $0.lowerBound < end }),
+                      first < last,
+                      // The source's own paragraphs were never one atom.
+                      !chunks[(first + 1)...last].contains(where: {
+                          $0.source.originalSeparatorBefore.filter(\.isNewline).count > 1
+                      }) else { return nil }
+                return ((source as NSString).substring(with: atom), first...last)
+            }
+
+        // Putting one pair back can break an atom at the next cut.
+        var changed = true
+        while changed {
+            changed = false
+            broken.removeAll { atom in
+                guard !isKept(atom.text, across: chunks[atom.chunks], inputs: inputs) else { return false }
+                for index in atom.chunks {
+                    chunks[index].reject(.protectedAtomMissing)
+                    if index > atom.chunks.lowerBound { chunks[index].keepsOriginalSeparator = true }
+                }
+                changed = true
+                return true
+            }
+        }
+    }
+
+    private func isKept(_ atom: String, across chunks: ArraySlice<CleanedChunk>, inputs: PromptInputs) -> Bool {
+        let joined = Self.joined(Array(chunks))
+        func count(in text: String) -> Int { text.components(separatedBy: atom).count - 1 }
+        // The same number whole in one of the chunks isn't the one cut.
+        if chunks.contains(where: { $0.source.text.contains(atom) }) {
+            return count(in: joined) > chunks.reduce(0) { $0 + count(in: $1.text) }
+        }
+        return ProtectedAtomScanner.missingAtoms(
+            from: atom,
+            in: joined,
+            vocabulary: inputs.vocabulary.terms,
+            exempting: Set(inputs.vocabulary.outputCheckExemptHeardForms.map { $0.lowercased() })
+        ).isEmpty
+    }
+
     /// Whether a second ask fits the room the chunk was cut for, which is
     /// what the fixed prompt left, and the model's own count when there is
     /// one. A chunk whose second ask doesn't fit isn't asked again.
@@ -399,11 +461,17 @@ public struct PostProcessingChunkRunner: Sendable {
         let source: PlannedChunk
         private(set) var reply: ChunkReply
         let prompt: PostProcessingPromptPair
+        /// Joined to the chunk before as in the transcript.
+        var keepsOriginalSeparator = false
 
         init(source: PlannedChunk, reply: ChunkReply, prompt: PostProcessingPromptPair) {
             self.source = source
             self.reply = reply
             self.prompt = prompt
+        }
+
+        var separatorBefore: String {
+            keepsOriginalSeparator ? source.originalSeparatorBefore : source.separatorBefore
         }
 
         var acceptedText: String? {
@@ -434,6 +502,8 @@ public struct PostProcessingChunkRunner: Sendable {
     private struct PlannedChunk {
         let text: String
         let separatorBefore: String
+        /// What the transcript has there: nothing where a word was cut.
+        let originalSeparatorBefore: String
     }
 
     /// What every chunk's prompt is built from. `promptPair` is the one place
@@ -558,7 +628,8 @@ public struct PostProcessingChunkRunner: Sendable {
             let planned = pieces.enumerated().map { index, piece in
                 PlannedChunk(
                     text: piece,
-                    separatorBefore: index == 0 ? chunk.separatorBefore : separators[index - 1]
+                    separatorBefore: index == 0 ? chunk.separatorBefore : separators[index - 1],
+                    originalSeparatorBefore: index == 0 ? chunk.originalSeparatorBefore : separators[index - 1]
                 )
             }
             pending.append(contentsOf: planned.reversed())

@@ -77,6 +77,30 @@ public enum ProtectedAtomScanner {
             .map(\.text)
     }
 
+    /// Where a cut would break an atom, as UTF-16 ranges. A number or
+    /// identifier counts wherever it stands, also before a period or right
+    /// after Korean text, where `atoms` skips it.
+    static func ranges(in source: String, vocabulary: [String] = []) -> [NSRange] {
+        let text = source as NSString
+        var ranges = (patterns.map(\.pattern) + [wholeNumberPattern, asciiRunPattern]).flatMap { pattern -> [NSRange] in
+            guard let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
+            return expression.matches(in: source, range: NSRange(location: 0, length: text.length)).map(\.range)
+        }
+        for term in vocabulary where !term.isEmpty {
+            var start = 0
+            while start < text.length {
+                let found = text.range(
+                    of: term, options: .caseInsensitive,
+                    range: NSRange(location: start, length: text.length - start)
+                )
+                guard found.location != NSNotFound, found.length > 0 else { break }
+                ranges.append(found)
+                start = found.location + found.length
+            }
+        }
+        return ranges
+    }
+
     public static func removingAtoms(
         from source: String,
         atoms: [String]? = nil
@@ -113,6 +137,8 @@ public enum ProtectedAtomScanner {
     private static let wholeNumberPattern = sign + numberStart + number + numberEnd
     private static let wholeRangePattern = sign + numberStart + number
         + #"\s*(?:to|[-–—])\s*[-+]?"# + number + numberEnd
+
+    private static let asciiRunPattern = #"[A-Za-z0-9_]+(?:[._/:@-]+[A-Za-z0-9_]+)*"#
 
     private static func withoutSeparators(_ number: String) -> String {
         number.replacingOccurrences(of: ",", with: "")

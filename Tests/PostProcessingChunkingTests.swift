@@ -30,6 +30,8 @@ struct PostProcessingChunkingTests {
         try await testALeakedPromptNeverReachesTheTranscript()
         try await testRequestErrorsStillEndTheRun()
         try await testShortChunksAreJudgedTogether()
+        try testCutsStayOutsideProtectedAtoms()
+        try await testAnAtomThatHadToBeCutKeepsItsOriginal()
         print("PostProcessingChunkingTests passed")
     }
 
@@ -633,6 +635,72 @@ struct PostProcessingChunkingTests {
         guard case .failure(.outputRejected(.disproportionateCollapse)) = collapsed else {
             throw PostProcessingChunkingTestFailure("a note of emptied paragraphs fails: \(collapsed)")
         }
+    }
+
+    private static func testCutsStayOutsideProtectedAtoms() throws {
+        // No spaces or marks: every position is tried, whatever the budget.
+        for (source, atom) in [
+            ("가나다라마바사2026아자차카타파하가나다라마바사", "2026"),
+            ("가나다라마바사1,234,567아자차카타파하가나다", "1,234,567"),
+            ("가나다라마바사2026.아자차카타파하가나다라마", "2026"),
+            ("가나다라마바사user_id아자차카타파하가나다라", "user_id"),
+            ("meet between 1000 to 2000 people in the hall today", "1000 to 2000"),
+        ] {
+            for bytes in 16...40 {
+                let chunks = PostProcessingTranscriptSplitter(maximumSourceBytes: bytes).chunks(for: source).map(\.text)
+                try expect(chunks.contains { $0.contains(atom) }, "\(atom) is whole at \(bytes): \(chunks)")
+                try expect(chunks.allSatisfy { $0.utf8.count <= bytes }, "chunks fit \(bytes)")
+                try expect(
+                    chunks.joined().filter { !$0.isWhitespace } == source.filter { !$0.isWhitespace }, "nothing is lost"
+                )
+            }
+        }
+        // An atom longer than a chunk is still cut.
+        let long = PostProcessingTranscriptSplitter(maximumSourceBytes: 4).chunks(for: "1234567890").map(\.text)
+        try expect(long == ["1234", "5678", "90"], "\(long)")
+    }
+
+    private static func testAnAtomThatHadToBeCutKeepsItsOriginal() async throws {
+        let before = "um the synthetic team reviewed item 100 and agreed on the plan"
+        let after = "um the synthetic team reviewed item 101 and agreed on the plan"
+        // Longer than any chunk, so it can't be kept whole.
+        let digits = String(repeating: "1234567890", count: 400)
+        for (middle, vocabulary) in [(digits, [String]()), ("https://example.com/" + digits, [])] {
+            let (result, requests) = try await run([before, middle, after], vocabulary: vocabulary) {
+                $0.transcript.hasPrefix("um the") ? cleanedMeeting($0.transcript) : $0.transcript
+            }
+            let value = try result.get()
+            try expect(requests.count > 3, "the middle is cut")
+            try expect(
+                value.transcript == [cleanedMeeting(before), middle, cleanedMeeting(after)].joined(separator: "\n\n"),
+                "it is put back whole, and the rest stays cleaned"
+            )
+            try expect(value.originalChunkCount == requests.count - 2, "its pieces are the original")
+        }
+
+        // Cut between the words of a name: only the two pieces go back, joined by their space.
+        let name = "Synthetic Garden"
+        let words = (0..<400).map { "word\($0 % 10)x" }.joined(separator: " ")
+        var found = false
+        for padding in 0..<400 where !found {
+            let source = String(repeating: "ab ", count: padding) + name + " " + words
+            let probe = ScriptedCleanupRequester { $0.transcript }
+            let value = try await PostProcessingChunkRunner().run(
+                transcript: source, contextSummary: "", customVocabulary: [name], customSystemPrompt: "",
+                outputLanguage: "", expectedSourceLanguage: nil, requester: probe
+            )
+            guard probe.requests.contains(where: { $0.transcript.hasSuffix(" Synthetic") }) else { continue }
+            found = true
+            try expect(value.transcript.contains(name), "the name is whole again")
+            try expect(value.originalChunkCount == 2, "the chunks around the cut are the original")
+        }
+        try expect(found, "a cut inside the name was tried")
+
+        // Paragraphs of the source aren't one range, whatever they start with.
+        let (list, _) = try await run([
+            "um the synthetic team counted a total of 25", "- 30 more chairs were ordered by the synthetic team",
+        ]) { cleanedMeeting($0.transcript) }
+        try expect(try list.get().originalChunkCount == 0, "a paragraph break is no cut")
     }
 
     private static func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
