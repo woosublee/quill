@@ -241,7 +241,12 @@ otherwise.
   timed words put on the note's own transcript, corrections, and
   `fitted(to:)`, which moves them to an edited or new transcript), the speaker
   models' files, download, and checks (`SpeakerLabelModel`,
-  `SpeakerLabelModelStore`, `SpeakerLabelModelInstaller`), how a recording
+  `SpeakerLabelModelStore`, `SpeakerLabelModelInstaller`), finding a note's
+  speakers (`NoteSpeakerRun`: one note at a time, waiting for the models'
+  download, progress, cancelling, and what the note is told; each app's
+  `Steps` read the recording and transcript, run the models, and save, so
+  storage, audio holds, background time, and asking before a mobile-data
+  download stay in the apps), how a recording
   goes through them (`SpeakerPipelineRules`: two-minute windows cut at a
   quiet moment, the model's language, and the 80% word-time check), what is kept
   for a note (`NoteSpeakerRecord`: the labels and the speakers its summary
@@ -249,8 +254,8 @@ otherwise.
   note's `speakers` bytes, so keep its keys), the names offered while naming
   one (`NoteSpeakerNameSuggestions`), and the menu, confirmations, names, and
   reasons the speakers can't be found (`NoteSpeakerCommand`,
-  `NoteSpeakerConfirmation`, `NoteSpeakersUnavailable`; the iPhone shows and
-  corrects speakers, and doesn't find them),
+  `NoteSpeakerConfirmation`, `NoteSpeakersUnavailable`; both
+  apps find, show, and correct speakers),
   how a note's date reads in a list row, its detail, and as an untitled
   note's name (`NoteTimestampFormatter`), a title as one line wherever it
   shows, is saved, or names a file (`NoteTitleText`: each run of line
