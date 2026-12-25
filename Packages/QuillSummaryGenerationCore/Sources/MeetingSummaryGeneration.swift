@@ -447,15 +447,22 @@ public struct MeetingSummaryGenerator: Sendable {
     private let requester: any MeetingSummaryDraftRequesting
     private let tokenBudgeter: LocalAITokenBudgeter
     private let chunker: MeetingSummaryTextChunker
+    private let joinsPartialsWhenMergeFails: Bool
 
+    /// - Parameter joinsPartialsWhenMergeFails: when a merge's reply is cut
+    ///   off or can't be read, the partial summaries are put together
+    ///   without the model (#1050). False throws that error, for an app
+    ///   that then runs the whole summary on a fallback model.
     public init(
         requester: any MeetingSummaryDraftRequesting,
         tokenBudgeter: LocalAITokenBudgeter,
-        chunker: MeetingSummaryTextChunker = MeetingSummaryTextChunker()
+        chunker: MeetingSummaryTextChunker = MeetingSummaryTextChunker(),
+        joinsPartialsWhenMergeFails: Bool = true
     ) {
         self.requester = requester
         self.tokenBudgeter = tokenBudgeter
         self.chunker = chunker
+        self.joinsPartialsWhenMergeFails = joinsPartialsWhenMergeFails
     }
 
     public func generate(
@@ -661,22 +668,20 @@ public struct MeetingSummaryGenerator: Sendable {
                 finalPrompt,
                 role: finalRole
             ) {
-                let final = try await generateDraft(
+                guard let final = try await mergedDraft(
                     prompt: finalPrompt,
                     role: finalRole,
-                    outputLanguageCode: outputLanguageCode
-                )
-                let repaired = try repairAndValidate(
-                    final,
                     outputLanguageCode: outputLanguageCode,
                     source: source
-                )
+                ) else {
+                    return joined(records)
+                }
                 return DraftResult(
-                    draft: repaired.draft,
-                    modelID: repaired.modelID,
-                    backendKind: repaired.backendKind,
+                    draft: final.draft,
+                    modelID: final.modelID,
+                    backendKind: final.backendKind,
                     evidenceVerification: combinedVerification(
-                        repaired.evidenceVerification,
+                        final.evidenceVerification,
                         records.map(\.evidenceVerification)
                     )
                 )
@@ -702,7 +707,7 @@ public struct MeetingSummaryGenerator: Sendable {
             }
 
             var merged: [MergeRecord] = []
-            for batch in batches {
+            for (index, batch) in batches.enumerated() {
                 guard batch.count > 1 else {
                     merged.append(batch[0])
                     continue
@@ -712,23 +717,23 @@ public struct MeetingSummaryGenerator: Sendable {
                     validatedPartials: inputs,
                     outputLanguage: promptLanguage
                 )
-                let result = try await generateDraft(
+                guard let result = try await mergedDraft(
                     prompt: prompt,
                     role: batchRole,
-                    outputLanguageCode: outputLanguageCode
-                )
-                let repaired = try repairAndValidate(
-                    result,
                     outputLanguageCode: outputLanguageCode,
                     source: source
-                )
+                ) else {
+                    // Joined partials may not fit another merge, so this
+                    // joins everything that is left too.
+                    return joined(merged + batches[index...].flatMap { $0 })
+                }
                 merged.append(
                     MergeRecord(
-                        draft: repaired.draft,
-                        modelID: repaired.modelID,
-                        backendKind: repaired.backendKind,
+                        draft: result.draft,
+                        modelID: result.modelID,
+                        backendKind: result.backendKind,
                         evidenceVerification: combinedVerification(
-                            repaired.evidenceVerification,
+                            result.evidenceVerification,
                             batch.map(\.evidenceVerification)
                         )
                     )
@@ -746,6 +751,55 @@ public struct MeetingSummaryGenerator: Sendable {
             modelID: record.modelID,
             backendKind: record.backendKind,
             evidenceVerification: record.evidenceVerification
+        )
+    }
+
+    /// One merge request, repaired, checked, and without repeated items; nil
+    /// when its reply was cut off or can't be read and the partials are to be
+    /// joined instead.
+    private func mergedDraft(
+        prompt: MeetingSummaryPrompt,
+        role: LocalAITokenBudgetRole,
+        outputLanguageCode: String,
+        source: SummarySourceData
+    ) async throws -> DraftResult? {
+        let reply: DraftResult
+        do {
+            reply = try await generateDraft(
+                prompt: prompt,
+                role: role,
+                outputLanguageCode: outputLanguageCode
+            )
+        } catch MeetingSummaryError.invalidResponse(let subtype, _)
+            where joinsPartialsWhenMergeFails
+                && (subtype == .outputTruncated || subtype == .jsonSchema) {
+            try Task.checkCancellation()
+            return nil
+        }
+        let repaired = try repairAndValidate(
+            reply,
+            outputLanguageCode: outputLanguageCode,
+            source: source
+        )
+        return DraftResult(
+            draft: repaired.draft.withoutRepeatedItems(),
+            modelID: repaired.modelID,
+            backendKind: repaired.backendKind,
+            evidenceVerification: repaired.evidenceVerification
+        )
+    }
+
+    /// The partial summaries as one, without the model. Each was already
+    /// repaired and checked.
+    private func joined(_ records: [MergeRecord]) -> DraftResult {
+        DraftResult(
+            draft: MeetingSummaryDraftContentV2(joining: records.map(\.draft)),
+            modelID: records[0].modelID,
+            backendKind: records[0].backendKind,
+            evidenceVerification: combinedVerification(
+                .verified,
+                records.map(\.evidenceVerification)
+            )
         )
     }
 

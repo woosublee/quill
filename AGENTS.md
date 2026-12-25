@@ -186,7 +186,9 @@ otherwise.
   The attempt's on-screen details stay in `Sources/MeetingSummaryModels.swift`.
 - `Packages/QuillSummaryGenerationCore/`: how a meeting summary is made: the
   prompts, chunking (which, like cleanup, splits again any chunk whose
-  counted prompt doesn't fit) and merging, the strict draft decoder,
+  counted prompt doesn't fit) and merging (repeated items dropped; a merge
+  that is cut off or can't be read joins the partial summaries without the
+  model, #1050, unless a fallback redoes the summary), the strict draft decoder,
   evidence repair and output checks, the summary errors, a summary of a
   transcript with speakers (`MeetingSummarySpeakers`, #190), which failures
   try the fallback model (`MeetingSummaryFallbackPolicy`), and the order a

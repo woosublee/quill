@@ -132,7 +132,9 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
         var result = try await MeetingSummaryGenerator(
             requester: self,
             tokenBudgeter: tokenBudgeter,
-            chunker: chunker
+            chunker: chunker,
+            // A fallback the person chose still redoes the whole summary.
+            joinsPartialsWhenMergeFails: wholeSummaryFallbackExecutor() == nil
         ).generate(source: source)
         if result.backendKind == .cloud {
             result.providerHost = URL(string: backendExecutor.cloudBaseURL)?.host
@@ -262,9 +264,11 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
 
     /// The shape `MeetingSummaryStrictDecoder` accepts, as JSON text so
     /// its key order is fixed: llama-server makes the model write keys in
-    /// schema order, which follows the order the prompt shows.
+    /// schema order, which follows the order the prompt shows. `maxItems`
+    /// stops a list that repeats itself before it uses up the response room
+    /// (#1050); it is well above what a chunk or a merge really lists.
     private static let responseFormatTemplate = #"""
-    {"type":"json_schema","json_schema":{"name":"meeting_summary","schema":{"type":"object","additionalProperties":false,"required":["overview","keyPoints","decisions","actionItems","openQuestions"],"properties":{"overview":{"type":"object","additionalProperties":false,"required":["text","sourceQuotes"],"properties":{"text":PROSE,"sourceQuotes":{"type":"array","items":{"type":"string"}}}},"keyPoints":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"decisions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"actionItems":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["task","owner","dueDate","sourceQuote"],"properties":{"task":PROSE,"owner":{"type":["string","null"]},"dueDate":{"type":["string","null"]},"sourceQuote":{"type":["string","null"]}}}},"openQuestions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}}}}}}
+    {"type":"json_schema","json_schema":{"name":"meeting_summary","schema":{"type":"object","additionalProperties":false,"required":["overview","keyPoints","decisions","actionItems","openQuestions"],"properties":{"overview":{"type":"object","additionalProperties":false,"required":["text","sourceQuotes"],"properties":{"text":PROSE,"sourceQuotes":{"type":"array","items":{"type":"string"}}}},"keyPoints":{"type":"array","maxItems":30,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"decisions":{"type":"array","maxItems":30,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"actionItems":{"type":"array","maxItems":30,"items":{"type":"object","additionalProperties":false,"required":["task","owner","dueDate","sourceQuote"],"properties":{"task":PROSE,"owner":{"type":["string","null"]},"dueDate":{"type":["string","null"]},"sourceQuote":{"type":["string","null"]}}}},"openQuestions":{"type":"array","maxItems":30,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}}}}}}
     """#
 
     private static let proseSchema = #"{"type":"string","minLength":1}"#
