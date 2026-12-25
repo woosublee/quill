@@ -559,17 +559,19 @@ private func showNoteBrowserWindow() {
         // with its sign-in. Moving here from Google Drive is held back as Settings
         // holds it: audio still to delete there, or recordings only there
         // (or not countable), stay for Settings to sort out.
-        if NoteSyncDestinationPreference.current() != .iCloud {
+        func canMoveToICloud() -> Bool {
+            guard NoteSyncDestinationPreference.current() != .iCloud else { return true }
             let audioLeft = controller.audioLeftInICloud && !controller.audioLeftOnlyInOtherAccounts
-            guard !audioLeft, controller.recordingsOnlyInICloud?.isEmpty == true else {
-                print("[NoteSync] New settings left sync off: recordings are only in Google Drive")
-                return
-            }
+            return !audioLeft && controller.recordingsOnlyInICloud?.isEmpty == true
         }
         // The place is set as sync starts: Settings may be turning on
         // Google Drive meanwhile, and then it stays.
         func turnOnICloud() async -> NoteSyncTurnOnFailure? {
-            // Read at each try: Settings may change it between two.
+            // Checked and read at each try: Settings may change it between two.
+            guard canMoveToICloud() else {
+                print("[NoteSync] New settings left sync off: recordings are only in Google Drive")
+                return nil
+            }
             var previous = NoteSyncDestinationPreference.current()
             let outcome = await controller.turnOn(
                 prepare: {
