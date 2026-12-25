@@ -568,10 +568,14 @@ private func showNoteBrowserWindow() {
         }
         // The place is set as sync starts: Settings may be turning on
         // Google Drive meanwhile, and then it stays.
-        let previous = NoteSyncDestinationPreference.current()
         func turnOnICloud() async -> NoteSyncTurnOnFailure? {
+            // Read at each try: Settings may change it between two.
+            var previous = NoteSyncDestinationPreference.current()
             let outcome = await controller.turnOn(
-                prepare: { NoteSyncDestinationPreference.set(.iCloud) },
+                prepare: {
+                    previous = NoteSyncDestinationPreference.current()
+                    NoteSyncDestinationPreference.set(.iCloud)
+                },
                 undo: { NoteSyncDestinationPreference.set(previous) }
             )
             if case .failed(let failure) = outcome { return failure }

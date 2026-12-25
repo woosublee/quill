@@ -35,6 +35,7 @@ final class SyncTurnOnModel: ObservableObject {
     private var controllerChanges: AnyCancellable?
     private var controllerTurnedOn: AnyCancellable?
     private let signInToDrive: @MainActor () async throws -> GoogleDriveAccount
+    private let savedAccount: @MainActor () -> GoogleDriveAccount?
     private let keepAccount: @MainActor (GoogleDriveAccount) throws -> Void
     private let forgetAccount: @MainActor () -> Void
 
@@ -44,9 +45,11 @@ final class SyncTurnOnModel: ObservableObject {
         signInToDrive: @escaping @MainActor () async throws -> GoogleDriveAccount = {
             try await NoteSyncDriveSetup.signIn()
         },
+        savedAccount: @escaping @MainActor () -> GoogleDriveAccount? = { GoogleDriveTokenStore.load() },
         keepAccount: @escaping @MainActor (GoogleDriveAccount) throws -> Void = { try NoteSyncDriveSetup.keep($0) },
         forgetAccount: @escaping @MainActor () -> Void = { NoteSyncDriveSetup.forgetAccount() }
     ) {
+        self.savedAccount = savedAccount
         self.keepAccount = keepAccount
         self.forgetAccount = forgetAccount
         self.controller = controller
@@ -158,13 +161,20 @@ final class SyncTurnOnModel: ObservableObject {
         isChoosingPlace = false
         Task { @MainActor in
             var previous = place
+            var previousAccount: GoogleDriveAccount?
             let outcome = await controller.turnOn(prepare: {
                 previous = place
-                if let account { try keepAccount(account) }
+                if let account {
+                    previousAccount = savedAccount()
+                    try keepAccount(account)
+                }
                 NoteSyncDestinationPreference.set(destination, defaults)
             }, undo: {
                 NoteSyncDestinationPreference.set(previous, defaults)
-                if account != nil { forgetAccount() }
+                guard account != nil else { return }
+                // One kept while sync is off still deletes what was left there.
+                if let previousAccount, (try? keepAccount(previousAccount)) != nil { return }
+                forgetAccount()
             })
             isStartingSync = false
             switch outcome {

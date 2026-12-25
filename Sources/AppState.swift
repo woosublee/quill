@@ -2256,15 +2256,21 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     /// Asks for Calendar access when Quill does not have it yet; a declined
-    /// request shows the Ask Again state on the Apple row.
+    /// request shows the Ask Again state on the Apple row. `isWanted` is
+    /// asked after the prompt: setup may have moved on or closed meanwhile,
+    /// and then nothing is connected.
     @MainActor
-    func connectAppleCalendar() {
+    func connectAppleCalendar(isWanted: @escaping @MainActor () -> Bool = { true }) {
         Task { @MainActor in
             if AppleCalendarService.authorization() != .granted {
                 // Returns at once without a prompt when macOS already has a
                 // decision; a false result shows the Ask Again state.
                 let granted = await appleCalendarService.requestAccess()
                 appleCalendarLastRequestDeclined = !granted
+                guard isWanted() else {
+                    refreshAppleCalendarAuthorization()
+                    return
+                }
             }
             appleCalendarEnabled = true
             UserDefaults.standard.set(true, forKey: Self.appleCalendarEnabledStorageKey)
@@ -2279,8 +2285,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// After Don't Allow, macOS neither lists Quill in the Calendars pane nor
     /// shows the prompt again, so reset Quill's own decision and ask again.
     /// Declining again leaves the row in the Ask Again state. `isWanted` is
-    /// asked after the reset, before anything new shows: setup's window may
-    /// have closed.
+    /// asked after the reset and after the prompt, before anything new
+    /// shows: setup may have moved on or closed.
     @MainActor
     func askForAppleCalendarAccessAgain(isWanted: @escaping @MainActor () -> Bool = { true }) {
         guard !isAskingForAppleCalendarAccess else { return }
@@ -2301,6 +2307,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let granted = await appleCalendarService.requestAccess()
             appleCalendarLastRequestDeclined = !granted
             refreshAppleCalendarAuthorization()
+            guard isWanted() else { return }
             if appleCalendarAuthorization == .granted, appleCalendarSelectedIDs.isEmpty {
                 calendarSelectionSheetProvider = .apple
             }

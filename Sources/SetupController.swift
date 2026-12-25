@@ -37,7 +37,8 @@ struct SetupSystem {
     /// Whether any calendar is read, Google's too.
     var isCalendarInUse: () -> Bool
     var refreshCalendar: () -> Void
-    var connectCalendar: () -> Void
+    /// Asks for access, then connects if it is still wanted by then.
+    var connectCalendar: (_ isWanted: @escaping @MainActor () -> Bool) -> Void
     /// Resets the refusal, then asks again if it is still wanted by then.
     var askForCalendarAgain: (_ isWanted: @escaping @MainActor () -> Bool) -> Void
     var chooseCalendars: () -> Void
@@ -113,7 +114,7 @@ struct SetupSystem {
             calendar: { appState.appleCalendarRowState },
             isCalendarInUse: { appState.hasSelectedCalendarSource },
             refreshCalendar: { appState.refreshAppleCalendarAuthorization() },
-            connectCalendar: { appState.connectAppleCalendar() },
+            connectCalendar: { appState.connectAppleCalendar(isWanted: $0) },
             askForCalendarAgain: { appState.askForAppleCalendarAccessAgain(isWanted: $0) },
             chooseCalendars: { appState.calendarSelectionSheetProvider = .apple },
             areRemindersOn: { appState.calendarRecordingRemindersEnabled },
@@ -571,6 +572,11 @@ final class SetupController: ObservableObject {
         showsDownload = false
         resumingDownload = nil
         updateSavedDownload()
+        // Nor is it the choice again after a relaunch.
+        if isActive, var saved = SetupFlow.loadSavedProgress(from: system.progressDefaults) {
+            saved.localModel = localModel
+            SetupFlow.saveProgress(saved, to: system.progressDefaults)
+        }
         if step == .download { show(.transcribe) }
     }
 
@@ -740,9 +746,14 @@ final class SetupController: ObservableObject {
             goForward()
             return
         }
+        // Not once the step was left with Later, or the window closed.
+        let isWanted: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return isActive && step == .calendar
+        }
         switch system.calendar() {
-        case .notConnected: system.connectCalendar()
-        case .needsAccess: system.askForCalendarAgain { [weak self] in self?.isActive == true }
+        case .notConnected: system.connectCalendar(isWanted)
+        case .needsAccess: system.askForCalendarAgain(isWanted)
         case .connected(needsSelection: true): system.chooseCalendars()
         case .connected(needsSelection: false): goForward()
         }

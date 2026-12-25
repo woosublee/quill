@@ -16,6 +16,7 @@ struct SyncTurnOnTests {
         try await testICloudPressedWhileDriveStarts()
         try await testSignInFinishingWhileSyncTurnsOff()
         try await testAFailedStartPutsThePlaceBack()
+        try await testAFailedStartKeepsTheAccountThatWasThere()
         try await testAnAccountThatCantBeKeptStartsNothing()
         print("SyncTurnOnTests passed")
     }
@@ -139,6 +140,20 @@ struct SyncTurnOnTests {
         expect(settings.turnOnFailure == .unreachable && settings.failedOnDrive, "and says what failed")
     }
 
+    /// Kept while sync is off, to delete what a Turn Off and Delete left.
+    private static func testAFailedStartKeepsTheAccountThatWasThere() async throws {
+        let fake = try Fake()
+        fake.zoneFails = true
+        fake.account = "left over"
+        let setup = fake.model()
+        setup.startChoosing(on: .googleDrive)
+        setup.turnOn()
+        await settle()
+        fake.finishSignIn()
+        await settle()
+        expect(setup.turnOnFailure == .unreachable && fake.account == "left over", "the earlier account is back")
+    }
+
     private static func testAnAccountThatCantBeKeptStartsNothing() async throws {
         let fake = try Fake()
         fake.keepFails = true
@@ -171,6 +186,7 @@ struct SyncTurnOnTests {
         var account: String?
         var holdsZone = false, zoneFails = false, keepFails = false, zones = 0
         private var signedIn = false
+        private var signInWaits: [CheckedContinuation<Void, Never>] = []
 
         init(isOn: Bool = false) throws {
             defaults = UserDefaults(suiteName: Self.suiteName)!
@@ -196,22 +212,31 @@ struct SyncTurnOnTests {
 
         var place: NoteSyncDestination { NoteSyncDestinationPreference.current(defaults) }
 
-        func finishSignIn() { signedIn = true }
+        func finishSignIn() {
+            signedIn = true
+            signInWaits.forEach { $0.resume() }
+            signInWaits = []
+        }
+
+        private static func driveAccount(_ name: String) -> GoogleDriveAccount {
+            GoogleDriveAccount(
+                token: .init(accessToken: "synthetic", refreshToken: "synthetic", expiresAt: .distantFuture, accountEmail: name),
+                email: name, permissionID: "0123"
+            )
+        }
 
         func model() -> SyncTurnOnModel {
             SyncTurnOnModel(
                 controller: controller, defaults: defaults,
                 // Google's page doesn't hear that the wait was cancelled.
                 signInToDrive: {
-                    while !self.signedIn { try? await Task.sleep(for: .milliseconds(5)) }
-                    return GoogleDriveAccount(
-                        token: .init(accessToken: "synthetic", refreshToken: "synthetic", expiresAt: .distantFuture, accountEmail: "person@example.com"),
-                        email: "person@example.com", permissionID: "0123"
-                    )
+                    if !self.signedIn { await withCheckedContinuation { self.signInWaits.append($0) } }
+                    return Self.driveAccount("new")
                 },
-                keepAccount: { _ in
+                savedAccount: { self.account.map(Self.driveAccount) },
+                keepAccount: {
                     if self.keepFails { throw CocoaError(.fileWriteUnknown) }
-                    self.account = "new"
+                    self.account = $0.email
                 },
                 forgetAccount: { self.account = nil }
             )

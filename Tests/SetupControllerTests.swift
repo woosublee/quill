@@ -352,11 +352,18 @@ struct SetupControllerTests {
         advance(setup, to: .calendar)
         setup.connectCalendar()
         expect(fake.calendarAskIsWanted?() == true, "wanted while the window is open")
-        setup.stop()
-        expect(fake.calendarAskIsWanted?() == false, "no prompt comes up after it closed")
+        setup.goForward()
+        expect(fake.calendarAskIsWanted?() == false, "no prompt comes up once the step was left")
+        setup.goBack()
+        expect(setup.step == .calendar && fake.calendarAskIsWanted?() == true, "wanted again back on the step")
         fake.calendar = .notConnected
         setup.connectCalendar()
-        expect(fake.calendarConnections == 0, "and nothing new starts")
+        expect(fake.calendarConnections == 1 && fake.calendarConnectIsWanted?() == true, "the first request asks the same")
+        setup.stop()
+        expect(fake.calendarAskIsWanted?() == false, "no prompt comes up after it closed")
+        expect(fake.calendarConnectIsWanted?() == false, "nor is a late answer connected")
+        setup.connectCalendar()
+        expect(fake.calendarConnections == 1, "and nothing new starts")
     }
 
     // MARK: 5. Downloads
@@ -373,9 +380,10 @@ struct SetupControllerTests {
         setup.stopDownload()
         expect(setup.step == .transcribe && setup.localModel == .appleSpeech, "back to the list, on Apple Speech")
         fake.started = []
-        _ = fake.relaunch()
+        let reopened = fake.relaunch()
         await settle()
         expect(fake.started.isEmpty, "it doesn't start again by itself")
+        expect(reopened.localModel == .appleSpeech, "and isn't the choice again")
     }
 
     private static func testADownloadStoppedInSettingsStaysStopped(_ fake: Fake) async throws {
@@ -478,7 +486,7 @@ struct SetupControllerTests {
         var hasAccessibility = false, hasScreenRecording = false, isPasteOn = false
         var accessibilityRequests = 0
         var calendar = AppleCalendarRowState.notConnected
-        var calendarAskIsWanted: (() -> Bool)?
+        var calendarAskIsWanted: (() -> Bool)?, calendarConnectIsWanted: (() -> Bool)?
         var calendarInUse = false, calendarConnections = 0, remindersOn = false
         var holdsNotifications = false, holdsKeyCheck = false, keyChecks = 0
         var presetInUse = SetupFlow.ProcessingPreset.localAppleSpeech
@@ -503,7 +511,7 @@ struct SetupControllerTests {
             hasAccessibility = false; hasScreenRecording = false; isPasteOn = false
             accessibilityRequests = 0; calendarInUse = false; calendarConnections = 0; remindersOn = false
             holdsNotifications = false; holdsKeyCheck = false; keyChecks = 0
-            calendar = .notConnected; calendarAskIsWanted = nil
+            calendar = .notConnected; calendarAskIsWanted = nil; calendarConnectIsWanted = nil
             presetInUse = .localAppleSpeech
             applied = []; forgotPending = 0; pending = nil; started = []; switched = []; downloads = [:]
             isTerminating = false; audioSource = .microphone; selectedSources = []
@@ -550,7 +558,10 @@ struct SetupControllerTests {
                 calendar: { self.calendar },
                 isCalendarInUse: { self.calendarInUse },
                 refreshCalendar: {},
-                connectCalendar: { self.calendarConnections += 1 },
+                connectCalendar: {
+                    self.calendarConnections += 1
+                    self.calendarConnectIsWanted = $0
+                },
                 askForCalendarAgain: { self.calendarAskIsWanted = $0 },
                 chooseCalendars: {},
                 areRemindersOn: { self.remindersOn },

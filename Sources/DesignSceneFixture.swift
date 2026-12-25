@@ -267,7 +267,7 @@ enum DesignSceneFixture {
             calendar: { picture == .calendarRefused ? .needsAccess : isConnected ? .connected(needsSelection: false) : .notConnected },
             isCalendarInUse: { isConnected },
             refreshCalendar: {},
-            connectCalendar: {},
+            connectCalendar: { _ in },
             askForCalendarAgain: { _ in },
             chooseCalendars: {},
             areRemindersOn: { picture == .ready },
