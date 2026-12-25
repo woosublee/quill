@@ -109,6 +109,11 @@ otherwise.
   file with no marker is no audio), no marker yet, waiting for Wi-Fi, then
   the last failure for the same marker. Each app reads the inputs and runs
   the download itself.
+  It also holds what both CloudKit engines ask iCloud apart from
+  `CKSyncEngine` (`NoteSyncCloudReads`: which audio parts and notes it
+  holds, whether the notes zone is there, why a zone wasn't deleted, and
+  the hash that tells accounts apart); each engine, its delete, and its
+  uploads stay in the app.
   It also holds Google Drive sync's shared parts (#1010): the requests and
   their replies (`NoteSyncDriveAPI`, `NoteSyncDriveLayout`), sending them
   with a token refreshed once when Drive refuses it (`DriveClient`), Google
@@ -125,12 +130,16 @@ otherwise.
   It also holds what both apps' settings decide around the place: whether
   sync can move to the other place (`NoteSyncPlaceMove`: audio a Turn Off
   and Delete left, recordings only in the last place, or a count that
-  can't be read, with its copy keys), Turn Off and Delete or Turn Off
-  keeping every recording (`NoteAudioDownloadRun`, the Mac's
-  `NoteAudioDownloadThenDelete`), deleting again what an unfinished Turn
-  Off and Delete left in Drive (`DriveClient.deleteLeftovers`), and Drive's
-  copy keys both apps say alike (`NoteSyncDriveCopy`, with the short
-  status beside the place, `NoteSyncLine.shortCopyKey`).
+  can't be read, with its copy keys), turning on there
+  (`NoteSyncPlaceTurnOn`: the Google sign-in, whether it still counts once
+  it finishes, and the place and account put back when turning on fails;
+  the Mac's `SyncTurnOnModel` passes it the controller's turn), Turn Off
+  and Delete or Turn Off keeping every recording (`NoteAudioDownloadRun`,
+  the Mac's `NoteAudioDownloadThenDelete`), deleting again what an
+  unfinished Turn Off and Delete left in Drive
+  (`DriveClient.deleteLeftovers`), and Drive's copy keys both apps say
+  alike (`NoteSyncDriveCopy`, with the short status beside the place,
+  `NoteSyncLine.shortCopyKey`).
 - `Packages/QuillAITextCore/`: AI text rules shared with the iPhone app:
   spoken- and output-language checks, protected atoms, text chunking, the
   post-processing prompt policy, vocabulary parsing, the instruction-execution
@@ -169,15 +178,22 @@ otherwise.
   note's transcript and matched event
   (`MeetingSummarySource(transcript:calendarMatch:languageContext:)`, which
   imports `QuillNoteCore`), and summary editing (what counts as an empty row, dropping
-  empty rows, saving an edit, reverting to the original, keeping done
-  states, and keeping rows on a same-text regeneration).
+  empty rows, adding and removing rows, when New Item gives way to the row
+  being typed in, the save delay, what a saved summary that changed does to
+  the draft (`MeetingSummaryDraftUpdate`), saving an edit, reverting to the original, keeping done
+  states, and keeping rows on a same-text regeneration). Fields, focus, and
+  carets stay in each app.
   The attempt's on-screen details stay in `Sources/MeetingSummaryModels.swift`.
 - `Packages/QuillSummaryGenerationCore/`: how a meeting summary is made: the
   prompts, chunking (which, like cleanup, splits again any chunk whose
   counted prompt doesn't fit) and merging, the strict draft decoder,
-  evidence repair and output checks, the summary errors, and a summary of a
-  transcript with speakers (`MeetingSummarySpeakers`, #190). Model
-  requests, fallbacks, and cooldowns stay in
+  evidence repair and output checks, the summary errors, a summary of a
+  transcript with speakers (`MeetingSummarySpeakers`, #190), which failures
+  try the fallback model (`MeetingSummaryFallbackPolicy`), and the order a
+  cloud request tries its models in (`MeetingSummaryCloudModelOrder`:
+  resting models skipped, the chosen model's error reported when both
+  fail). Model requests, setting cooldowns, and falling back between cloud
+  and local stay in
   `Sources/MeetingSummaryService.swift`, which plugs into the generator as
   its draft requester.
 - `Packages/QuillProviderCore/`: model rules shared with the iPhone app: the
@@ -194,7 +210,12 @@ otherwise.
   job saved one, else the selected model (`CloudTranscriptionResumeModel`, #784),
   the realtime
   session rules (WebSocket URL, connection request, `session.update`), the
-  chat completion request, and cloud consent (#693): the per-origin grants
+  chat completion request and sending it (`ChatCompletionClient`: the reply's
+  text, or why it failed: a timeout, a 429 with its cooldown and whether it
+  is daily, another status with the provider's code, an unreadable reply, or
+  one cut off at its limit; each caller says which statuses pass, which code
+  is kept (`ProviderErrorCodeRule`), and whether a cut-off reply is reported),
+  and cloud consent (#693): the per-origin grants
   (`CloudConsentLedger`), which providers a set of saved keys goes to and
   what withdrawing one clears (`CloudConsentTargets`), asking them one at a
   time and checking the change again on the last Agree
@@ -202,8 +223,9 @@ otherwise.
   consent rows (`CloudConsentRow`: a provider, and the date it was agreed to
   or not yet), which provider clearing
   a key withdraws (#723), and the copy keys for the prompt, the consent
-  rows, and withdrawing (`CloudConsentCopy`). Each app still sends the
-  request with its own transport and logging, reads the reply, and runs the
+  rows, and withdrawing (`CloudConsentCopy`). Each app still sends a
+  transcription with its own transport and logging, reads its reply, rests a
+  rate-limited model, and runs the
   realtime socket itself, and draws its own consent prompt. Cooldowns, the
   temperature cache, the Groq model migration, and the consent grants read
   and write `UserDefaults`. API keys and the rest of the settings stay in the app.
@@ -243,7 +265,12 @@ otherwise.
   timed words put on the note's own transcript, corrections, and
   `fitted(to:)`, which moves them to an edited or new transcript), the speaker
   models' files, download, and checks (`SpeakerLabelModel`,
-  `SpeakerLabelModelStore`, `SpeakerLabelModelInstaller`), how a recording
+  `SpeakerLabelModelStore`, `SpeakerLabelModelInstaller`), finding a note's
+  speakers (`NoteSpeakerRun`: one note at a time, waiting for the models'
+  download, progress, cancelling, and what the note is told; each app's
+  `Steps` read the recording and transcript, run the models, and save, so
+  storage, audio holds, background time, and asking before a mobile-data
+  download stay in the apps), how a recording
   goes through them (`SpeakerPipelineRules`: two-minute windows cut at a
   quiet moment, the model's language, and the 80% word-time check), what is kept
   for a note (`NoteSpeakerRecord`: the labels and the speakers its summary
@@ -251,8 +278,8 @@ otherwise.
   note's `speakers` bytes, so keep its keys), the names offered while naming
   one (`NoteSpeakerNameSuggestions`), and the menu, confirmations, names, and
   reasons the speakers can't be found (`NoteSpeakerCommand`,
-  `NoteSpeakerConfirmation`, `NoteSpeakersUnavailable`; the iPhone shows and
-  corrects speakers, and doesn't find them),
+  `NoteSpeakerConfirmation`, `NoteSpeakersUnavailable`; both
+  apps find, show, and correct speakers),
   how a note's date reads in a list row, its detail, and as an untitled
   note's name (`NoteTimestampFormatter`), a title as one line wherever it
   shows, is saved, or names a file (`NoteTitleText`: each run of line
@@ -260,7 +287,12 @@ otherwise.
   applied titles read through it, #361), what a note's title field shows
   and when it saves on both apps (`NoteTitleEditorState`, #697: a title
   changed elsewhere replaces the draft only while it has no edit of its own;
-  each app draws its field and decides when to commit), how its audio time reads
+  each app draws its field and decides when to commit), how the note list's
+  search compares (`NoteSearchQuery`: case and accents ignored, and
+  line breaks too in titles on the Mac, or any run of spaces and line breaks
+  everywhere on the iPhone) and what it reads (`NoteSearchFields`: the title,
+  the event's title, the transcript, and the summary; each app keeps its cache
+  and loading), how its audio time reads
   (`NoteAudioDuration`: `m:ss` or `h:mm:ss`), the tags on its detail meta line
   (`NoteMetaTags`: LOCAL/CLOUD or Audio only, CTX, LLM, the fixed language,
   and their spoken words), the notices above its transcript
@@ -369,7 +401,9 @@ otherwise.
   (`NoteAudioPlayerCard`: the glass play button, 44 pt on iOS, the bars
   and time in `NoteAudioTimelineRow`, and a slot for the Mac's volume
   button; `NoteAudioCardSurface`,
-  `NoteAudioCircle`, and `NoteAudioTimeText` also draw the download bar;
+  `NoteAudioCircle`, and `NoteAudioTimeText` also draw the download bar,
+  `NoteAudioDownloadCard`: its button and ring, the flat bars, and a slot for
+  the length or the Mac's reason;
   playback, seeking, and downloads stay in each app); the layout helper `QuillWidthClass`, which turns a container's width
   into compact, regular, or wide, so screens lay out by width, never by
   device model; and the note layout rules (`QuillNoteLayout`): the window's
