@@ -6,6 +6,19 @@ import QuillDesignTokens
 /// light mode) are too light for white text to stay readable.
 private let updateBannerFill = Color(nsColor: .systemBlue)
 
+/// A menu item with the system's own checkmark, which VoiceOver reads as
+/// checked instead of as part of the name (#394). Choosing the checked one
+/// chooses it again, as a button would.
+private struct CheckedMenuItem<Title: View>: View {
+    let isChecked: Bool
+    let action: () -> Void
+    @ViewBuilder let label: Title
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { isChecked }, set: { _ in action() })) { label }
+    }
+}
+
 struct MenuBarView: View {
     @EnvironmentObject var appState: AppState
     @ObservedObject private var updateManager = UpdateManager.shared
@@ -249,39 +262,27 @@ struct MenuBarView: View {
             Divider()
 
             Menu("Hold Shortcut") {
-                Button {
+                CheckedMenuItem(isChecked: appState.holdShortcut.isDisabled) {
                     _ = appState.setShortcut(.disabled, for: .hold)
                 } label: {
-                    if appState.holdShortcut.isDisabled {
-                        Text("✓ Disabled")
-                    } else {
-                        Text("  Disabled")
-                    }
+                    Text("Disabled")
                 }
 
                 ForEach(ShortcutRole.hold.pickerBindings(selection: appState.holdShortcut)) { binding in
-                    Button {
+                    CheckedMenuItem(isChecked: appState.holdShortcut.id == binding.id) {
                         _ = appState.setShortcut(binding, for: .hold)
                     } label: {
-                        if appState.holdShortcut.id == binding.id {
-                            Text("✓ \(binding.selectionTitle)")
-                        } else {
-                            Text("  \(binding.selectionTitle)")
-                        }
+                        Text(verbatim: binding.selectionTitle)
                     }
                     .disabled(binding.conflicts(with: appState.toggleShortcut))
                 }
 
                 if let savedCustomShortcut = appState.savedCustomShortcut(for: .hold) {
                     Divider()
-                    Button {
+                    CheckedMenuItem(isChecked: appState.holdShortcut == savedCustomShortcut) {
                         _ = appState.setShortcut(savedCustomShortcut, for: .hold)
                     } label: {
-                        if appState.holdShortcut == savedCustomShortcut {
-                            Text("✓ Custom: \(savedCustomShortcut.displayName)")
-                        } else {
-                            Text("  Custom: \(savedCustomShortcut.displayName)")
-                        }
+                        Text("Custom: \(savedCustomShortcut.displayName)")
                     }
                 }
 
@@ -293,39 +294,27 @@ struct MenuBarView: View {
             }
 
             Menu("Toggle Shortcut") {
-                Button {
+                CheckedMenuItem(isChecked: appState.toggleShortcut.isDisabled) {
                     _ = appState.setShortcut(.disabled, for: .toggle)
                 } label: {
-                    if appState.toggleShortcut.isDisabled {
-                        Text("✓ Disabled")
-                    } else {
-                        Text("  Disabled")
-                    }
+                    Text("Disabled")
                 }
 
                 ForEach(ShortcutRole.toggle.pickerBindings(selection: appState.toggleShortcut)) { binding in
-                    Button {
+                    CheckedMenuItem(isChecked: appState.toggleShortcut.id == binding.id) {
                         _ = appState.setShortcut(binding, for: .toggle)
                     } label: {
-                        if appState.toggleShortcut.id == binding.id {
-                            Text("✓ \(binding.selectionTitle)")
-                        } else {
-                            Text("  \(binding.selectionTitle)")
-                        }
+                        Text(verbatim: binding.selectionTitle)
                     }
                     .disabled(binding.conflicts(with: appState.holdShortcut))
                 }
 
                 if let savedCustomShortcut = appState.savedCustomShortcut(for: .toggle) {
                     Divider()
-                    Button {
+                    CheckedMenuItem(isChecked: appState.toggleShortcut == savedCustomShortcut) {
                         _ = appState.setShortcut(savedCustomShortcut, for: .toggle)
                     } label: {
-                        if appState.toggleShortcut == savedCustomShortcut {
-                            Text("✓ Custom: \(savedCustomShortcut.displayName)")
-                        } else {
-                            Text("  Custom: \(savedCustomShortcut.displayName)")
-                        }
+                        Text("Custom: \(savedCustomShortcut.displayName)")
                     }
                 }
 
@@ -337,25 +326,17 @@ struct MenuBarView: View {
             }
 
             Menu("Paste Again Shortcut") {
-                Button {
+                CheckedMenuItem(isChecked: appState.copyAgainShortcut.isDisabled) {
                     _ = appState.setShortcut(.disabled, for: .copyAgain)
                 } label: {
-                    if appState.copyAgainShortcut.isDisabled {
-                        Text("✓ Disabled")
-                    } else {
-                        Text("  Disabled")
-                    }
+                    Text("Disabled")
                 }
 
                 ForEach(ShortcutRole.copyAgain.pickerBindings(selection: appState.copyAgainShortcut)) { binding in
-                    Button {
+                    CheckedMenuItem(isChecked: appState.copyAgainShortcut.id == binding.id) {
                         _ = appState.setShortcut(binding, for: .copyAgain)
                     } label: {
-                        if appState.copyAgainShortcut.id == binding.id {
-                            Text("✓ \(binding.selectionTitle)")
-                        } else {
-                            Text("  \(binding.selectionTitle)")
-                        }
+                        Text(verbatim: binding.selectionTitle)
                     }
                     .disabled(
                         binding.conflicts(with: appState.holdShortcut)
@@ -365,14 +346,10 @@ struct MenuBarView: View {
 
                 if let savedCustomShortcut = appState.savedCustomShortcut(for: .copyAgain) {
                     Divider()
-                    Button {
+                    CheckedMenuItem(isChecked: appState.copyAgainShortcut == savedCustomShortcut) {
                         _ = appState.setShortcut(savedCustomShortcut, for: .copyAgain)
                     } label: {
-                        if appState.copyAgainShortcut == savedCustomShortcut {
-                            Text("✓ Custom: \(savedCustomShortcut.displayName)")
-                        } else {
-                            Text("  Custom: \(savedCustomShortcut.displayName)")
-                        }
+                        Text("Custom: \(savedCustomShortcut.displayName)")
                     }
                 }
 
@@ -386,13 +363,10 @@ struct MenuBarView: View {
             Menu("Audio Input") {
                 Menu("Audio Source") {
                     ForEach(AudioRecordingSource.allCases) { source in
-                        Button {
+                        CheckedMenuItem(isChecked: appState.selectedAudioSource == source) {
                             appState.selectAudioSource(source)
                         } label: {
-                            let prefix = appState.selectedAudioSource == source
-                                ? "✓ "
-                                : "  "
-                            Text(verbatim: prefix + localizedCatalogString(source.titleKey))
+                            Text(verbatim: localizedCatalogString(source.titleKey))
                         }
                         .disabled(!appState.isAudioSourceSelectable(source))
                     }
@@ -400,23 +374,16 @@ struct MenuBarView: View {
 
                 Menu("Microphone") {
                     let systemDefaultName = appState.systemDefaultMicrophoneDisplayName()
-                    Button {
+                    CheckedMenuItem(isChecked: appState.selectedMicrophoneDeviceID == AudioInputDevice.defaultMicrophoneID) {
                         appState.selectMicrophoneDevice(AudioInputDevice.defaultMicrophoneID)
                     } label: {
-                        let prefix = appState.selectedMicrophoneDeviceID == AudioInputDevice.defaultMicrophoneID
-                            ? "✓ "
-                            : "  "
-                        Text(verbatim: prefix + systemDefaultName)
+                        Text(verbatim: systemDefaultName)
                     }
                     ForEach(appState.availableMicrophones) { device in
-                        Button {
+                        CheckedMenuItem(isChecked: appState.selectedMicrophoneDeviceID == device.uid) {
                             appState.selectMicrophoneDevice(device.uid)
                         } label: {
-                            if appState.selectedMicrophoneDeviceID == device.uid {
-                                Text("✓ \(device.name)")
-                            } else {
-                                Text("  \(device.name)")
-                            }
+                            Text(verbatim: device.name)
                         }
                     }
                 }

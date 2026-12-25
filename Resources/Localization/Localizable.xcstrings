@@ -2629,86 +2629,6 @@
         }
       }
     },
-    "  %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  %@"
-          }
-        }
-      }
-    },
-    "  Custom: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Custom: %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  사용자 지정: %@"
-          }
-        }
-      }
-    },
-    "  Disabled": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Disabled"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  사용 안 함"
-          }
-        }
-      }
-    },
-    "  System Audio": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  System Audio"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  시스템 오디오"
-          }
-        }
-      }
-    },
-    "  System Default": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  System Default"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  시스템 기본값"
-          }
-        }
-      }
-    },
     "%@ to try again": {
       "localizations": {
         "en": {
@@ -3617,70 +3537,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "마이크 및 마이크 + 시스템 오디오에 사용돼요."
-          }
-        }
-      }
-    },
-    "  Microphone": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Microphone"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  마이크"
-          }
-        }
-      }
-    },
-    "  Microphone + System Audio": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Microphone + System Audio"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  마이크 + 시스템 오디오"
-          }
-        }
-      }
-    },
-    "✓ Microphone": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Microphone"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 마이크"
-          }
-        }
-      }
-    },
-    "✓ Microphone + System Audio": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Microphone + System Audio"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 마이크 + 시스템 오디오"
           }
         }
       }
@@ -4629,82 +4485,18 @@
         }
       }
     },
-    "✓ %@": {
+    "Custom: %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "✓ %@"
+            "value": "Custom: %@"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "✓ %@"
-          }
-        }
-      }
-    },
-    "✓ Custom: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Custom: %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 사용자 지정: %@"
-          }
-        }
-      }
-    },
-    "✓ Disabled": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Disabled"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 사용 안 함"
-          }
-        }
-      }
-    },
-    "✓ System Audio": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ System Audio"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 시스템 오디오"
-          }
-        }
-      }
-    },
-    "✓ System Default": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ System Default"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 시스템 기본값"
+            "value": "사용자 지정: %@"
           }
         }
       }
