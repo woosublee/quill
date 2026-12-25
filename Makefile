@@ -996,6 +996,8 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/CloudTranscriptionResumeDecisionTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteTranscriptEditTests.swift -o $(TEST_BUILD_DIR)/NoteTranscriptEditTests
 	@$(TEST_BUILD_DIR)/NoteTranscriptEditTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSearchTests.swift -o $(TEST_BUILD_DIR)/NoteSearchTests
+	@$(TEST_BUILD_DIR)/NoteSearchTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSpeakerLabelsTests.swift -o $(TEST_BUILD_DIR)/NoteSpeakerLabelsTests
 	@$(TEST_BUILD_DIR)/NoteSpeakerLabelsTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteExportPlanTests.swift -o $(TEST_BUILD_DIR)/NoteExportPlanTests

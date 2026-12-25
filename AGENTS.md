@@ -255,7 +255,12 @@ otherwise.
   applied titles read through it, #361), what a note's title field shows
   and when it saves on both apps (`NoteTitleEditorState`, #697: a title
   changed elsewhere replaces the draft only while it has no edit of its own;
-  each app draws its field and decides when to commit), how its audio time reads
+  each app draws its field and decides when to commit), how the note list's
+  search compares (`NoteSearchQuery`: case and accents ignored, and
+  line breaks too in titles on the Mac, or any run of spaces and line breaks
+  everywhere on the iPhone) and what it reads (`NoteSearchFields`: the title,
+  the event's title, the transcript, and the summary; each app keeps its cache
+  and loading), how its audio time reads
   (`NoteAudioDuration`: `m:ss` or `h:mm:ss`), the tags on its detail meta line
   (`NoteMetaTags`: LOCAL/CLOUD or Audio only, CTX, LLM, the fixed language,
   and their spoken words), the notices above its transcript
