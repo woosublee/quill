@@ -183,3 +183,73 @@ public enum MeetingSummarySourceLocator {
         return transcript.range(of: trimmed, options: [.literal])
     }
 }
+
+extension MeetingSummaryDraftContentV2 {
+    /// Where the Mac's local response format stops each list, so one that
+    /// repeats itself ends before the response room runs out (#1050).
+    public static let listItemLimit = 30
+
+    /// Whether a list looks cut short: it has exactly `listItemLimit` items,
+    /// where the response format stops it, or three or more items that repeat
+    /// earlier ones. One or two repeats are harmless. A model without the
+    /// limit can list more than that.
+    var repeatsItself: Bool {
+        func looksCut(_ listed: Int, _ distinct: Int) -> Bool {
+            listed == Self.listItemLimit || listed - distinct >= 3
+        }
+        let kept = withoutRepeatedItems()
+        return looksCut(keyPoints.count, kept.keyPoints.count)
+            || looksCut(decisions.count, kept.decisions.count)
+            || looksCut(actionItems.count, kept.actionItems.count)
+            || looksCut(openQuestions.count, kept.openQuestions.count)
+    }
+
+    /// Partial summaries of one meeting as one: their items in order without
+    /// repeats, and their overviews one after another with at most two source
+    /// quotes, each from a different partial when it can be.
+    init(joining partials: [MeetingSummaryDraftContentV2]) {
+        let overviews = partials.map(\.overview)
+        let quotes = overviews.compactMap(\.sourceQuotes.first)
+            + overviews.flatMap { $0.sourceQuotes.dropFirst() }
+        self = MeetingSummaryDraftContentV2(
+            overview: MeetingSummaryEvidenceText(
+                text: Self.unique(overviews.map(\.text)) { [Self.trimmed($0)] }
+                    .joined(separator: " "),
+                sourceQuotes: Array(
+                    Self.unique(quotes) { [Self.trimmed($0)] }.prefix(2)
+                )
+            ),
+            keyPoints: partials.flatMap(\.keyPoints),
+            decisions: partials.flatMap(\.decisions),
+            actionItems: partials.flatMap(\.actionItems),
+            openQuestions: partials.flatMap(\.openQuestions)
+        ).withoutRepeatedItems()
+    }
+
+    /// A small local model can list the same items over and over (#1050).
+    /// The first of each stays, in order. An action item with another owner
+    /// or due date is another item.
+    func withoutRepeatedItems() -> MeetingSummaryDraftContentV2 {
+        func points(_ items: [MeetingSummaryPoint]) -> [MeetingSummaryPoint] {
+            Self.unique(items) { [Self.trimmed($0.text), Self.trimmed($0.sourceQuote)] }
+        }
+        return MeetingSummaryDraftContentV2(
+            overview: overview,
+            keyPoints: points(keyPoints),
+            decisions: points(decisions),
+            actionItems: Self.unique(actionItems) {
+                [$0.task, $0.owner, $0.dueDate, $0.sourceQuote].map(Self.trimmed)
+            },
+            openQuestions: points(openQuestions)
+        )
+    }
+
+    private static func trimmed(_ text: String?) -> String {
+        text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private static func unique<Item>(_ items: [Item], key: (Item) -> [String]) -> [Item] {
+        var seen = Set<[String]>()
+        return items.filter { seen.insert(key($0)).inserted }
+    }
+}

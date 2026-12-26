@@ -55,6 +55,14 @@ struct MeetingSummaryServiceTests {
         try await testLocalSummaryCountsTokensWithLocalServer()
         try await testLocalMergeLeavesTheFullResponseRoom()
         try await testLocalMergeFallsBackToTheExtractionRoom()
+        try await testLocalSchemaLimitsEachListButNotTheQuotes()
+        try await testMergeDropsRepeatedItems()
+        try await testMergeThatRepeatsItselfJoinsThePartialSummaries()
+        try await testChunkThatRepeatsItselfIsSplitOnce()
+        try await testUnreadableMergeJoinsThePartialSummaries()
+        try await testUnreadableIntermediateMergeJoinsEveryPartial()
+        try await testOtherMergeFailuresStillFail()
+        try await testFailedMergeUsesTheFallbackThenThePartials()
         try testMergePromptUsesSummaryResponseShape()
         try await testLocalSchemaKeepsHanOutOfProseUnlessTheLanguageWritesIt()
         try testUserIssueMapsToSummaryDomainCodes()
@@ -501,13 +509,13 @@ struct MeetingSummaryServiceTests {
                 POST http://127.0.0.1:<port>/v1/chat/completions
                 timeout 420.0
                 Content-Type: application/json
-                {"max_completion_tokens":6144,"max_tokens":6144,"messages":[{"content":"<system>","role":"system"},{"content":"<user>","role":"user"}],"model":"local","response_format":"4c864aae676bc8e9b254d3feff39e8808d4a4a8fe082ba577b995c1f66786201","temperature":0}
+                {"max_completion_tokens":6144,"max_tokens":6144,"messages":[{"content":"<system>","role":"system"},{"content":"<user>","role":"user"}],"model":"local","response_format":"a30ba67e4e9b6018d6935f89d1e270632bddf35b2aa01e4386513a2486277bbd","temperature":0}
                 """#,
             "local ja": #"""
                 POST http://127.0.0.1:<port>/v1/chat/completions
                 timeout 420.0
                 Content-Type: application/json
-                {"max_completion_tokens":6144,"max_tokens":6144,"messages":[{"content":"<system>","role":"system"},{"content":"<user>","role":"user"}],"model":"local","response_format":"e1085cd53a9745799fdf4af191e5ac5d857568928f86b0572aec5ac1941ba26e","temperature":0}
+                {"max_completion_tokens":6144,"max_tokens":6144,"messages":[{"content":"<system>","role":"system"},{"content":"<user>","role":"user"}],"model":"local","response_format":"df85aa0aae15c599530d65887470bb83aca718e71ce82face27c816c9e19072f","temperature":0}
                 """#
         ]
         for (label, request) in requests {
@@ -1575,6 +1583,355 @@ struct MeetingSummaryServiceTests {
         )
     }
 
+    // MARK: A merge that repeats itself or can't be read (#1050)
+
+    private static func partial(_ number: Int) -> String {
+        #"{"overview":{"text":"Part \#(number) overview.","sourceQuotes":["Evidence line."]},"keyPoints":[{"text":"Shared point","sourceQuote":"Evidence line."},{"text":"Point \#(number)","sourceQuote":"Evidence line."}],"decisions":[],"actionItems":[{"task":"Send the draft","owner":null,"dueDate":null,"sourceQuote":"Evidence line."}],"openQuestions":[]}"#
+    }
+
+    /// Three chunks whose partial summaries differ; `merge` answers the merge
+    /// requests.
+    private static func numberedPartialsRequester(
+        merge: @escaping @Sendable () throws -> String
+    ) -> MeetingSummaryScriptedRequester {
+        MeetingSummaryScriptedRequester(
+            extraction: { partial($0) },
+            merge: merge
+        )
+    }
+
+    private static func generateThreeChunks(
+        _ requester: any MeetingSummaryDraftRequesting,
+        budgeter: LocalAITokenBudgeter = LocalAITokenBudgeter(
+            contextWindow: 16_384,
+            tokenCounter: MeetingSummaryRatioTokenCounter()
+        )
+    ) async throws -> MeetingSummaryGenerationResult {
+        try await MeetingSummaryGenerator(
+            requester: requester,
+            tokenBudgeter: budgeter,
+            chunker: MeetingSummaryTextChunker(maximumSourceBytes: 16)
+        ).generate(source: localMergeSource(chunks: 3))
+    }
+
+    private static func testLocalSchemaLimitsEachListButNotTheQuotes() async throws {
+        let recorder = MeetingSummaryRequestRecorder()
+        let service = makeLocalMergeService(tokensPerPartial: 10, chunks: 1, recorder: recorder)
+        _ = try await service.generate(source: localMergeSource(chunks: 1))
+        let body = try requestBody(try recorder.requests().only())
+        let format = try dictionary(try dictionary(body["response_format"])["json_schema"])
+        let properties = try dictionary(try dictionary(format["schema"])["properties"])
+        for list in ["keyPoints", "decisions", "actionItems", "openQuestions"] {
+            try expect(
+                try dictionary(properties[list])["maxItems"] as? Int == 30,
+                "\(list) stops at 30 items"
+            )
+        }
+        let overview = try dictionary(try dictionary(properties["overview"])["properties"])
+        try expect(
+            try dictionary(overview["sourceQuotes"])["maxItems"] == nil,
+            "the overview's quotes have no limit"
+        )
+    }
+
+    private static func testMergeDropsRepeatedItems() async throws {
+        let point = #"{"text":"Venue is booked","sourceQuote":"Evidence line."}"#
+        let padded = #"{"text":" Venue is booked ","sourceQuote":"Evidence line."}"#
+        let other = #"{"text":"Budget is open","sourceQuote":"Evidence line."}"#
+        // An owner stays only when its quote names it, so these are its words.
+        let first = #"{"task":"Call","owner":"Evidence","dueDate":null,"sourceQuote":"Evidence line."}"#
+        let second = #"{"task":"Call","owner":"line","dueDate":null,"sourceQuote":"Evidence line."}"#
+        let merged = #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(point),\#(other),\#(padded)],"decisions":[\#(point),\#(point)],"actionItems":[\#(first),\#(second),\#(first)],"openQuestions":[\#(other),\#(other)]}"#
+        let draft = try await generateThreeChunks(
+            numberedPartialsRequester { merged }
+        ).draft
+        try expect(
+            draft.keyPoints.map(\.text) == ["Venue is booked", "Budget is open"],
+            "a repeated point is kept once, in its first place"
+        )
+        try expect(draft.decisions.count == 1, "a repeated decision is kept once")
+        try expect(draft.openQuestions.count == 1, "a repeated question is kept once")
+        try expect(
+            draft.actionItems.map(\.owner) == ["Evidence", "line"],
+            "the same task for another person is another item"
+        )
+    }
+
+    private static func points(_ texts: [String]) -> String {
+        texts.map { #"{"text":"\#($0)","sourceQuote":"Evidence line."}"# }.joined(separator: ",")
+    }
+
+    private static func summary(keyPoints: [String]) -> String {
+        #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(points(keyPoints))],"decisions":[],"actionItems":[],"openQuestions":[]}"#
+    }
+
+    private static let venue = "The venue is booked for the whole team."
+    private static let budget = "The budget is still open for review."
+
+    /// A list that repeats itself, or that the 30-item limit stopped, has left
+    /// real items out, so the partials are joined.
+    private static func testMergeThatRepeatsItselfJoinsThePartialSummaries() async throws {
+        let joined = ["Shared point", "Point 1", "Point 2", "Point 3"]
+        let distinct = (1...40).map { "The team reviewed topic \($0)." }
+        let cases: [(name: String, listed: [String], kept: [String])] = [
+            ("two repeats", [venue, budget, venue, budget], [venue, budget]),
+            ("three repeats", [venue, budget, venue, budget, venue], joined),
+            ("a loop up to the limit", Array(repeating: venue, count: 30), joined),
+            ("a list stopped at the limit", Array(distinct.prefix(30)), joined),
+            ("a full list below the limit", Array(distinct.prefix(29)), Array(distinct.prefix(29))),
+            ("a longer list from a model without the limit", distinct, distinct)
+        ]
+        for test in cases {
+            let draft = try await generateThreeChunks(
+                numberedPartialsRequester { summary(keyPoints: test.listed) }
+            ).draft
+            try expect(draft.keyPoints.map(\.text) == test.kept, "\(test.name)")
+        }
+    }
+
+    /// A chunk that repeats itself is split once; its pieces aren't split
+    /// again, and its own summary stays when a piece can't be read.
+    private static func testChunkThatRepeatsItselfIsSplitOnce() async throws {
+        func run(
+            transcript: String,
+            _ extraction: @escaping @Sendable (Int) throws -> String
+        ) async throws -> (points: [String], extractions: Int, merges: Int) {
+            let requester = MeetingSummaryScriptedRequester(extraction: extraction) {
+                throw MeetingSummaryError.invalidResponse(.outputTruncated)
+            }
+            let draft = try await MeetingSummaryGenerator(
+                requester: requester,
+                tokenBudgeter: LocalAITokenBudgeter(
+                    contextWindow: 16_384,
+                    tokenCounter: MeetingSummaryRatioTokenCounter()
+                )
+            ).generate(source: MeetingSummarySource(
+                transcript: transcript,
+                calendar: nil,
+                languageContext: summaryLanguage
+            )).draft
+            return (draft.keyPoints.map(\.text), requester.extractionCount(), requester.mergeCount())
+        }
+        let two = "Evidence line.\n\nEvidence line."
+        let loop = summary(keyPoints: [venue, venue, venue, venue])
+
+        let split = try await run(transcript: two) { number in
+            number == 1 ? loop : summary(keyPoints: ["The team reviewed piece \(number).", "The team reviewed piece \(number)."])
+        }
+        try expect(split.points == ["The team reviewed piece 2.", "The team reviewed piece 3."], "the pieces replace the looping chunk")
+        try expect(split.extractions == 3 && split.merges == 1, "one split, then a merge")
+
+        // Both pieces repeat the venue: the chunk's budget item stays, and
+        // the pieces' own items join it.
+        let chunkLoop = summary(keyPoints: [venue, budget, venue, venue, venue])
+        let loopingPieces = try await run(transcript: two) { number in
+            number == 1
+                ? chunkLoop
+                : summary(keyPoints: [venue, venue, venue, venue, "The team reviewed piece \(number)."])
+        }
+        try expect(
+            loopingPieces.points == [
+                venue, budget, "The team reviewed piece 2.", "The team reviewed piece 3."
+            ],
+            "a looping piece leaves none of the chunk's items out"
+        )
+        try expect(loopingPieces.extractions == 3, "a piece isn't split again")
+        try expect(loopingPieces.merges == 0, "the chunk stays one partial")
+
+        // The chunk's summary is usable, so a piece's failure doesn't matter.
+        let failures: [any Error] = [
+            MeetingSummaryError.invalidResponse(.jsonSchema),
+            MeetingSummaryError.rateLimited(model: "local", retryAfter: 5),
+            MeetingSummaryError.requestTimedOut(420),
+            MeetingSummaryError.emptyOutput(),
+            MeetingSummaryError.outputRejected(.languageMismatch),
+            MeetingSummaryError.requestFailed(statusCode: 500, providerCode: nil),
+            URLError(.cannotConnectToHost)
+        ]
+        for failure in failures {
+            let result = try await run(transcript: two) { number in
+                guard number < 3 else { throw failure }
+                return number == 1 ? chunkLoop : summary(keyPoints: ["The team reviewed piece 2."])
+            }
+            try expect(result.points == [venue, budget], "\(failure) in a piece keeps the chunk's own summary")
+        }
+
+        // A cancellation still ends the summary, also when the request
+        // reports it as another error.
+        for cancelsTask in [false, true] {
+            let cancelled = Task {
+                try await run(transcript: two) { number in
+                    guard number > 1 else { return chunkLoop }
+                    guard cancelsTask else { throw CancellationError() }
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    throw MeetingSummaryError.requestFailed(statusCode: 0, providerCode: nil)
+                }
+            }
+            do {
+                _ = try await cancelled.value
+            } catch is CancellationError {
+                continue
+            }
+            throw MeetingSummaryServiceTestFailure("a cancelled piece should cancel the summary")
+        }
+
+        let harmless = try await run(transcript: two) { _ in summary(keyPoints: [venue, budget, venue]) }
+        try expect(harmless.points == [venue, budget], "one repeat is dropped from a single chunk")
+        try expect(harmless.extractions == 1 && harmless.merges == 0, "one repeat isn't a loop")
+    }
+
+    private static func testUnreadableMergeJoinsThePartialSummaries() async throws {
+        for subtype in [MeetingSummaryFailureSubtype.outputTruncated, .jsonSchema] {
+            let requester = numberedPartialsRequester {
+                throw MeetingSummaryError.invalidResponse(subtype)
+            }
+            let result = try await generateThreeChunks(requester)
+            let draft = result.draft
+            try expect(requester.mergeCount() == 1, "the merge isn't asked again")
+            try expect(
+                draft.overview.text == "Part 1 overview. Part 2 overview. Part 3 overview.",
+                "the partial overviews follow one another"
+            )
+            try expect(draft.overview.sourceQuotes == ["Evidence line."], "a repeated quote is kept once")
+            try expect(
+                draft.keyPoints.map(\.text) == ["Shared point", "Point 1", "Point 2", "Point 3"],
+                "every partial's points stay, in order and without repeats"
+            )
+            try expect(draft.actionItems.count == 1, "a repeated action item is kept once")
+            try expect(result.evidenceVerification == .verified, "checked partials stay checked")
+        }
+    }
+
+    /// Three partials that merge two at a time: when the first of those is cut
+    /// off, the third partial is still in the summary.
+    private static func testUnreadableIntermediateMergeJoinsEveryPartial() async throws {
+        let requester = numberedPartialsRequester {
+            throw MeetingSummaryError.invalidResponse(.outputTruncated)
+        }
+        let draft = try await generateThreeChunks(
+            requester,
+            budgeter: LocalAITokenBudgeter(
+                contextWindow: 2_000,
+                tokenCounter: MeetingSummaryPartialTokenCounter()
+            )
+        ).draft
+        try expect(
+            requester.mergedPartialCounts() == [2],
+            "the first two of three partials merge first, and one cut-off merge is enough"
+        )
+        try expect(
+            draft.keyPoints.map(\.text) == ["Shared point", "Point 1", "Point 2", "Point 3"],
+            "no partial is lost"
+        )
+    }
+
+    private static func testOtherMergeFailuresStillFail() async throws {
+        let failures: [any Error] = [
+            MeetingSummaryError.requestFailed(statusCode: 500, providerCode: nil),
+            MeetingSummaryError.emptyOutput(),
+            CancellationError()
+        ]
+        for failure in failures {
+            do {
+                _ = try await generateThreeChunks(numberedPartialsRequester { throw failure })
+            } catch {
+                try expect(
+                    String(describing: error) == String(describing: failure),
+                    "\(failure) is thrown as it came"
+                )
+                continue
+            }
+            throw MeetingSummaryServiceTestFailure("\(failure) in a merge should fail the summary")
+        }
+        // A chunk that can't be read leaves part of the meeting out.
+        let requester = MeetingSummaryScriptedRequester(
+            extraction: { number in
+                guard number < 3 else { throw MeetingSummaryError.invalidResponse(.outputTruncated) }
+                return partial(number)
+            },
+            merge: { mergedJSON }
+        )
+        do {
+            _ = try await generateThreeChunks(requester)
+        } catch MeetingSummaryError.invalidResponse(.outputTruncated, _) {
+            try expect(requester.mergeCount() == 0, "nothing is merged after a cut-off chunk")
+            return
+        }
+        throw MeetingSummaryServiceTestFailure("a cut-off chunk should fail the summary")
+    }
+
+    /// A chosen fallback first redoes the whole summary after a failed merge;
+    /// without one, or when it fails too, the partial summaries are joined.
+    private static func testFailedMergeUsesTheFallbackThenThePartials() async throws {
+        enum Fallback: CaseIterable { case none, works, offline, rateLimited, cancelled }
+        let looping = #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(points(Array(repeating: venue, count: 30)))],"decisions":[],"actionItems":[],"openQuestions":[]}"#
+        for merge in [#"{"overview":"#, looping] {
+            for fallback in Fallback.allCases {
+                let local = makeLocalExecutor()
+                let recorder = MeetingSummaryRequestRecorder()
+                let service = MeetingSummaryService(
+                    backendExecutor: local,
+                    fallbackExecutor: fallback == .none
+                        ? nil
+                        : local.replacingChoice(.cloud(modelID: "cloud/join-\(fallback)")),
+                    chunker: MeetingSummaryTextChunker(maximumSourceBytes: 16),
+                    transport: { request in
+                        recorder.record(request)
+                        if request.url?.path == "/tokenize" {
+                            return (
+                                try JSONSerialization.data(withJSONObject: ["tokens": [1, 1, 1]]),
+                                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                            )
+                        }
+                        guard request.url?.host == "127.0.0.1" else {
+                            switch fallback {
+                            case .offline: throw URLError(.notConnectedToInternet)
+                            case .rateLimited:
+                                return try providerErrorResponse(
+                                    request: request,
+                                    statusCode: 429,
+                                    code: "rate_limit_exceeded"
+                                )
+                            case .cancelled: throw CancellationError()
+                            case .none, .works:
+                                return try successResponse(request: request, content: largeEvidenceJSON)
+                            }
+                        }
+                        let isMerge = try userMessage(request).contains("validatedPartials")
+                        return try successResponse(
+                            request: request,
+                            content: isMerge ? merge : partial(1)
+                        )
+                    }
+                )
+                let source = localMergeSource(chunks: 2)
+                if fallback == .cancelled {
+                    do {
+                        _ = try await service.generate(source: source)
+                    } catch is CancellationError {
+                        continue
+                    }
+                    throw MeetingSummaryServiceTestFailure("a cancelled fallback stays cancelled")
+                }
+                let result = try await service.generate(source: source)
+                try expect(
+                    result.backendKind == (fallback == .works ? .cloud : .local),
+                    "\(fallback): the fallback's summary when it works, else this Mac's partials"
+                )
+                if fallback != .works {
+                    try expect(
+                        result.draft.keyPoints.map(\.text) == ["Shared point", "Point 1"],
+                        "\(fallback): the partial summaries are joined"
+                    )
+                }
+                try expect(
+                    recorder.requests().contains { $0.url?.host == "api.example.com" } == (fallback != .none),
+                    "nothing goes to the cloud without a fallback"
+                )
+            }
+        }
+    }
+
     /// Partials appear in a merge prompt as compact JSON; the system
     /// prompt's shape has a space after each colon.
     private static func partialCount(in prompt: String) -> Int {
@@ -2312,5 +2669,54 @@ private struct MeetingSummaryServiceTestFailure: Error, CustomStringConvertible 
 
     init(_ description: String) {
         self.description = description
+    }
+}
+
+/// Answers each extraction by its number, from 1, and each merge with `merge`.
+private final class MeetingSummaryScriptedRequester: MeetingSummaryDraftRequesting, @unchecked Sendable {
+    let backendKind = MeetingSummaryBackendKind.local
+    private let extraction: @Sendable (Int) throws -> String
+    private let merge: @Sendable () throws -> String
+    private let lock = NSLock()
+    private var extractions = 0
+    private var mergedPartials: [Int] = []
+
+    init(
+        extraction: @escaping @Sendable (Int) throws -> String,
+        merge: @escaping @Sendable () throws -> String
+    ) {
+        self.extraction = extraction
+        self.merge = merge
+    }
+
+    func requestDraft(
+        _ request: MeetingSummaryDraftRequest
+    ) async throws -> MeetingSummaryDraftReply {
+        let text: String
+        if request.prompt.user.contains("validatedPartials") {
+            let partials = request.prompt.user
+                .components(separatedBy: #""sourceQuotes":["#).count - 1
+            lock.withLock { mergedPartials.append(partials) }
+            text = try merge()
+        } else {
+            text = try extraction(lock.withLock { extractions += 1; return extractions })
+        }
+        return MeetingSummaryDraftReply(
+            draft: try MeetingSummaryStrictDecoder.decode(text),
+            modelID: "local",
+            backendKind: .local
+        )
+    }
+
+    func extractionCount() -> Int { lock.withLock { extractions } }
+    func mergeCount() -> Int { lock.withLock { mergedPartials.count } }
+    /// How many partials each merge request carried.
+    func mergedPartialCounts() -> [Int] { lock.withLock { mergedPartials } }
+}
+
+/// Room for two partials in a merge, not three.
+private struct MeetingSummaryPartialTokenCounter: LocalAITokenCounting {
+    func tokenCount(forRenderedChatPrompt prompt: String) async throws -> Int {
+        prompt.components(separatedBy: #""sourceQuotes":["#).count > 3 ? 1_000 : 1
     }
 }
