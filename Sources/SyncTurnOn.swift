@@ -34,27 +34,21 @@ final class SyncTurnOnModel: ObservableObject {
     private let defaults: UserDefaults
     private var controllerChanges: AnyCancellable?
     private var controllerTurnedOn: AnyCancellable?
-    private let signInToDrive: @MainActor () async throws -> GoogleDriveAccount
-    private let savedAccount: @MainActor () -> GoogleDriveAccount?
-    private let keepAccount: @MainActor (GoogleDriveAccount) throws -> Void
-    private let forgetAccount: @MainActor () -> Void
+    private let accounts: NoteSyncPlaceTurnOn.Accounts
 
     init(
         controller: NoteSyncController,
         defaults: UserDefaults = .standard,
-        signInToDrive: @escaping @MainActor () async throws -> GoogleDriveAccount = {
+        signInToDrive: @escaping @MainActor @Sendable () async throws -> GoogleDriveAccount = {
             try await NoteSyncDriveSetup.signIn()
         },
-        savedAccount: @escaping @MainActor () -> GoogleDriveAccount? = { GoogleDriveTokenStore.load() },
-        keepAccount: @escaping @MainActor (GoogleDriveAccount) throws -> Void = { try NoteSyncDriveSetup.keep($0) },
-        forgetAccount: @escaping @MainActor () -> Void = { NoteSyncDriveSetup.forgetAccount() }
+        savedAccount: @escaping @MainActor @Sendable () -> GoogleDriveAccount? = { GoogleDriveTokenStore.load() },
+        keepAccount: @escaping @MainActor @Sendable (GoogleDriveAccount) throws -> Void = { try NoteSyncDriveSetup.keep($0) },
+        forgetAccount: @escaping @MainActor @Sendable () -> Void = { NoteSyncDriveSetup.forgetAccount() }
     ) {
-        self.savedAccount = savedAccount
-        self.keepAccount = keepAccount
-        self.forgetAccount = forgetAccount
+        accounts = .init(signIn: signInToDrive, saved: savedAccount, keep: keepAccount, forget: forgetAccount)
         self.controller = controller
         self.defaults = defaults
-        self.signInToDrive = signInToDrive
         // The blocked reason and the button read the controller too.
         controllerChanges = controller.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         // Turned on in the other window (Settings or setup): this choice is
@@ -124,60 +118,62 @@ final class SyncTurnOnModel: ObservableObject {
     /// the engine. A sign-in cancelled or replaced keeps no account.
     func turnOn() {
         let destination = chosenPlace
-        // Read again: a recording may have become only in the last place
-        // while the choice was open. The warning shows if so.
-        recordingsOnlyInPlace = controller.recordingsOnlyInICloud?.count
-        guard switchBlockedReasonKey == nil else { return }
+        guard canMoveNow() else { return }
         guard destination == .googleDrive else {
-            start(destination, account: nil)
+            beginStarting()
+            Task { @MainActor in await start(destination, attempt: nil) }
             return
         }
         let attempt = UUID()
         signInAttempt = attempt
-        signIn = Task { @MainActor in
-            let account: GoogleDriveAccount
-            do {
-                account = try await signInToDrive()
-            } catch {
-                guard signInAttempt == attempt else { return }
-                signIn = nil
-                if !(error is CancellationError) && !Task.isCancelled { signInFailed = true }
-                return
-            }
-            guard signInAttempt == attempt, !Task.isCancelled, isChoosingPlace else { return }
-            signIn = nil
-            // Sync may have run in between, in the other window.
-            recordingsOnlyInPlace = controller.recordingsOnlyInICloud?.count
-            guard switchBlockedReasonKey == nil else { return }
-            start(destination, account: account)
-        }
+        signIn = Task { @MainActor in await start(destination, attempt: attempt) }
+    }
+
+    /// Read again: a recording may have become only in the last place while
+    /// the choice was open, or sync may have run in between, in the other
+    /// window. The warning shows if so.
+    private func canMoveNow() -> Bool {
+        recordingsOnlyInPlace = controller.recordingsOnlyInICloud?.count
+        return switchBlockedReasonKey == nil
+    }
+
+    private func beginStarting() {
+        isStartingSync = true
+        isChoosingPlace = false
     }
 
     /// The place and the Google account are set in one step with taking the
     /// turn on the controller, which the other window shares: where sync
-    /// already runs, or starts, they stay as they are.
-    private func start(_ destination: NoteSyncDestination, account: GoogleDriveAccount?) {
-        isStartingSync = true
-        isChoosingPlace = false
-        Task { @MainActor in
-            var previous = place
-            var previousAccount: GoogleDriveAccount?
-            let outcome = await controller.turnOn(prepare: {
-                previous = place
-                if let account {
-                    previousAccount = savedAccount()
-                    try keepAccount(account)
+    /// already runs, or starts, they stay as they are. `attempt` is the
+    /// sign-in's; iCloud has none.
+    private func start(_ destination: NoteSyncDestination, attempt: UUID?) async {
+        let defaults = defaults
+        let outcome = await NoteSyncPlaceTurnOn.run(
+            destination,
+            accounts: accounts,
+            place: .init(
+                current: { NoteSyncDestinationPreference.current(defaults) },
+                set: { NoteSyncDestinationPreference.set($0, defaults) }
+            ),
+            stillCounts: { signInAttempt == attempt && isChoosingPlace && canMoveNow() },
+            turnOn: { change in
+                if attempt != nil {
+                    signIn = nil
+                    beginStarting()
                 }
-                NoteSyncDestinationPreference.set(destination, defaults)
-            }, undo: {
-                NoteSyncDestinationPreference.set(previous, defaults)
-                guard account != nil else { return }
-                // One kept while sync is off still deletes what was left there.
-                if let previousAccount, (try? keepAccount(previousAccount)) != nil { return }
-                forgetAccount()
-            })
+                return await controller.turnOn(prepare: { try change.prepare() }, undo: { change.undo() })
+            }
+        )
+        switch outcome {
+        case .cancelled:
+            if signInAttempt == attempt { signIn = nil }
+        case .signInFailed:
+            guard signInAttempt == attempt else { return }
+            signIn = nil
+            signInFailed = true
+        case .answered(let answer):
             isStartingSync = false
-            switch outcome {
+            switch answer {
             case .turnedOn, .superseded:
                 break
             case .notPrepared:

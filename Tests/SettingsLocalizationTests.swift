@@ -470,7 +470,7 @@ struct SettingsLocalizationTests {
         assert(view.contains("TimelineView(.periodic(from: .now, by: 30))"))
         // Turning on waits for iCloud and says so when it can't be reached.
         // The alert names the place that was tried, not the one restored.
-        assert(view.contains("let outcome = await controller.turnOn(prepare: {"))
+        assert(view.contains("return await controller.turnOn(prepare: { try change.prepare() }, undo: { change.undo() })"))
         assert(view.contains("failedPlace = destination\n                turnOnFailure = failure"))
         assert(view.contains(".alert(model.failedOnDrive ? \"Couldn't turn on Google Drive sync\" : \"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
         // The counts read in words (#1032), and the row draws them with the
@@ -544,7 +544,7 @@ struct SettingsLocalizationTests {
         assert(view.contains("get: { controller.isEnabled || turningOn.isChoosingPlace || turningOn.isStartingSync },"))
         assert(view.contains("} else if turningOn.isChoosingPlace {\n                    turningOn.cancelChoosing()"))
         assert(view.contains("func cancelChoosing() {\n        signIn?.cancel()"))
-        assert(view.contains("guard signInAttempt == attempt, !Task.isCancelled, isChoosingPlace else { return }"))
+        assert(view.contains("stillCounts: { signInAttempt == attempt && isChoosingPlace && canMoveNow() }"))
         // Both disclosures name every field the privacy policy lists, in
         // English and Korean.
         let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "Resources/Localization/Localizable.xcstrings"))) as? [String: Any]

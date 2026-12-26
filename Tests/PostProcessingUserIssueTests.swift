@@ -1,6 +1,7 @@
 import Foundation
 import QuillAITextCore
 import QuillUserIssueCore
+import QuillProviderCore
 
 #if !QUILL_GROUPED_TEST_RUNNER
 @main
@@ -323,7 +324,7 @@ struct PostProcessingUserIssueTests {
                 "message": sentinel
             ]
         ])
-        let providerCode = PostProcessingService.safeProviderErrorCode(from: data)
+        let providerCode = ProviderErrorCodeRule.codeOrType.code(in: data)
         let error = PostProcessingError.requestFailed(
             statusCode: 401,
             providerCode: providerCode
@@ -340,14 +341,16 @@ struct PostProcessingUserIssueTests {
     }
 
     private static func testNonSuccessResponsesDoNotStoreRawBodies() throws {
-        let source = try String(
-            contentsOfFile: "Sources/PostProcessingService.swift",
-            encoding: .utf8
-        )
-        try expect(
-            !source.contains("let message = String(data: data, encoding: .utf8) ?? \"\""),
-            "non-success responses do not convert raw bodies into errors"
-        )
+        for path in [
+            "Sources/PostProcessingService.swift",
+            "Packages/QuillProviderCore/Sources/ChatCompletionClient.swift"
+        ] {
+            let source = try String(contentsOfFile: path, encoding: .utf8)
+            try expect(
+                !source.contains("String(data: data, encoding: .utf8)"),
+                "non-success responses do not convert raw bodies into errors: \(path)"
+            )
+        }
     }
 
     private static func decodedPayloadString(_ status: String) throws -> String {

@@ -13,6 +13,12 @@ struct MeetingSummaryEditingTests {
         try testEditKeepsOriginalAndDropsEmptyRows()
         try testLeavingEmptyRowsKeepsOnlyTheFocusedOne()
         try testNewRowButtonGivesWayToFocusedUntypedRow()
+        try testRowsAreAddedAndRemovedInPlace()
+        try testOnlyTypedTextNeedsSaving()
+        try testTheDraftsOwnSaveKeepsTheDraft()
+        try testAnotherSummaryReplacesTheDraft()
+        try testSameTextWithOtherCheckboxes()
+        try testCheckboxesStillSavingWin()
         try testEditKeepsSavedCompletion()
         try testEditKeepsActionWithOnlyOwner()
         try testCompletionOnlyChangeIsNotAnEdit()
@@ -104,6 +110,112 @@ struct MeetingSummaryEditingTests {
         try expect(content.endsWithFocusedUntypedAction(focusedID: pointID(8)), "the focused new action takes its place")
         content.actionItems[1].dueDate = "Friday"
         try expect(!content.endsWithFocusedUntypedAction(focusedID: pointID(8)), "a due date counts as typing")
+    }
+
+    private static func testRowsAreAddedAndRemovedInPlace() throws {
+        var content = envelope().content
+        let last = content.insertPoint(after: pointID(1), in: \.keyPoints)
+        let middle = content.insertPoint(after: pointID(1), in: \.keyPoints, text: "Middle")
+        let first = content.insertPoint(before: pointID(1), in: \.keyPoints)
+        let appended = content.insertPoint(after: nil, in: \.keyPoints)
+        try expect(
+            content.keyPoints.map(\.id) == [first, pointID(1), middle, last, appended],
+            "rows go right below, right above, and at the end"
+        )
+        try expect(content.keyPoints.map(\.text) == ["", "Synthetic point", "Middle", "", ""], "a row takes its text")
+        try expect(content.keyPoints[2].sourceQuote == nil && content.decisions.isEmpty, "a new row has no source")
+
+        content.removeRowIfUntyped(first)
+        content.removeRowIfUntyped(middle)
+        content.removePoint(last, from: \.keyPoints)
+        try expect(content.keyPoints.map(\.id) == [pointID(1), middle, appended], "a typed row left stays")
+
+        let task = content.actionItems[0].id
+        let below = content.insertAction(after: task, task: "Below")
+        let above = content.insertAction(before: task)
+        let end = content.insertAction(after: nil)
+        try expect(content.actionItems.map(\.id) == [above, task, below, end], "actions go in the same places")
+        try expect(content.actionItems.map(\.task) == ["", "Synthetic task", "Below", ""], "an action takes its task")
+        content.actionItems[0].owner = "Synthetic owner"
+        content.removeRowIfUntyped(above)
+        content.removeRowIfUntyped(end)
+        content.removeAction(below)
+        try expect(content.actionItems.map(\.id) == [above, task], "an action with only an owner stays")
+    }
+
+    private static func testOnlyTypedTextNeedsSaving() throws {
+        let saved = envelope().content
+        var draft = saved
+        draft.insertPoint(after: nil, in: \.decisions)
+        draft.actionItems[0].isCompleted = true
+        try expect(!draft.needsSave(over: saved), "an empty row and a checkbox aren't text")
+        draft.overview.text = "Typed"
+        try expect(draft.needsSave(over: saved), "typed text is saved")
+        try expect(MeetingSummaryContent.editSaveDelay == .milliseconds(500), "half a second after the last key")
+    }
+
+    // Both apps: a save coming back, even after more typing, never takes
+    // away what was typed or the row being typed in.
+    private static func testTheDraftsOwnSaveKeepsTheDraft() throws {
+        for keepsRows in [true, false] {
+            var sent = envelope().content
+            sent.overview.text = "First words"
+            sent.insertPoint(after: nil, in: \.decisions)
+            let own = MeetingSummaryDraftUpdate(
+                saved: sent.removingEmptyItems(), draft: sent, sent: [], keepsRowsForSameText: keepsRows)
+            try expect(own.draft == sent && !own.isReplaced, "the empty row stays")
+
+            var typing = sent
+            typing.overview.text = "First words and more"
+            var returned = sent.removingEmptyItems()
+            returned.actionItems[0].isCompleted = true
+            let late = MeetingSummaryDraftUpdate(
+                saved: returned, draft: typing, sent: [sent, typing], keepsRowsForSameText: keepsRows)
+            try expect(!late.isReplaced && late.draft.overview.text == "First words and more", "later typing stays")
+            try expect(late.draft.decisions.count == 1, "with the row being typed in")
+            try expect(late.draft.actionItems[0].isCompleted, "and takes what is checked")
+        }
+    }
+
+    private static func testAnotherSummaryReplacesTheDraft() throws {
+        for keepsRows in [true, false] {
+            var draft = envelope().content
+            draft.overview.text = "Typed"
+            var other = envelope().content
+            other.overview.text = "From another device"
+            let update = MeetingSummaryDraftUpdate(
+                saved: other, draft: draft, sent: [draft], keepsRowsForSameText: keepsRows)
+            try expect(update.isReplaced && update.draft == other, "other text wins over the draft")
+        }
+    }
+
+    // The apps differ here: a checkbox changed elsewhere while an empty row
+    // is on screen and nothing was sent.
+    private static func testSameTextWithOtherCheckboxes() throws {
+        var draft = envelope().content
+        draft.insertPoint(after: nil, in: \.decisions)
+        let checked = envelope(completed: true).content
+        let kept = MeetingSummaryDraftUpdate(saved: checked, draft: draft, sent: [], keepsRowsForSameText: true)
+        try expect(!kept.isReplaced && kept.draft.decisions.count == 1, "the iPhone keeps the empty row")
+        try expect(kept.draft.actionItems[0].isCompleted, "with the new checkbox")
+        let replaced = MeetingSummaryDraftUpdate(saved: checked, draft: draft, sent: [], keepsRowsForSameText: false)
+        try expect(replaced.isReplaced && replaced.draft == checked, "the Mac takes the saved summary")
+    }
+
+    private static func testCheckboxesStillSavingWin() throws {
+        let saved = envelope().content
+        let id = saved.actionItems[0].id
+        var draft = saved
+        draft.actionItems[0].isCompleted = true
+        var other = saved
+        other.overview.text = "From another device"
+        for returned in [saved, other] {
+            let update = MeetingSummaryDraftUpdate(
+                saved: returned, draft: draft, sent: [], keepsRowsForSameText: true,
+                pendingCompletions: [id: true, pointID(9): true])
+            try expect(update.draft.actionItems.map(\.isCompleted) == [true], "a checkbox still saving stays checked")
+            try expect(update.isReplaced == (returned == other), "it doesn't hide other text")
+        }
     }
 
     // An action with only an owner typed is saved, like it stays on screen.
