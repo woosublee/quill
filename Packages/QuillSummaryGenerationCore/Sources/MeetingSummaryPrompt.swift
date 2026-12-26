@@ -64,7 +64,7 @@ private struct SummaryMergePartial: Encodable, Sendable {
 }
 
 public enum MeetingSummaryPromptFactory {
-    public static let version = 2
+    public static let version = 3
 
     public static func singlePass(
         source: MeetingSummarySource,
@@ -146,15 +146,19 @@ public enum MeetingSummaryPromptFactory {
         Every overview, point, decision, action item, and question needs source evidence. Use exact source quotes; source quote text may remain in its original language.
         Use no more than two source quotes for overview evidence. Do not repeat a source quote.
         Set owner and dueDate to null unless they are explicitly present in that action item's source quote.
+        Write every text and task as a short, complete note, rephrased for someone who was not there.
+        A proposal, opinion, or request is not a decision. A product feature, example, or remark is not an action item.
+        Put each matter in the one list that fits best. When nobody agreed or was asked to do anything, actionItems is []; the same goes for every list with nothing to say.
+        Never leave a text or task empty; leave the item out.
         \(languageRule)
 
         Use exactly this JSON shape:
         {
-          "overview": {"text": "non-empty string", "sourceQuotes": ["one or more exact quotes"]},
-          "keyPoints": [{"text": "non-empty string", "sourceQuote": "exact quote"}],
-          "decisions": [{"text": "non-empty string", "sourceQuote": "exact quote"}],
-          "actionItems": [{"task": "non-empty string", "owner": "string or null", "dueDate": "string or null", "sourceQuote": "exact quote"}],
-          "openQuestions": [{"text": "non-empty string", "sourceQuote": "exact quote"}]
+          "overview": {"text": "purpose and outcome of the meeting", "sourceQuotes": ["one or more exact quotes"]},
+          "keyPoints": [{"text": "main topic and what was said about it", "sourceQuote": "exact quote"}],
+          "decisions": [{"text": "what was settled", "sourceQuote": "exact quote"}],
+          "actionItems": [{"task": "what someone agreed or was asked to do next", "owner": "string or null", "dueDate": "string or null", "sourceQuote": "exact quote"}],
+          "openQuestions": [{"text": "what still needs an answer", "sourceQuote": "exact quote"}]
         }
         """
     }

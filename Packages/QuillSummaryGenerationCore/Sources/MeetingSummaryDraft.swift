@@ -244,6 +244,49 @@ extension MeetingSummaryDraftContentV2 {
         )
     }
 
+    /// The same sentence in two lists shows once (#1052): as an action item
+    /// first, then a decision, an open question, and a key point. Only the
+    /// same words count, so nothing said is lost. An item without a source
+    /// quote takes the one of the item it replaces, but never an owner or a
+    /// due date.
+    func withoutItemsInSeveralLists() -> MeetingSummaryDraftContentV2 {
+        var quotes: [String: String] = [:]
+        for point in decisions + openQuestions + keyPoints {
+            guard let quote = point.sourceQuote, !Self.trimmed(quote).isEmpty else { continue }
+            quotes[Self.trimmed(point.text)] = quotes[Self.trimmed(point.text)] ?? quote
+        }
+        func quote(_ own: String?, for text: String) -> String? {
+            Self.trimmed(own).isEmpty ? quotes[Self.trimmed(text)] ?? own : own
+        }
+        let actionItems = actionItems.map {
+            MeetingSummaryActionItem(
+                id: $0.id,
+                task: $0.task,
+                owner: $0.owner,
+                dueDate: $0.dueDate,
+                sourceQuote: quote($0.sourceQuote, for: $0.task),
+                isCompleted: $0.isCompleted
+            )
+        }
+        var seen = Set(actionItems.map { Self.trimmed($0.task) })
+        func remaining(_ points: [MeetingSummaryPoint]) -> [MeetingSummaryPoint] {
+            let kept = points.filter { !seen.contains(Self.trimmed($0.text)) }
+            seen.formUnion(kept.map { Self.trimmed($0.text) })
+            return kept.map {
+                MeetingSummaryPoint(id: $0.id, text: $0.text, sourceQuote: quote($0.sourceQuote, for: $0.text))
+            }
+        }
+        let decisions = remaining(decisions)
+        let openQuestions = remaining(openQuestions)
+        return MeetingSummaryDraftContentV2(
+            overview: overview,
+            keyPoints: remaining(keyPoints),
+            decisions: decisions,
+            actionItems: actionItems,
+            openQuestions: openQuestions
+        )
+    }
+
     private static func trimmed(_ text: String?) -> String {
         text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }

@@ -57,6 +57,10 @@ struct MeetingSummaryServiceTests {
         try await testLocalMergeFallsBackToTheExtractionRoom()
         try await testLocalSchemaLimitsEachListButNotTheQuotes()
         try await testMergeDropsRepeatedItems()
+        try await testSameSentenceShowsInOneList()
+        try await testSameSentenceShowsInOneListWithoutAMerge()
+        try await testKeptItemTakesTheDroppedItemsQuote()
+        try await testPromptSaysWhatBelongsInEachList()
         try await testMergeThatRepeatsItselfJoinsThePartialSummaries()
         try await testChunkThatRepeatsItselfIsSplitOnce()
         try await testUnreadableMergeJoinsThePartialSummaries()
@@ -1638,10 +1642,12 @@ struct MeetingSummaryServiceTests {
         let point = #"{"text":"Venue is booked","sourceQuote":"Evidence line."}"#
         let padded = #"{"text":" Venue is booked ","sourceQuote":"Evidence line."}"#
         let other = #"{"text":"Budget is open","sourceQuote":"Evidence line."}"#
+        let settled = #"{"text":"Open at nine","sourceQuote":"Evidence line."}"#
+        let question = #"{"text":"Who opens the door?","sourceQuote":"Evidence line."}"#
         // An owner stays only when its quote names it, so these are its words.
         let first = #"{"task":"Call","owner":"Evidence","dueDate":null,"sourceQuote":"Evidence line."}"#
         let second = #"{"task":"Call","owner":"line","dueDate":null,"sourceQuote":"Evidence line."}"#
-        let merged = #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(point),\#(other),\#(padded)],"decisions":[\#(point),\#(point)],"actionItems":[\#(first),\#(second),\#(first)],"openQuestions":[\#(other),\#(other)]}"#
+        let merged = #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(point),\#(other),\#(padded)],"decisions":[\#(settled),\#(settled)],"actionItems":[\#(first),\#(second),\#(first)],"openQuestions":[\#(question),\#(question)]}"#
         let draft = try await generateThreeChunks(
             numberedPartialsRequester { merged }
         ).draft
@@ -1655,6 +1661,100 @@ struct MeetingSummaryServiceTests {
             draft.actionItems.map(\.owner) == ["Evidence", "line"],
             "the same task for another person is another item"
         )
+    }
+
+    /// #1052: a small model writes one sentence in several lists.
+    private static func testSameSentenceShowsInOneList() async throws {
+        func point(_ text: String) -> String {
+            #"{"text":"\#(text)","sourceQuote":"Evidence line."}"#
+        }
+        let task = #"{"task":"Send the poster","owner":null,"dueDate":null,"sourceQuote":"Evidence line."}"#
+        let merged = #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(point("Send the poster")),\#(point("Open at nine")),\#(point("Who pays?")),\#(point("Send the poster early"))],"decisions":[\#(point("Open at nine")),\#(point("Send the poster"))],"actionItems":[\#(task)],"openQuestions":[\#(point("Who pays?")),\#(point("Open at nine"))]}"#
+        let draft = try await generateThreeChunks(
+            numberedPartialsRequester { merged }
+        ).draft
+        try expect(draft.actionItems.map(\.task) == ["Send the poster"], "an action item stays")
+        try expect(draft.decisions.map(\.text) == ["Open at nine"], "a decision that is also an action item shows once")
+        try expect(draft.openQuestions.map(\.text) == ["Who pays?"], "a question that is also a decision shows once")
+        try expect(
+            draft.keyPoints.map(\.text) == ["Send the poster early"],
+            "a key point stays only when no other list has the same words"
+        )
+    }
+
+    /// #1052: also for a meeting of one chunk, which has no merge, and for
+    /// partial summaries joined because the merge was cut off.
+    private static func testSameSentenceShowsInOneListWithoutAMerge() async throws {
+        func reply(keyPoints: String, decisions: String) -> String {
+            #"{"overview":{"text":"Review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(keyPoints)],"decisions":[\#(decisions)],"actionItems":[],"openQuestions":[]}"#
+        }
+        let single = try await MeetingSummaryGenerator(
+            requester: MeetingSummaryScriptedRequester(
+                extraction: { _ in reply(keyPoints: points(["Open at nine", "Rain is likely"]), decisions: points(["Open at nine"])) },
+                merge: { throw MeetingSummaryServiceTestFailure("one chunk isn't merged") }
+            ),
+            tokenBudgeter: LocalAITokenBudgeter(
+                contextWindow: 16_384,
+                tokenCounter: MeetingSummaryRatioTokenCounter()
+            ),
+            chunker: MeetingSummaryTextChunker(maximumSourceBytes: 16)
+        ).generate(source: localMergeSource(chunks: 1)).draft
+        try expect(single.decisions.map(\.text) == ["Open at nine"], "one chunk keeps the decision")
+        try expect(single.keyPoints.map(\.text) == ["Rain is likely"], "one chunk drops the same key point")
+
+        let joined = try await generateThreeChunks(
+            MeetingSummaryScriptedRequester(
+                extraction: { number in
+                    number == 3
+                        ? reply(keyPoints: "", decisions: points(["Open at nine"]))
+                        : reply(keyPoints: points(["Open at nine", "Point \(number)"]), decisions: "")
+                },
+                merge: { throw MeetingSummaryError.invalidResponse(.outputTruncated) }
+            )
+        ).draft
+        try expect(joined.decisions.map(\.text) == ["Open at nine"], "joined partials keep the decision")
+        try expect(
+            joined.keyPoints.map(\.text) == ["Point 1", "Point 2"],
+            "a key point from another partial with the decision's words is dropped"
+        )
+    }
+
+    /// An item without a quote takes the dropped item's, and only the quote.
+    private static func testKeptItemTakesTheDroppedItemsQuote() async throws {
+        let quoted = #"{"text":"Send the poster","sourceQuote":"Evidence line."}"#
+        let ownQuote = #"{"text":"Open at nine","sourceQuote":"Evidence"}"#
+        let otherQuote = #"{"text":"Open at nine","sourceQuote":"Evidence line."}"#
+        let task = #"{"task":"Send the poster","owner":null,"dueDate":null,"sourceQuote":null}"#
+        let merged = #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(quoted),\#(otherQuote)],"decisions":[\#(ownQuote)],"actionItems":[\#(task)],"openQuestions":[]}"#
+        let draft = try await generateThreeChunks(
+            numberedPartialsRequester { merged }
+        ).draft
+        let action = try draft.actionItems.only()
+        try expect(action.sourceQuote == "Evidence line.", "the dropped key point's quote is kept")
+        try expect(action.owner == nil && action.dueDate == nil, "an owner or due date is never added")
+        try expect(try draft.decisions.only().sourceQuote == "Evidence", "an item's own quote stays")
+        try expect(draft.keyPoints.isEmpty, "the repeated key points are dropped")
+    }
+
+    /// #1052: the prompt says what belongs in each list, and a saved summary
+    /// says which prompt made it.
+    private static func testPromptSaysWhatBelongsInEachList() async throws {
+        let system = try MeetingSummaryPromptFactory.singlePass(
+            source: localMergeSource(chunks: 1),
+            outputLanguage: nil
+        ).system
+        for rule in [
+            "rephrased for someone who was not there",
+            "A proposal, opinion, or request is not a decision.",
+            "Put each matter in the one list that fits best.",
+            "When nobody agreed or was asked to do anything, actionItems is []",
+            "Never leave a text or task empty",
+            #""task": "what someone agreed or was asked to do next""#
+        ] {
+            try expect(system.contains(rule), "the prompt says: \(rule)")
+        }
+        let result = try await generateThreeChunks(numberedPartialsRequester { partial(1) })
+        try expect(result.promptVersion == 3, "a new prompt has its own version")
     }
 
     private static func points(_ texts: [String]) -> String {
