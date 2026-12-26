@@ -191,7 +191,8 @@ otherwise.
   counted prompt doesn't fit) and merging (repeated items
   dropped, and the same sentence in several lists kept in one, #1052; a merge that is cut off, can't be read, or repeats itself joins
   the partial summaries without the model, after a chosen fallback had its
-  try, and a chunk that repeats itself is split once, #1050),
+  try, and a chunk that repeats itself is split once, #1050; a reply in the
+  wrong language is asked for once more, #1056),
   the strict draft decoder,
   evidence repair and output checks, the summary errors, a summary of a
   transcript with speakers (`MeetingSummarySpeakers`, #190), which failures
