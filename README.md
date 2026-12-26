@@ -37,6 +37,8 @@ It is built for everyday writing and work notes: replying to messages, drafting 
 - **Turn speech into finished text:** Clean up filler words, punctuation, phrasing, names, and project-specific vocabulary before the text is pasted.
 - **Edit by voice:** Highlight existing text and say what to change, such as “make this shorter” or “turn this into bullets.”
 - **Keep context with your notes:** Use local history, optional calendar context, and Note Browser workflows to connect recordings with the work they came from.
+- **Turn meetings into notes:** Summarize a recording into key points and to-dos, and see who said what (macOS 14 or later on Apple silicon).
+- **Keep notes on all your devices:** Sync through your own iCloud or Google Drive with your other Macs and with [Quill for iPhone and iPad](https://apps.apple.com/app/id6823384148).
 - **Choose your transcription path:** Use provider-based transcription or local transcription options depending on your privacy, speed, and setup needs.
 - **Automate with Claude Code:** Expose a local MCP server so Claude Code can start recordings, add context, stop recordings, and find and read your notes.
 
@@ -64,7 +66,8 @@ It is built for everyday writing and work notes: replying to messages, drafting 
 - Apple Silicon or Intel Mac.
 - macOS Accessibility and Microphone permissions.
 - A local transcription option or a configured transcription provider/API endpoint.
-- Optional: Google Calendar access for meeting-aware note titles and recording reminders.
+- Optional: access to the calendars on your Mac or to Google Calendar, for meeting-aware note titles and recording reminders.
+- Optional: macOS 14 or later for iCloud sync.
 
 ## Quick Start
 
@@ -78,7 +81,7 @@ It is built for everyday writing and work notes: replying to messages, drafting 
 
 Quill can expose a local MCP server while the app is running, so Claude Code can start recordings, add context, stop recordings, and find and read notes (titles, transcripts, summaries, and calendar events) from your local Quill history.
 
-The server is off until you turn on **Settings › AI Tools › Allow AI tools like Claude Code to connect to Quill**. A connected tool can start and stop recordings, add notes to a recording, receive each new transcript as soon as it is ready, and read your notes and dictations: titles, transcripts (original and edited), summaries, recording times, a summary of the app and screen context Quill noted while recording (it can mention window titles or selected text), audio file locations, and matched calendar events (title, times, and each attendee's name, email, response, and whether they're optional or you). While the switch is on, any app on your Mac can connect. Quill doesn't train AI on this data; once a tool has it, its provider's terms decide whether it keeps the data or trains on it, so check your AI tool's data settings. Turning the switch off closes the port and disconnects connected tools.
+The server is off until you turn on **Settings › AI Tools › Allow AI tools like Claude Code to connect to Quill**. A connected tool can start and stop recordings, add notes to a recording, receive each new transcript as soon as it is ready, and read your notes and dictations: titles, transcripts (original and edited), speaker names, summaries, recording times, a summary of the app and screen context Quill noted while recording (it can mention window titles or selected text), audio file locations, and matched calendar events (title, times, and each attendee's name, email, response, and whether they're optional or you). While the switch is on, any app on your Mac can connect. Quill doesn't train AI on this data; once a tool has it, its provider's terms decide whether it keeps the data or trains on it, so check your AI tool's data settings. Turning the switch off closes the port and disconnects connected tools.
 
 The local MCP endpoint is:
 
@@ -107,7 +110,7 @@ Available MCP tools:
 - `stop_recording` — stop the recording and trigger transcription.
 - `get_status` — check whether Quill is idle, recording, or transcribing.
 - `list_notes` — list notes in the Note Browser's order (newest first) as JSON (id, title: the note's own or applied calendar title, else the transcript's first line, recording time, matched calendar event title, whether a summary exists, and a short preview). Filter with `query` (searched like Quill's note search: title, transcript, summary, calendar event title) and `since`/`until` (a `YYYY-MM-DD` day or an ISO 8601 date-time, local time without an offset); use `offset` for the next page when `has_more` is true.
-- `get_note` — fetch one note by id as JSON: title and where it comes from (`custom` set by you, `calendar` event title, or `automatic`), ISO 8601 timestamps, matched calendar event and attendees, audio file path (and whether it is on this Mac or only in iCloud), summary (Markdown, marked stale when the transcript changed after it was made), transcript, original transcript, and app context.
+- `get_note` — fetch one note by id as JSON: title and where it comes from (`custom` set by you, `calendar` event title, or `automatic`), ISO 8601 timestamps, matched calendar event and attendees, audio file path (and whether it is on this Mac or only in iCloud or Google Drive), summary (Markdown, marked stale when the transcript changed after it was made), transcript, original transcript, speakers' names and turns, and app context.
 
 Notes:
 
@@ -118,13 +121,18 @@ Notes:
 
 ## Privacy
 
-Quill does not operate a server that stores your transcripts, audio recordings, calendar data, OAuth tokens, or app history. App data is stored locally on your Mac unless you choose to send data to a configured transcription or AI provider, turn on iCloud sync, or allow an AI tool to connect to Quill's local MCP server.
+Quill does not operate a server that stores your transcripts, audio recordings, calendar data, OAuth tokens, or app history. App data is stored locally on your Mac unless you choose to send data to a configured transcription or AI provider, turn on sync, or allow an AI tool to connect to Quill's local MCP server.
 
-iCloud sync is off until you turn it on. When it is on, Quill keeps each finished history entry, meeting notes and dictations alike, in your own private iCloud database (CloudKit) so they match on your devices signed in to the same iCloud account. A synced entry includes its title, transcripts, meeting summary, recording audio, recording times, languages, processing details (models used, file names), and its matched calendar event (title, times, calendar and event IDs, which can be email addresses, your calendar account's email, and each attendee's name, email, response, and whether they're optional or you), including events from Google Calendar. Screenshots, app and window context, selected text, prompts, AI instructions, and custom vocabulary stay on your Mac. Apple stores this data under your iCloud account; Quill has no server and cannot read it. **Turn Off Sync** keeps notes in iCloud for your other devices; **Turn Off and Delete from iCloud** deletes Quill's data from iCloud while each device keeps its notes; if audio can't be deleted right away, Settings says so and Quill retries at each launch.
+Sync is off until you turn it on, and then you choose one place: iCloud or Google Drive. Quill keeps each finished history entry there, meeting notes and dictations alike, so they match on your devices that sync with the same account.
+
+- **iCloud:** your own private iCloud database (CloudKit). Apple stores the data under your iCloud account.
+- **Google Drive:** a folder in your Google Drive that only Quill can open and that doesn't show in Drive. Quill asks only for that folder and doesn't read your other Drive files. Google stores the data under your Google account.
+
+Either way, Quill has no server and cannot read it. A synced entry includes its title, transcripts, meeting summary, speaker labels and names, recording audio, recording times, languages, processing details (models used, file names), and its matched calendar event (title, times, calendar and event IDs, which can be email addresses, your calendar account's email, and each attendee's name, email, response, and whether they're optional or you), including events from Google Calendar. Screenshots, app and window context, selected text, prompts, AI instructions, and custom vocabulary stay on your Mac. **Turn Off Sync** keeps notes in iCloud or Google Drive for your other devices. **Turn Off and Delete from iCloud** (or **from Google Drive**) deletes Quill's data there while each device keeps its notes; if audio can't be deleted right away, Settings says so and Quill retries at each launch.
 
 If Quill closes unexpectedly during a recording, recoverable audio may remain in local application storage. Recovered or partial recordings remain local until you retry transcription or delete them. Startup recovery does not automatically transcribe or upload recovered audio. If you choose **Retry Transcription**, Quill uses the local or provider-based transcription path you selected in Settings.
 
-If you connect Google Calendar, Quill requests read-only access and uses selected calendar events for note title suggestions, recording reminders, keeping the matched event with the note, and meeting summaries generated on your Mac with a local model; a summary generated by a cloud AI provider uses the transcript alone. Matched events also go to your own iCloud when you turn on iCloud sync, and to an AI tool you connect when you allow the local MCP server (see above).
+Calendars are optional, and Quill only reads them: the ones on your Mac if you allow Calendar access, and Google Calendar if you connect it, with read-only access. Quill uses selected calendar events for note title suggestions, recording reminders, keeping the matched event with the note, and meeting summaries generated on your Mac with a local model; a summary generated by a cloud AI provider gets the transcript, with speaker names if the note has them, and no calendar event. Matched events also go to your own iCloud or Google Drive when you turn on sync, and to an AI tool you connect when you allow the local MCP server (see above).
 
 ## Credits
 
