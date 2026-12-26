@@ -1385,11 +1385,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     @MainActor
-    var noteBrowserTranscriptionModeLabel: String {
-        noteBrowserTranscriptionChoiceLabel
-    }
-
-    @MainActor
     /// The Note Browser button shows only the model, so people can tell which
     /// model transcribes; the menu sections show Cloud or On This Mac.
     var noteBrowserTranscriptionChoiceLabel: String {
@@ -1692,14 +1687,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             }
             return label
         }
-    }
-
-    @MainActor
-    var transcriptionLocalAIModelID: String? {
-        if case .localAI(let modelID) = currentNoteBrowserTranscriptionChoice {
-            return modelID
-        }
-        return nil
     }
 
     private var nativeWhisperDisplayName: String {
@@ -2070,11 +2057,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     @MainActor
-    private func normalizedNoteBrowserTranscriptionMode(_ mode: NoteBrowserTranscriptionMode) -> NoteBrowserTranscriptionMode {
-        normalizedNoteBrowserTranscriptionChoice(preferredNoteBrowserTranscriptionChoice(for: mode)).mode
-    }
-
-    @MainActor
     private func normalizedNoteBrowserTranscriptionChoice(_ choice: TranscriptionBackendChoice) -> TranscriptionBackendChoice {
         guard !isNoteBrowserTranscriptionChoiceAvailable(choice) else { return choice }
         return noteBrowserFallbackChoices(for: choice).first(where: isNoteBrowserTranscriptionChoiceAvailable) ?? choice
@@ -2144,11 +2126,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let sameLegacy = TranscriptionBackendChoice.legacyMlxWhisper(model: model)
             return [nativeWhisperChoice] + legacyChoices.filter { $0 != sameLegacy } + [apiStandardChoice, .appleLive, apiRealtimeChoice]
         }
-    }
-
-    @MainActor
-    private func applyNoteBrowserTranscriptionMode(_ mode: NoteBrowserTranscriptionMode) {
-        applyNoteBrowserTranscriptionChoice(preferredNoteBrowserTranscriptionChoice(for: mode))
     }
 
     private func update<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<AppState, Value>, to value: Value) {
@@ -3544,19 +3521,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private let transcriptionRetryWorkflow: TranscriptionRetryWorkflow
     private let nativeWhisperWorkflow: NativeWhisperModelWorkflow
     @Published var debugStatusMessage = "Idle"
-    @Published var debugShowsUpdateReminderAfterDictation = false
-    @Published var lastRawTranscript = ""
-    @Published var lastPostProcessedTranscript = ""
-    @Published var lastPostProcessingPrompt = ""
-    @Published var lastContextSummary = ""
-    @Published var lastPostProcessingStatus = ""
-    @Published var lastContextScreenshotDataURL: String? = nil
-    @Published var lastContextScreenshotStatus = "No screenshot"
-    @Published var lastContextAppName: String = ""
-    @Published var lastContextBundleIdentifier: String = ""
-    @Published var lastContextWindowTitle: String = ""
-    @Published var lastContextSelectedText: String = ""
-    @Published var lastContextLLMPrompt: String = ""
     @Published var hasScreenRecordingPermission = false
     @MainActor private lazy var permissionGuide = PermissionGuideController()
     @Published var speechRecognitionAuthorizationStatus: SFSpeechRecognizerAuthorizationStatus = .notDetermined
@@ -3818,7 +3782,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var pendingRecordingStartTask: Task<Void, Never>?
     private var physicalAudioStartLifecycle = RecordingStartLifecycle()
     private var isActiveInputSwitchPhysicalStopInProgress = false
-    private var isCancelConfirmationShowing = false
     private var overlayTranscriptionID: UUID = UUID()
     private var foregroundTranscriptionJobID: UUID?
     private var activeTranscriptionJobs: [UUID: TranscriptionJob] = [:]
@@ -4083,7 +4046,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var isAwaitingSpeechRecognitionPermission = false
     private var pendingMicrophonePermissionContext: PendingRecordingPermissionContext?
     private var pendingSpeechPermissionContext: PendingRecordingPermissionContext?
-    private let postTranscriptionUpdateReminderDuration: TimeInterval = 7
 
     init(dependencies: AppStateDependencies = .live) {
         self.dependencies = dependencies
@@ -6863,11 +6825,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     @MainActor
-    func stopCalendarRecordingReminderScheduling() {
-        stopCalendarRecordingReminderSchedulerIfNeeded()
-    }
-
-    @MainActor
     private func stopCalendarRecordingReminderSchedulerIfNeeded() {
         googleRemindersAwaitNetworkKeys.removeAll()
         guard isCalendarRecordingReminderSchedulerActive else { return }
@@ -7377,14 +7334,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             return false
         }
         return true
-    }
-
-    /// The running cleanup will report chunk progress, so the note's bar
-    /// holds at the transcription boundary until it does (#697). Edit Mode's
-    /// transform gets no stop switch and reports none.
-    @MainActor
-    func postProcessingReportsProgress(noteID: UUID) -> Bool {
-        postProcessingStopSwitches[noteID] != nil
     }
 
     /// The cleanup step runs for this note and the person hasn't stopped it
@@ -14816,19 +14765,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         deliversToCursor: Bool = true
     ) {
         guard overlayTranscriptionID == overlayID else { return }
-        lastContextSummary = context.contextSummary
-        lastContextScreenshotDataURL = context.screenshotDataURL
-        lastContextScreenshotStatus = context.screenshotError
-            ?? "available (\(context.screenshotMimeType ?? "image"))"
-        lastContextAppName = context.appName ?? ""
-        lastContextBundleIdentifier = context.bundleIdentifier ?? ""
-        lastContextWindowTitle = context.windowTitle ?? ""
-        lastContextSelectedText = context.selectedText ?? ""
-        lastContextLLMPrompt = context.contextPrompt ?? ""
-        lastPostProcessingPrompt = completion.prompt
-        lastRawTranscript = completion.rawTranscript
-        lastPostProcessedTranscript = completion.finalTranscript
-        lastPostProcessingStatus = completion.processingStatus
         lastTranscript = completion.finalTranscript
         debugStatusMessage = "Done"
         statusText = completionStatusText
@@ -14988,13 +14924,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         capturedContext = nil
         contextCaptureTask = nil
-        lastRawTranscript = ""
-        lastPostProcessedTranscript = ""
-        lastContextSummary = ""
-        lastPostProcessingStatus = ""
-        lastPostProcessingPrompt = ""
-        lastContextScreenshotDataURL = nil
-        lastContextScreenshotStatus = "No screenshot"
         let myOverlayID = UUID()
         overlayTranscriptionID = myOverlayID
         isRecording = false
@@ -15161,14 +15090,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
                         self.errorMessage = compactMessage
                         self.statusText = localizedCatalogString("Error")
                         self.overlayManager.showError(compactMessage)
-                        self.lastPostProcessedTranscript = ""
-                        self.lastRawTranscript = ""
-                        self.lastContextSummary = ""
-                        self.lastPostProcessingStatus = issue.persistedStatus
-                        self.lastPostProcessingPrompt = ""
-                        self.lastContextScreenshotDataURL = resolvedContext.screenshotDataURL
-                        self.lastContextScreenshotStatus = resolvedContext.screenshotError
-                            ?? "available (\(resolvedContext.screenshotMimeType ?? "image"))"
                         self.finishTranscriptionJob(jobID, overlayID: myOverlayID)
                     }
                 }
@@ -15443,14 +15364,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
                         self.errorMessage = compactMessage
                         self.statusText = localizedCatalogString("Error")
                         self.overlayManager.showError(compactMessage)
-                        self.lastPostProcessedTranscript = ""
-                        self.lastRawTranscript = ""
-                        self.lastContextSummary = ""
-                        self.lastPostProcessingStatus = issue.persistedStatus
-                        self.lastPostProcessingPrompt = ""
-                        self.lastContextScreenshotDataURL = resolvedContext.screenshotDataURL
-                        self.lastContextScreenshotStatus = resolvedContext.screenshotError
-                            ?? "available (\(resolvedContext.screenshotMimeType ?? "image"))"
                         self.finishTranscriptionJob(jobID, overlayID: myOverlayID)
                     }
                 }
@@ -17663,25 +17576,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
         guard isAIProcessingChoiceCompatible(contextBackendChoice, for: .context) else {
             disableContextCapture = true
             updateContextModelCapabilityWarning()
-            lastContextSummary = "Context unavailable"
-            lastPostProcessingStatus = "Context unavailable"
-            lastContextScreenshotDataURL = nil
-            lastContextScreenshotStatus = "Unavailable"
             return
         }
 
         guard !disableContextCapture else {
-            lastContextSummary = "Context capture disabled"
-            lastPostProcessingStatus = "Context capture disabled"
-            lastContextScreenshotDataURL = nil
-            lastContextScreenshotStatus = "Disabled"
             return
         }
 
-        lastContextSummary = "Collecting app context..."
-        lastPostProcessingStatus = ""
-        lastContextScreenshotDataURL = nil
-        lastContextScreenshotStatus = "Collecting screenshot..."
 
         let contextService = contextService
         contextCaptureTask = Task { [weak self] in
@@ -17691,17 +17592,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             await MainActor.run {
                 guard !Task.isCancelled else { return }
                 self.capturedContext = context
-                self.lastContextSummary = context.contextSummary
-                self.lastContextScreenshotDataURL = context.screenshotDataURL
-                self.lastContextScreenshotStatus = context.screenshotError
-                    ?? "available (\(context.screenshotMimeType ?? "image"))"
-                self.lastContextAppName = context.appName ?? ""
-                self.lastContextBundleIdentifier = context.bundleIdentifier ?? ""
-                self.lastContextWindowTitle = context.windowTitle ?? ""
-                self.lastContextSelectedText = context.selectedText ?? ""
-                self.lastContextLLMPrompt = context.contextPrompt ?? ""
-                self.lastPostProcessingStatus = context.userIssueRecord?.persistedStatus
-                    ?? "App context captured"
                 self.handleScreenshotCaptureIssue(context.screenshotError)
             }
             return context
@@ -17903,16 +17793,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
-    private func showScreenshotCaptureErrorAlert(message: String) {
-        let alert = NSAlert()
-        alert.messageText = localizedCatalogString("Screenshot Capture Failed")
-        alert.informativeText = LocalizedUserMessage.screenshotFailure(detail: message)
-        alert.alertStyle = .critical
-        alert.addButton(withTitle: localizedCatalogString("Dismiss"))
-        alert.icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: nil)
-        _ = alert.runModal()
-    }
-
     @MainActor
     func toggleDebugOverlay() {
         if isDebugOverlayActive {
@@ -17954,48 +17834,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     @MainActor
-    private func showPostTranscriptionUpdateReminderIfNeeded() -> Bool {
-        if debugShowsUpdateReminderAfterDictation {
-            showDebugUpdateAvailableOverlay()
-            return true
-        }
-
-        let updateManager = UpdateManager.shared
-        guard updateManager.shouldShowPostTranscriptionReminder() else { return false }
-
-        let dismissToken = UUID()
-        pendingOverlayDismissToken = dismissToken
-        updateManager.markPostTranscriptionReminderShown()
-        overlayManager.showUpdateAvailable(version: updateManager.latestReleaseVersion)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + postTranscriptionUpdateReminderDuration) { [weak self] in
-            guard let self, self.pendingOverlayDismissToken == dismissToken else { return }
-            self.pendingOverlayDismissToken = nil
-            self.overlayManager.dismiss()
-        }
-
-        return true
-    }
-
-    @MainActor
-    func showDebugUpdateAvailableOverlay() {
-        let updateManager = UpdateManager.shared
-        let version = updateManager.latestReleaseVersion.isEmpty ? "9.9.9" : updateManager.latestReleaseVersion
-        let dismissToken = UUID()
-        if isDebugOverlayActive || debugOverlayTimer != nil {
-            stopDebugOverlay()
-        }
-        pendingOverlayDismissToken = dismissToken
-        overlayManager.showUpdateAvailable(version: version)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + postTranscriptionUpdateReminderDuration) { [weak self] in
-            guard let self, self.pendingOverlayDismissToken == dismissToken else { return }
-            self.pendingOverlayDismissToken = nil
-            self.overlayManager.dismiss()
-        }
-    }
-
-    @MainActor
     func showDebugMeetingReminderOverlay() {
         let now = Date()
         let event = CalendarEvent(
@@ -18015,23 +17853,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         )
         Task { [weak self] in
             _ = await self?.meetingReminderOverlayManager.presentCalendarRecordingReminder(schedule) { _ in }
-        }
-    }
-
-    @MainActor
-    private func handleUpdateOverlayPressed() {
-        clearPendingOverlayDismissToken()
-        overlayManager.dismiss()
-        selectedSettingsTab = .general
-        NotificationCenter.default.post(name: .showSettings, object: nil)
-
-        DispatchQueue.main.async {
-            if UpdateManager.shared.hasPendingInstall {
-                // Already downloaded and verified: restart to install it.
-                UpdateManager.shared.installReadyUpdateNow()
-            } else if UpdateManager.shared.updateAvailable {
-                UpdateManager.shared.showUpdateAlert()
-            }
         }
     }
 
@@ -18058,11 +17879,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         self.debugStatusMessage = debugStatus
         cancelTranscribingIndicatorTask()
         overlayManager.showTranscribing()
-    }
-
-    func toggleDebugPanel() {
-        selectedSettingsTab = .runLog
-        NotificationCenter.default.post(name: .showSettings, object: nil)
     }
 
     // MARK: Original-field insertion (upstream #340)

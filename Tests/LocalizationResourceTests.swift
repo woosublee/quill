@@ -782,17 +782,12 @@ struct LocalizationResourceTests {
         assertCatalogTranslations(for: guidance, catalogStrings: catalogStrings)
         let screenPermissionDetail = "Screen Recording access was not granted."
         let screenPermissionKey = "%@\n\nQuill requires Screen Recording permission to capture screenshots for context-aware transcription.\n\nGo to System Settings > Privacy & Security > Screen Recording and enable Quill."
-        let screenshotFailureKey = "Failed to capture screenshot: %@\n\nA screenshot is required for context-aware transcription. Recording has been stopped."
         assertCatalogTranslations(for: screenPermissionDetail, catalogStrings: catalogStrings)
         assertCatalogTranslations(for: screenPermissionKey, catalogStrings: catalogStrings)
-        assertCatalogTranslations(for: screenshotFailureKey, catalogStrings: catalogStrings)
         assert(helper.contains("static func screenRecordingPermission(detail: String, language: String, bundle: Bundle)"))
-        assert(helper.contains("static func screenshotFailure(detail: String, language: String, bundle: Bundle)"))
         assert(appState.contains("showScreenshotPermissionAlert(message: localizedCatalogString(\"Screen Recording access was not granted.\"))"))
         assert(appState.contains("alert.informativeText = LocalizedUserMessage.screenRecordingPermission(detail: message)"))
-        assert(appState.contains("alert.informativeText = LocalizedUserMessage.screenshotFailure(detail: message)"))
         assert(!appState.contains("LocalizedUserMessage.screenRecordingPermission(detail: message) +"))
-        assert(!appState.contains("LocalizedUserMessage.screenshotFailure(detail: message) +"))
     }
 
     private static func assertGoogleCalendarHealthMessageCoverage(
@@ -840,11 +835,8 @@ struct LocalizationResourceTests {
 
         assert(helper.contains("static func meetingStarts("))
         assert(helper.contains("static func inputChanged("))
-        assert(helper.contains("static func updateAvailable("))
         assert(meetingOverlay.contains("OverlayDisplayCopy.meetingStarts(at: startTimeText(for: start))"))
         assert(meetingOverlay.contains("Text(displayData.title)"))
-        assert(recordingOverlay.contains("UpdateAvailableOverlayView(version: state.updateVersion"))
-        assert(recordingOverlay.contains("Text(verbatim: OverlayDisplayCopy.updateAvailable(version: version))"))
         assert(recordingOverlay.contains("var helpText: LocalizedStringKey"))
         assert(recordingOverlay.contains("var displayName: LocalizedStringKey"))
         assert(recordingOverlay.contains("isStaticQuillName"))
@@ -856,7 +848,7 @@ struct LocalizationResourceTests {
             "Elapsed time · click to switch audio input",
             "Hover for elapsed time · click to switch audio input",
             "Switch audio input",
-            "Starts at %@", "Input changed to %@", "Update available", "Update available: %@",
+            "Starts at %@", "Input changed to %@", "Update available",
             "Start", "Close",
             "Audio input", "Meeting starting: %@",
             "Stop recording", "Dismiss", "Transcribing...", "Done"
@@ -1210,12 +1202,12 @@ struct LocalizationResourceTests {
 
     private static func assertDeveloperDiagnosticsAreExcluded(catalogStrings: [String: Any]) throws {
         let diagnosticOnlyKeys = [
-            "Debug", "Display the update available overlay after dictation finishes.",
+            "Debug",
             "No Context", "No LLM", "No context captured",
             "No runs yet. Use dictation to populate history.", "Pipeline", "Run Log",
-            "Show Meeting Reminder", "Show Update Overlay Now",
+            "Show Meeting Reminder",
             "Show a sample calendar reminder overlay. Turn on Debug Overlay first to preview the recording (wrapping) variant.",
-            "Show after dictation", "Show the recording overlay with simulated audio levels.",
+            "Show the recording overlay with simulated audio levels.",
             "Stored locally. Only the %@ most recent runs are kept."
         ]
         for key in diagnosticOnlyKeys {

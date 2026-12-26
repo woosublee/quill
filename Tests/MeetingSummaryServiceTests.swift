@@ -32,6 +32,7 @@ struct MeetingSummaryServiceTests {
         try await testWhitespaceOnlyResplitPieceIsDropped()
         try await testCompactMergeIsSkippedWithTheSameRoom()
         try await testRateLimitUsesConfiguredFallback()
+        try await testDailyLimitUnderAnHourIsKeptAcrossARelaunch()
         try await testRateLimitRetainsAllowlistedProviderCode()
         try await testFallbackTerminalFailureReportsPrimaryModel()
         try await testCloudFallbackRunsOnServerErrorButNotNetworkFailure()
@@ -1038,6 +1039,37 @@ struct MeetingSummaryServiceTests {
         try expect(result.modelID == "fallback/model", "fallback result model")
         // #529: the fallback cloud model doesn't get the calendar either.
         try expectNoCalendar(in: recorder.requests(), calendar: calendar)
+    }
+
+    /// As cleanup does: a daily limit is saved however short it is, one a
+    /// minute away isn't.
+    private static func testDailyLimitUnderAnHourIsKeptAcrossARelaunch() async throws {
+        for (headers, isKept) in [
+            (["x-ratelimit-remaining-requests": "0", "x-ratelimit-reset-requests": "10m"], true),
+            (["Retry-After": "600"], false)
+        ] {
+            // Its own path, so a cooldown left by another test can't block it.
+            let baseURL = "https://api.example.com/openai/v1/\(UUID().uuidString)"
+            let identity = LLMCooldownIdentity(baseURL: baseURL, model: "primary/model")
+            defer { UserDefaults.standard.removeObject(forKey: identity.storageKey) }
+            let service = MeetingSummaryService(
+                backendExecutor: AIProcessingBackendExecutor(
+                    choice: .cloud(modelID: "primary/model"), cloudBaseURL: baseURL, cloudAPIKey: "test-key"
+                ),
+                fallbackExecutor: nil,
+                transport: { request in
+                    (Data(), HTTPURLResponse(url: request.url!, statusCode: 429, httpVersion: nil, headerFields: headers)!)
+                }
+            )
+            _ = try? await service.generate(
+                source: MeetingSummarySource(transcript: summaryTranscript, calendar: nil, languageContext: summaryLanguage)
+            )
+            let relaunched = LLMCooldownManager()
+            let afterRelaunch = await relaunched.isInCooldown(identity)
+            let now = await LLMCooldownManager.shared.isInCooldown(identity)
+            try expect(now, "the model rests now")
+            try expect(afterRelaunch == isKept, "kept: \(isKept)")
+        }
     }
 
     private static func testRateLimitRetainsAllowlistedProviderCode() async throws {
