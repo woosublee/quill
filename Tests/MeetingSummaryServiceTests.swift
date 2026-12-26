@@ -67,6 +67,7 @@ struct MeetingSummaryServiceTests {
         try await testChunkThatRepeatsItselfIsSplitOnce()
         try await testUnreadableMergeJoinsThePartialSummaries()
         try await testUnreadableIntermediateMergeJoinsEveryPartial()
+        try await testPartialsTooBigToMergeAreJoined()
         try await testOtherMergeFailuresStillFail()
         try await testFailedMergeUsesTheFallbackThenThePartials()
         try testMergePromptUsesSummaryResponseShape()
@@ -760,7 +761,7 @@ struct MeetingSummaryServiceTests {
 
     /// #643: when the extraction room isn't smaller than the merge room (the
     /// iPhone and Mac cloud summaries use one value for both), the compact merge pass can't
-    /// fit anything new, so it isn't tried. The error is the same, with half
+    /// fit anything new, so it isn't tried. The failure is the same, with half
     /// the merge prompts counted.
     private static func testCompactMergeIsSkippedWithTheSameRoom() async throws {
         func run(extractionRoom: Int) async throws -> (error: MeetingSummaryError?, mergeCounts: Int) {
@@ -776,14 +777,15 @@ struct MeetingSummaryServiceTests {
                 _ = try await MeetingSummaryGenerator(
                     requester: MeetingSummaryCountingRequester(),
                     tokenBudgeter: budgeter,
-                    chunker: MeetingSummaryTextChunker(maximumSourceBytes: 16)
+                    chunker: MeetingSummaryTextChunker(maximumSourceBytes: 16),
+                    joinsPartialsWhenMergeFails: false
                 ).generate(source: MeetingSummarySource(
                     transcript: "First line here.\n\nSecond line here.\n\nThird line here.",
                     calendar: nil,
                     languageContext: summaryLanguage
                 ))
-            } catch let error as MeetingSummaryError {
-                thrown = error
+            } catch let failure as MeetingSummaryMergeFailure {
+                thrown = failure.cause
             }
             return (thrown, counter.mergeCounts())
         }
@@ -958,19 +960,16 @@ struct MeetingSummaryServiceTests {
         let counter = MeetingSummaryEmojiDenseTokenCounter()
         let window = try await extractionWindow(room: 17, counter: counter)
         let requester = MeetingSummaryCountingRequester()
-        do {
-            _ = try await MeetingSummaryGenerator(
-                requester: requester,
-                tokenBudgeter: LocalAITokenBudgeter(contextWindow: window, tokenCounter: counter)
-            ).generate(source: MeetingSummarySource(
-                transcript: "\u{1F642}  \u{1F642}",
-                calendar: nil,
-                languageContext: summaryLanguage
-            ))
-        } catch MeetingSummaryError.invalidResponse(.mergeBudget, _) {
-            // The two partials can't be merged in 17 tokens; only the
-            // extractions matter here.
-        }
+        // The two partials can't be merged in 17 tokens and are joined; only
+        // the extractions matter here.
+        _ = try await MeetingSummaryGenerator(
+            requester: requester,
+            tokenBudgeter: LocalAITokenBudgeter(contextWindow: window, tokenCounter: counter)
+        ).generate(source: MeetingSummarySource(
+            transcript: "\u{1F642}  \u{1F642}",
+            calendar: nil,
+            languageContext: summaryLanguage
+        ))
         let pieces = try requester.extractionPrompts().map(extractionTranscript)
         try expect(
             pieces == ["\u{1F642}", "\u{1F642}"],
@@ -2064,6 +2063,26 @@ struct MeetingSummaryServiceTests {
         )
     }
 
+    /// #1060: partials that don't fit a merge two at a time, or even alone,
+    /// are joined without asking for one.
+    private static func testPartialsTooBigToMergeAreJoined() async throws {
+        for partialsThatFit in [0, 1] {
+            let requester = numberedPartialsRequester { mergedJSON }
+            let draft = try await generateThreeChunks(
+                requester,
+                budgeter: LocalAITokenBudgeter(
+                    contextWindow: 8_192,
+                    tokenCounter: MeetingSummaryMergeRoomTokenCounter(partialsThatFit: partialsThatFit)
+                )
+            ).draft
+            try expect(requester.mergeCount() == 0, "no merge is requested")
+            try expect(
+                draft.keyPoints.map(\.text) == ["Shared point", "Point 1", "Point 2", "Point 3"],
+                "every partial's points stay when \(partialsThatFit) fit"
+            )
+        }
+    }
+
     private static func testOtherMergeFailuresStillFail() async throws {
         let failures: [any Error] = [
             MeetingSummaryError.requestFailed(statusCode: 500, providerCode: nil),
@@ -2816,6 +2835,17 @@ private final class MeetingSummaryMergeCountingTokenCounter: LocalAITokenCountin
 private struct MeetingSummaryDenseTokenCounter: LocalAITokenCounting {
     func tokenCount(forRenderedChatPrompt prompt: String) async throws -> Int {
         prompt.hasPrefix("[System]") ? 1_000 : prompt.utf8.count * 2
+    }
+}
+
+/// A merge prompt fits only with this many partials in it.
+private struct MeetingSummaryMergeRoomTokenCounter: LocalAITokenCounting {
+    let partialsThatFit: Int
+
+    func tokenCount(forRenderedChatPrompt prompt: String) async throws -> Int {
+        guard prompt.contains("validatedPartials") else { return 100 }
+        let partials = prompt.components(separatedBy: " overview.").count - 1
+        return partials > partialsThatFit ? 100_000 : 100
     }
 }
 

@@ -420,7 +420,8 @@ public protocol MeetingSummaryDraftRequesting: Sendable {
 }
 
 /// A merge whose reply was cut off, can't be read, or repeats itself (#1050),
-/// or stayed in the wrong language when asked again (#1056),
+/// stayed in the wrong language when asked again (#1056), or had no room for
+/// two partial summaries (#1060),
 /// with the partial summaries joined without the model: what to show when no
 /// other model redoes the summary.
 public struct MeetingSummaryMergeFailure: Error {
@@ -845,13 +846,15 @@ public struct MeetingSummaryGenerator: Sendable {
             } catch MeetingSummaryError.invalidResponse(.mergeBudget, _) where !compact && compactLeavesMoreRoom {
                 compact = true
                 continue
+            } catch let error as MeetingSummaryError where error == .invalidResponse(.mergeBudget) {
+                throw UnusableMerge(cause: error, records: records)
             }
             guard batches.contains(where: { $0.count > 1 }) else {
                 if !compact && compactLeavesMoreRoom {
                     compact = true
                     continue
                 }
-                throw MeetingSummaryError.invalidResponse(.mergeBudget)
+                throw UnusableMerge(cause: .invalidResponse(.mergeBudget), records: records)
             }
 
             var merged: [MergeRecord] = []
