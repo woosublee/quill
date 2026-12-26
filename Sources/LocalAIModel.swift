@@ -82,6 +82,18 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
 }
 
 struct LocalAIModelCatalog {
+    /// Lets llama-server propose the next words from text already in the
+    /// prompt and have the model check them all at once. Cleanup mostly
+    /// repeats the transcript, so it takes about half the time; the model
+    /// still picks every word, and no second model is loaded. Longer
+    /// proposals (24) were slower. Checking words together can round
+    /// differently, so a reply may now and then choose another close word.
+    private static let copyAheadArguments = [
+        "--spec-type", "ngram-simple",
+        "--spec-ngram-simple-size-n", "3",
+        "--spec-ngram-simple-size-m", "12"
+    ]
+
     static let qwen25_7B = LocalAIModel(
         id: "qwen2.5-7b-instruct",
         displayName: "Qwen2.5 7B Instruct",
@@ -130,7 +142,7 @@ struct LocalAIModelCatalog {
         runtime: .textChat,
         // Otherwise it reasons at length first and can run out of tokens
         // with an empty reply.
-        serverArguments: ["--reasoning", "off"]
+        serverArguments: ["--reasoning", "off"] + copyAheadArguments
     )
 
     static let gemma4E4B = LocalAIModel(
@@ -163,7 +175,7 @@ struct LocalAIModelCatalog {
         runtime: .visionChat(projectorArtifactFileName: "gemma-4-e4b-it-mmproj-BF16.gguf"),
         // Gemma 4 can emit its reasoning before the answer; Quill needs only
         // the answer. llama.cpp v1.1.1 replaces enable_thinking with this.
-        serverArguments: ["--reasoning", "off"],
+        serverArguments: ["--reasoning", "off"] + copyAheadArguments,
         transcriptionRequestFormat: .chatCompletionsInputAudio
     )
 

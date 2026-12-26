@@ -39,7 +39,12 @@ struct LocalAIModelTests {
         assert(model.runtime == .textChat)
         // Without it the model reasons at length before answering and can
         // run out of tokens with an empty reply.
-        assert(model.serverArguments == ["--reasoning", "off"])
+        assert(model.serverArguments == [
+            "--reasoning", "off",
+            "--spec-type", "ngram-simple",
+            "--spec-ngram-simple-size-n", "3",
+            "--spec-ngram-simple-size-m", "12"
+        ])
         assert(model.capabilities == LocalAIModelCatalog.qwen25_7B.capabilities)
         assert(model.transcriptionRequestFormat == nil)
         // About 3.7 GB resident; offered on the same Macs as Qwen2.5 7B.
@@ -227,7 +232,12 @@ struct LocalAIModelTests {
         assert(model.approximateResidentRAMBytes > model.approximateBytes)
         // Thinking output must never reach transcripts or summaries.
         // llama.cpp v1.1.1 deprecates enable_thinking in --chat-template-kwargs (#915).
-        assert(model.serverArguments == ["--reasoning", "off"])
+        assert(model.serverArguments == [
+            "--reasoning", "off",
+            "--spec-type", "ngram-simple",
+            "--spec-ngram-simple-size-n", "3",
+            "--spec-ngram-simple-size-m", "12"
+        ])
     }
 
     private static func testGemmaSupportsTranscriptionAndQwenDoesNot() throws {
