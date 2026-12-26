@@ -50,7 +50,7 @@ struct PostProcessingBackendTests {
         try await testAutomaticKoreanTranscriptRejectsEnglishResponse()
         try await testResolvedKoreanLanguageRejectsEnglishShortTranscript()
         try await testChunkedKoreanTranscriptRejectsEnglishReplacement()
-        try await testChunkedKoreanTranscriptRejectsMinorityEnglishReplacement()
+        try await testChunkedKoreanTranscriptKeepsATranslatedChunkOriginal()
         try await testChunkedMixedLanguageTranscriptPreservesEnglishParagraph()
         try await testStandaloneRawTranscriptionWordIsNotTreatedAsLeak()
         try await testDelimiterInjectionCannotReplaceTheRawTranscript()
@@ -154,8 +154,19 @@ struct PostProcessingBackendTests {
             vocabulary: caseOnly.terms,
             correctionHeardForms: caseOnly.outputCheckExemptHeardForms
         )
-        guard case .failure(.protectedAtomMissing) = accepted else {
-            throw PostProcessingBackendTestFailure("a case-only correction must still require Quill, got \(accepted)")
+        // The source wrote it in lower case, so the case alone isn't a loss.
+        guard case .success = accepted else {
+            throw PostProcessingBackendTestFailure("the source's own case is accepted, got \(accepted)")
+        }
+        let lost = PostProcessingOutputValidator().validate(
+            source: "I use quill daily.",
+            output: "I use it daily.",
+            outputLanguage: "en",
+            vocabulary: caseOnly.terms,
+            correctionHeardForms: caseOnly.outputCheckExemptHeardForms
+        )
+        guard case .failure(.protectedAtomMissing) = lost else {
+            throw PostProcessingBackendTestFailure("a case-only correction must still require Quill, got \(lost)")
         }
     }
 
@@ -1932,7 +1943,7 @@ struct PostProcessingBackendTests {
         }
     }
 
-    private static func testChunkedKoreanTranscriptRejectsMinorityEnglishReplacement() async throws {
+    private static func testChunkedKoreanTranscriptKeepsATranslatedChunkOriginal() async throws {
         let marker = "언어불일치확인문단"
         let koreanParagraph = "회의에서 제품 출시 일정과 품질 점검 절차를 다시 검토하고 관련 부서에 변경 사항을 공유하기로 했습니다."
         let source = "\(String(repeating: "\(koreanParagraph)\n\n", count: 4))\(marker) 이 문단도 원래 언어인 한국어로 유지해야 합니다."
@@ -1945,28 +1956,17 @@ struct PostProcessingBackendTests {
                 : chunk
             return try successResponse(request: request, content: output)
         }
-        var receivedLanguageMismatch = false
-
-        do {
-            _ = try await service.postProcess(
-                transcript: source,
-                context: testContext,
-                customVocabulary: ""
-            )
-        } catch let error as PostProcessingError {
-            guard case .outputRejected(.languageMismatch) = error else {
-                throw PostProcessingBackendTestFailure(
-                    "Expected minority chunk language mismatch, got \(error)"
-                )
-            }
-            receivedLanguageMismatch = true
-        }
+        let result = try await service.postProcess(
+            transcript: source,
+            context: testContext,
+            customVocabulary: ""
+        )
 
         try expect(recorder.count() > 1, "minority translation scenario uses multiple chunks")
-        try expect(
-            receivedLanguageMismatch,
-            "Korean-majority output rejects an English replacement in one Korean chunk"
-        )
+        try expect(result.transcript == source, "only the translated chunk keeps its original text")
+        try expect(result.userIssueRecord?.keepsPartOfOriginal == true, "the note says part of it is the original")
+        try expect(result.userIssueRecord?.context.originalChunkCount == 1, "one chunk is the original")
+        try expect(result.userIssueRecord?.context.localBackend == "Local AI", "the warning names the backend")
     }
 
     private static func testChunkedMixedLanguageTranscriptPreservesEnglishParagraph() async throws {
@@ -2072,7 +2072,12 @@ struct PostProcessingBackendTests {
                 )
             }
         }
-        try expect(recorder.count() == 2, "long EMPTY is re-asked at most once per run")
+        // Every chunk is tried, since one that works would keep its cleanup.
+        let reminded = try recorder.capturedRequests().filter {
+            try systemPrompt(from: $0).contains(PostProcessingPrompt.emptyReplyReminder)
+        }
+        try expect(recorder.count() > 2, "the transcript is several chunks")
+        try expect(reminded.count == 1, "long EMPTY is re-asked at most once per run")
     }
 
     private static let longReaskTranscript =

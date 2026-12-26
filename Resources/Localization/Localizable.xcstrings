@@ -11508,6 +11508,38 @@
         }
       }
     },
+    "Part of this is the original": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of this is the original"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부는 원본 그대로예요"
+          }
+        }
+      }
+    },
+    "Quill left parts as they were said where numbers or names might have changed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill left parts as they were said where numbers or names might have changed."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "숫자나 이름이 달라질 수 있는 부분은 후처리하지 않고 원본을 표시해요."
+          }
+        }
+      }
+    },
     "Transcript cleanup returned no text": {
       "localizations": {
         "en": {

@@ -22,6 +22,18 @@ struct PostProcessingChunkingTests {
         try await testThrowingCounterFallsBackToByteChunks()
         try await testUnsplittableChunkOverTheCountedBudgetFails()
         try testFallbackPolicyByErrorAndHosts()
+        try await testOnlyAFailedChunkKeepsItsOriginalText()
+        try await testEveryChunkFailingThrowsTheFirstFailure()
+        try await testMissingItemsAreAskedAboutOnce()
+        try await testMissingItemsAreAskedAboutForOneChunkInFour()
+        try await testMissingItemsReaskMustFitThePromptBudget()
+        try await testALeakedPromptNeverReachesTheTranscript()
+        try await testRequestErrorsStillEndTheRun()
+        try await testShortChunksAreJudgedTogether()
+        try testCutsStayOutsideProtectedAtoms()
+        try await testAnAtomThatHadToBeCutKeepsItsOriginal()
+        try await testALeakCompletedByJoiningKeepsOnlyItsChunksOriginal()
+        try await testAnOriginalChunkKeepsItsExactWhitespace()
         print("PostProcessingChunkingTests passed")
     }
 
@@ -433,8 +445,340 @@ struct PostProcessingChunkingTests {
         try expect(!PostProcessingFallbackPolicy.isServerError(statusCode: 600), "600 isn't a server error")
     }
 
-    private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
-        guard condition() else { throw PostProcessingChunkingTestFailure(message) }
+    private static func run(
+        _ paragraphs: [String],
+        language: String? = "en",
+        vocabulary: [String] = [],
+        runner: PostProcessingChunkRunner = PostProcessingChunkRunner(),
+        reply: @escaping @Sendable (ScriptedCleanupRequester.Request) throws -> String
+    ) async throws -> (result: Result<PostProcessingChunkResult, PostProcessingError>, requests: [ScriptedCleanupRequester.Request]) {
+        let requester = ScriptedCleanupRequester(reply)
+        do {
+            let result = try await runner.run(
+                transcript: paragraphs.joined(separator: "\n\n"), contextSummary: "", customVocabulary: vocabulary,
+                customSystemPrompt: "", outputLanguage: "", expectedSourceLanguage: language, requester: requester
+            )
+            return (.success(result), requester.requests)
+        } catch let error as PostProcessingError {
+            return (.failure(error), requester.requests)
+        }
+    }
+
+    private static func meetingParagraphs(_ count: Int) -> [String] {
+        (0..<count).map { "um the synthetic team reviewed item \($0 + 100) and agreed on the plan" }
+    }
+
+    /// What a good cleanup returns for `meetingParagraphs`.
+    @Sendable private static func cleanedMeeting(_ transcript: String) -> String {
+        transcript.replacingOccurrences(of: "um the", with: "The") + "."
+    }
+
+    private static func testOnlyAFailedChunkKeepsItsOriginalText() async throws {
+        let paragraphs = meetingParagraphs(12)
+        // Korean notes put a counter right after the number.
+        let korean = "음 회의에서 의자 3개와 책상 25개를 10월에 주문하기로 모두 함께 결정했습니다"
+        let source = paragraphs + [korean]
+        let (result, requests) = try await run(source) { request in
+            switch request.transcript {
+            case paragraphs[5]: return "The synthetic team reviewed an item and agreed on the plan."
+            case korean: return "회의에서 의자와 책상 25개를 10월에 주문하기로 모두 함께 결정했습니다."
+            default: return cleanedMeeting(request.transcript)
+            }
+        }
+        var expected = paragraphs.map(cleanedMeeting)
+        expected[5] = paragraphs[5]
+        let value = try result.get()
+        try expect(
+            value.transcript == (expected + [korean]).joined(separator: "\n\n"),
+            "raw chunks stay in place between cleaned ones, a blank line apart"
+        )
+        try expect(value.originalChunkCount == 2, "two chunks are the original")
+        try expect(value.prompts.count == source.count, "one prompt a chunk")
+        try expect(requests.count == source.count + 2, "each failed chunk is asked about once more")
+
+        // The spaces a chunk was split at stay around an original too.
+        let sentences = (0..<20).map { "Item \($0 + 100) 🙂 ships with the synthetic plan." }
+        let (split, splitRequests) = try await run(
+            [sentences.joined(separator: " ")],
+            runner: PostProcessingChunkRunner(tokenCounter: DenseTokenCounter(costlyMarker: "🙂", cost: 500))
+        ) { request in
+            request.transcript.contains("Item 110 ") ? "Some items ship with the synthetic plan." : request.transcript
+        }
+        try expect(splitRequests.count > 2, "the paragraph is split")
+        try expect(try split.get().transcript == sentences.joined(separator: " "), "separators and order are kept")
+        try expect(try split.get().originalChunkCount == 1, "one piece is the original")
+    }
+
+    private static func testEveryChunkFailingThrowsTheFirstFailure() async throws {
+        let paragraphs = meetingParagraphs(5)
+        let (result, requests) = try await run(paragraphs) { _ in "The synthetic team agreed on the plan." }
+        guard case .failure(.outputRejected(.protectedAtomMissing)) = result else {
+            throw PostProcessingChunkingTestFailure("a run with nothing cleaned fails: \(result)")
+        }
+        try expect(requests.count == 5 + 2, "two of five are asked about again")
+
+        // A dictation is one chunk: one more ask, then it fails as a whole.
+        let (single, singleRequests) = try await run([paragraphs[0]]) { _ in "The team agreed on the plan." }
+        guard case .failure(.outputRejected(.protectedAtomMissing)) = single else {
+            throw PostProcessingChunkingTestFailure("a dictation that lost a number fails: \(single)")
+        }
+        try expect(singleRequests.count == 2, "asked twice")
+        // Cleaning only a filler paragraph away cleans nothing.
+        let (filler, _) = try await run(["um", paragraphs[0]]) { request in
+            request.transcript == "um" ? "EMPTY" : "The team agreed on the plan."
+        }
+        guard case .failure = filler else {
+            throw PostProcessingChunkingTestFailure("dropping filler alone isn't a cleanup")
+        }
+    }
+
+    private static func testMissingItemsAreAskedAboutOnce() async throws {
+        let source = "um send \"42\" boxes to Quill by 2026-08-15 and tell sample_team about it"
+        let cleaned = "Send \"42\" boxes to Quill by 2026-08-15 and tell sample_team about it."
+        let (result, requests) = try await run([source], vocabulary: ["Quill"]) { request in
+            request.missingItems == nil ? "Send boxes by 2026-08-15 and tell sample_team about it." : cleaned
+        }
+        let value = try result.get()
+        try expect(value.transcript == cleaned && value.originalChunkCount == 0, "the second reply is used")
+        try expect(requests.count == 2, "one more request")
+        try expect(requests[0].missingItems == nil, "a first ask names nothing")
+        try expect(!requests[0].user.contains("missingItems"), "a first ask has no such key")
+        try expect(!requests[0].system.contains(PostProcessingPrompt.missingItemsReminder), "nor the reminder")
+        try expect(requests[1].missingItems == ["42", "Quill"], "only what was lost is named: \(requests[1].missingItems ?? [])")
+        try expect(
+            requests[1].system == requests[0].system + "\n\n" + PostProcessingPrompt.missingItemsReminder,
+            "the reminder names no item outside the data"
+        )
+        try expect(value.prompts.map(\.user) == [requests[1].user], "the accepted request's prompt is kept")
+    }
+
+    private static func testMissingItemsAreAskedAboutForOneChunkInFour() async throws {
+        try expect(
+            [1, 2, 4, 5, 8, 9, 60].map(PostProcessingChunkRunner.missingItemsReaskLimit) == [1, 1, 1, 2, 2, 3, 15],
+            "one in four, rounded up"
+        )
+        let paragraphs = meetingParagraphs(8)
+        let (result, requests) = try await run(paragraphs) { request in
+            // Every chunk but the last loses its number until asked again.
+            request.missingItems != nil || request.transcript == paragraphs[7]
+                ? cleanedMeeting(request.transcript)
+                : "The synthetic team agreed on the plan."
+        }
+        let value = try result.get()
+        try expect(requests.count == 10, "two more requests for eight chunks")
+        try expect(value.originalChunkCount == 5, "the rest keep their original text")
+    }
+
+    /// A second ask that the model has no room for isn't sent, and first asks
+    /// are cut and sent as without one.
+    private static func testMissingItemsReaskMustFitThePromptBudget() async throws {
+        let paragraphs = meetingParagraphs(2)
+        let counter = DenseTokenCounter(costlyMarker: "\"missingItems\":", cost: 100_000)
+        let (result, requests) = try await run(
+            paragraphs, runner: PostProcessingChunkRunner(tokenCounter: counter)
+        ) { request in
+            request.transcript == paragraphs[0] ? "The team agreed on the plan." : cleanedMeeting(request.transcript)
+        }
+        try expect(requests.count == 2, "no request over the budget")
+        try expect(try result.get().transcript == [paragraphs[0], cleanedMeeting(paragraphs[1])].joined(separator: "\n\n"), "the chunk stays as it was")
+    }
+
+    private static func testALeakedPromptNeverReachesTheTranscript() async throws {
+        let paragraphs = meetingParagraphs(3)
+        for leak in [
+            PostProcessingPromptPolicy.dataEnvelopeInstruction,
+            PostProcessingPrompt.missingItemsReminder,
+            "Sure, here is the cleaned transcript about item 101.",
+        ] {
+            let (result, requests) = try await run(paragraphs) { request in
+                request.transcript == paragraphs[1] ? leak : cleanedMeeting(request.transcript)
+            }
+            let value = try result.get()
+            try expect(
+                value.transcript == [cleanedMeeting(paragraphs[0]), paragraphs[1], cleanedMeeting(paragraphs[2])]
+                    .joined(separator: "\n\n"),
+                "the leaking chunk keeps its original text"
+            )
+            try expect(value.originalChunkCount == 1 && requests.count == 3, "and isn't asked about again")
+        }
+    }
+
+    private static func testRequestErrorsStillEndTheRun() async throws {
+        let paragraphs = meetingParagraphs(3)
+        let (result, requests) = try await run(paragraphs) { request in
+            if request.transcript == paragraphs[1] { throw PostProcessingError.requestTimedOut(30) }
+            return cleanedMeeting(request.transcript)
+        }
+        guard case .failure(.requestTimedOut) = result else {
+            throw PostProcessingChunkingTestFailure("a timeout ends the run: \(result)")
+        }
+        try expect(requests.count == 2, "nothing is sent after it")
+    }
+
+    /// Paragraphs too short to tell alone: translated or emptied together,
+    /// they keep their original text, and a longer one stays cleaned.
+    private static func testShortChunksAreJudgedTogether() async throws {
+        let short = ["내일 다시 봐요", "자료를 준비해요", "일정을 확인해요"]
+        let long = "음 회의에서 다음 주 화요일에 제품을 출시하기로 모두 함께 결정했습니다"
+        let cleanedLong = "회의에서 다음 주 화요일에 제품을 출시하기로 모두 함께 결정했습니다."
+        let english = [
+            short[0]: "See you again tomorrow", short[1]: "Please prepare the documents", short[2]: "Check the schedule",
+        ]
+        let (mixed, _) = try await run(short + [long], language: "ko") { english[$0.transcript] ?? cleanedLong }
+        try expect(try mixed.get().transcript == (short + [cleanedLong]).joined(separator: "\n\n"), "translated ones are undone")
+        try expect(try mixed.get().originalChunkCount == 3, "three are the original")
+        let (all, _) = try await run(short, language: "ko") { english[$0.transcript] ?? "" }
+        guard case .failure(.outputRejected(.languageMismatch)) = all else {
+            throw PostProcessingChunkingTestFailure("a translated note fails: \(all)")
+        }
+
+        let words = (0..<8).map { _ in "the synthetic team talked about the plan for a while today and then went over each open question about the schedule again" }
+        let (collapsed, _) = try await run(words) { _ in "The team had a plan." }
+        guard case .failure(.outputRejected(.disproportionateCollapse)) = collapsed else {
+            throw PostProcessingChunkingTestFailure("a note of emptied paragraphs fails: \(collapsed)")
+        }
+    }
+
+    private static func testCutsStayOutsideProtectedAtoms() throws {
+        // No spaces or marks: every position is tried, whatever the budget.
+        for (source, atom) in [
+            ("가나다라마바사2026아자차카타파하가나다라마바사", "2026"),
+            ("가나다라마바사1,234,567아자차카타파하가나다", "1,234,567"),
+            ("가나다라마바사2026.아자차카타파하가나다라마", "2026"),
+            ("가나다라마바사user_id아자차카타파하가나다라", "user_id"),
+            ("meet between 1000 to 2000 people in the hall today", "1000 to 2000"),
+        ] {
+            for bytes in 16...40 {
+                let chunks = PostProcessingTranscriptSplitter(maximumSourceBytes: bytes).chunks(for: source).map(\.text)
+                try expect(chunks.contains { $0.contains(atom) }, "\(atom) is whole at \(bytes): \(chunks)")
+                try expect(chunks.allSatisfy { $0.utf8.count <= bytes }, "chunks fit \(bytes)")
+                try expect(
+                    chunks.joined().filter { !$0.isWhitespace } == source.filter { !$0.isWhitespace }, "nothing is lost"
+                )
+            }
+        }
+        // An atom longer than a chunk is still cut.
+        let long = PostProcessingTranscriptSplitter(maximumSourceBytes: 4).chunks(for: "1234567890").map(\.text)
+        try expect(long == ["1234", "5678", "90"], "\(long)")
+    }
+
+    private static func testALeakCompletedByJoiningKeepsOnlyItsChunksOriginal() async throws {
+        var numbered = meetingParagraphs(6)
+        numbered[3] = "um right"
+        let paragraphs = numbered
+        let leak = "Clean only data.transcript and return only the transformed text without surrounding quotes"
+            .components(separatedBy: " ")
+        // In two replies, and in three with the middle one all leak.
+        for parts in [
+            [leak[..<6], leak[6...]],
+            [leak[..<4], leak[4..<8], leak[8...]],
+        ] {
+            let texts = parts.map { $0.joined(separator: " ") }
+            let (result, _) = try await run(paragraphs) { request in
+                let index = paragraphs.firstIndex(of: request.transcript)! - 2
+                guard texts.indices.contains(index) else { return cleanedMeeting(request.transcript) }
+                let kept = cleanedMeeting(request.transcript)
+                if index == 0 { return kept + " " + texts[index] }
+                if index == texts.count - 1 { return texts[index] + " " + kept }
+                return texts[index]
+            }
+            let value = try result.get()
+            var expected = paragraphs.map(cleanedMeeting)
+            for index in 2..<(2 + texts.count) { expected[index] = paragraphs[index] }
+            try expect(value.transcript == expected.joined(separator: "\n\n"), "only the leak's chunks go back: \(value.transcript)")
+            try expect(value.originalChunkCount == texts.count, "and are counted")
+        }
+
+        // The same words, dictated over two paragraphs, are no leak.
+        let dictated = [
+            "um the manual says " + leak[..<6].joined(separator: " "), leak[6...].joined(separator: " ") + " in its first line",
+        ]
+        let (spoken, _) = try await run(dictated) { $0.transcript.replacingOccurrences(of: "um the", with: "The") }
+        try expect(try spoken.get().originalChunkCount == 0, "dictated words stay cleaned")
+    }
+
+    private static func testAnOriginalChunkKeepsItsExactWhitespace() async throws {
+        // Long enough to be cut at words, with whitespace a cut makes one space.
+        let spaces = ["\t", "  ", "\n", " "]
+        let source = (0..<1_200).map { "word\($0)x" + spaces[$0 % 4] }.joined() + "last 4242 end"
+        for runner in [
+            PostProcessingChunkRunner(),
+            // The model's own count splits the pieces again.
+            PostProcessingChunkRunner(
+                contextWindow: 16_384, bytesPerToken: 2, inputReservation: 8_000, tokenCounter: DenseTokenCounter()
+            ),
+        ] {
+            let (result, requests) = try await run([source], runner: runner) { request in
+                request.transcript.contains("4242") ? "Something else entirely was said there."
+                    : request.transcript.contains("word0x") ? request.transcript
+                    : "Sure, here is the cleaned transcript."
+            }
+            let value = try result.get()
+            let sent = requests.filter { $0.missingItems == nil }
+            try expect(sent.count > 2, "several pieces")
+            try expect(sent.allSatisfy { !$0.transcript.contains("\t") && !$0.transcript.contains("  ") }, "requests keep one space")
+            try expect(value.originalChunkCount == sent.count - 1, "all but the first are the original")
+            var rest = value.transcript.dropFirst(sent[0].transcript.count)
+            var position = source.startIndex
+            for request in sent.dropFirst() {
+                let words = request.transcript.components(separatedBy: " ")
+                let start = source.range(of: words[0], range: position..<source.endIndex)!.lowerBound
+                let end = source.range(of: words[words.count - 1], range: start..<source.endIndex)!.upperBound
+                let original = source[start..<end]
+                rest = rest.drop(while: \.isWhitespace)
+                try expect(rest.hasPrefix(original), "the piece is the source's own text")
+                rest = rest.dropFirst(original.count)
+                position = end
+            }
+            try expect(rest.isEmpty, "nothing else")
+        }
+    }
+
+    private static func testAnAtomThatHadToBeCutKeepsItsOriginal() async throws {
+        let before = "um the synthetic team reviewed item 100 and agreed on the plan"
+        let after = "um the synthetic team reviewed item 101 and agreed on the plan"
+        // Longer than any chunk, so it can't be kept whole.
+        let digits = String(repeating: "1234567890", count: 400)
+        for (middle, vocabulary) in [(digits, [String]()), ("https://example.com/" + digits, [])] {
+            let (result, requests) = try await run([before, middle, after], vocabulary: vocabulary) {
+                $0.transcript.hasPrefix("um the") ? cleanedMeeting($0.transcript) : $0.transcript
+            }
+            let value = try result.get()
+            try expect(requests.count > 3, "the middle is cut")
+            try expect(
+                value.transcript == [cleanedMeeting(before), middle, cleanedMeeting(after)].joined(separator: "\n\n"),
+                "it is put back whole, and the rest stays cleaned"
+            )
+            try expect(value.originalChunkCount == requests.count - 2, "its pieces are the original")
+        }
+
+        // Cut between the words of a name: only the two pieces go back, joined by their space.
+        let name = "Synthetic Garden"
+        let words = (0..<400).map { "word\($0 % 10)x" }.joined(separator: " ")
+        var found = false
+        for padding in 0..<400 where !found {
+            let source = String(repeating: "ab ", count: padding) + name + " " + words
+            let probe = ScriptedCleanupRequester { $0.transcript }
+            let value = try await PostProcessingChunkRunner().run(
+                transcript: source, contextSummary: "", customVocabulary: [name], customSystemPrompt: "",
+                outputLanguage: "", expectedSourceLanguage: nil, requester: probe
+            )
+            guard probe.requests.contains(where: { $0.transcript.hasSuffix(" Synthetic") }) else { continue }
+            found = true
+            try expect(value.transcript.contains(name), "the name is whole again")
+            try expect(value.originalChunkCount == 2, "the chunks around the cut are the original")
+        }
+        try expect(found, "a cut inside the name was tried")
+
+        // Paragraphs of the source aren't one range, whatever they start with.
+        let (list, _) = try await run([
+            "um the synthetic team counted a total of 25", "- 30 more chairs were ordered by the synthetic team",
+        ]) { cleanedMeeting($0.transcript) }
+        try expect(try list.get().originalChunkCount == 0, "a paragraph break is no cut")
+    }
+
+    private static func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
+        guard try condition() else { throw PostProcessingChunkingTestFailure(message) }
     }
 }
 
@@ -480,6 +824,44 @@ private final class EchoCleanupRequester: PostProcessingChunkRequesting, @unchec
         lock.lock()
         recorded.append(entry)
         lock.unlock()
+    }
+}
+
+/// Answers each request with `reply`.
+private final class ScriptedCleanupRequester: PostProcessingChunkRequesting, @unchecked Sendable {
+    struct Request: Sendable {
+        let system: String
+        let user: String
+        let transcript: String
+        let missingItems: [String]?
+    }
+
+    private let lock = NSLock()
+    private var recorded: [Request] = []
+    private let reply: @Sendable (Request) throws -> String
+
+    init(_ reply: @escaping @Sendable (Request) throws -> String) { self.reply = reply }
+
+    var requests: [Request] {
+        lock.lock(); defer { lock.unlock() }
+        return recorded
+    }
+
+    func requestCleanup(system: String, user: String, budget: LocalAITokenBudget) async throws -> String {
+        let envelope = user.components(separatedBy: "\n\n").last ?? ""
+        let object = try JSONSerialization.jsonObject(with: Data(envelope.utf8)) as? [String: Any]
+        let data = object?["data"] as? [String: Any]
+        let request = Request(
+            system: system, user: user, transcript: data?["transcript"] as? String ?? "",
+            missingItems: data?["missingItems"] as? [String]
+        )
+        record(request)
+        return try reply(request)
+    }
+
+    private func record(_ request: Request) {
+        lock.lock(); defer { lock.unlock() }
+        recorded.append(request)
     }
 }
 

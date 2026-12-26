@@ -85,6 +85,7 @@ extension QuillUserIssueRecord {
            context.postProcessingFailureReason == .contextBudgetExceeded {
             return .none
         }
+        if keepsPartOfOriginal { return .retryPostProcessing }
         // Only cleanup failed; the transcript is fine, so a retry re-runs
         // cleanup alone. Fixes that need settings keep their settings action.
         let action = defaultRecoveryAction
@@ -356,6 +357,13 @@ extension QuillUserIssueCode {
                 suggestionKey: "Wait a moment and try cleanup again."
             )
         case .postProcessingGuardFallback:
+            if context.keepsPartOfOriginal {
+                return QuillUserIssueCopy(
+                    titleKey: "Part of this is the original",
+                    bodyKey: "Quill left parts as they were said where numbers or names might have changed.",
+                    suggestionKey: "You can use the transcript as-is or try cleanup again later."
+                )
+            }
             return QuillUserIssueCopy(
                 titleKey: "Original transcript kept",
                 bodyKey: "Post-processing was not applied; the original transcript was kept.",

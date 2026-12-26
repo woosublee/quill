@@ -76,6 +76,7 @@ enum NoteBrowserRecoveryPresentation {
     static func presentation(
         for record: QuillUserIssueRecord,
         actionState: NoteBrowserActionState,
+        isTranscriptEdited: Bool = false,
         language: String = preferredLocalizedStringLanguage(),
         bundle: Bundle = .main
     ) -> QuillUserIssuePresentation {
@@ -104,7 +105,10 @@ enum NoteBrowserRecoveryPresentation {
         // configuration once post-processing is disabled: retrying will
         // intentionally skip cleanup, so offering that action is misleading.
         // Keep the warning informational instead of dropping it entirely.
-        if postProcessingIssueCodes.contains(record.code), !actionState.postProcessingEnabled {
+        // The same after the person edited the transcript: retrying would
+        // replace the edit.
+        if (postProcessingIssueCodes.contains(record.code) && !actionState.postProcessingEnabled)
+            || (original.recoveryAction == .retryPostProcessing && isTranscriptEdited) {
             return QuillUserIssuePresentation(
                 title: original.title,
                 body: original.body,

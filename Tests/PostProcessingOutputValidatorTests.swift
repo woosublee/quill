@@ -25,6 +25,8 @@ struct PostProcessingOutputValidatorTests {
         try testDisproportionatelyCollapsedMeaningfulTranscriptIsRejected()
         try testEmptyReplyReaskRequiresFortyMeaningfulCharacters()
         try testCorrectionHeardFormsAreNotProtected()
+        try testNumbersWrittenAnotherWayAreTheSame()
+        try testVocabularyCaseFollowsTheSource()
         print("PostProcessingOutputValidatorTests passed")
     }
 
@@ -52,6 +54,24 @@ struct PostProcessingOutputValidatorTests {
         guard case .failure(.protectedAtomMissing) = otherAtom else {
             throw PostProcessingOutputValidatorTestFailure("other protected atoms still must survive, got \(otherAtom)")
         }
+        // A heard number or date may be written another way, but only whole.
+        func missing(_ source: String, heard: String) -> [String] {
+            PostProcessingOutputValidator.missingProtectedAtoms(
+                source: source, output: "Changed.", vocabulary: [], correctionHeardForms: [heard]
+            )
+        }
+        for (source, heard) in [
+            ("room 1000 now", "１０００"), ("room １０００ now", "1000"), ("room 1,000 now", "1000"),
+            ("room 1000 now", "1,000"), ("room 1000 now", "１，０００"), ("on 2026-08-15 now", "２０２６-０８-１５"),
+        ] where !missing(source, heard: heard).isEmpty {
+            throw PostProcessingOutputValidatorTestFailure("\(heard) exempts the number in \(source)")
+        }
+        for (source, heard) in [
+            ("room 1000 now", "room １０００"), ("room 1000 now", "１００"), ("room 1020 now", "10,20"),
+            ("on 2026-08-15 now", "２０２６"),
+        ] where missing(source, heard: heard).isEmpty {
+            throw PostProcessingOutputValidatorTestFailure("\(heard) isn't the number in \(source)")
+        }
         // A heard form doesn't exempt other atoms: `v42` must not unprotect `42`.
         let numberChanged = validator.validate(
             source: "Book 42 seats for the review.",
@@ -62,6 +82,60 @@ struct PostProcessingOutputValidatorTests {
         )
         guard case .failure(.protectedAtomMissing) = numberChanged else {
             throw PostProcessingOutputValidatorTestFailure("an unrelated number is still protected, got \(numberChanged)")
+        }
+    }
+
+    private static func missing(_ source: String, _ output: String, vocabulary: [String] = []) -> [String] {
+        PostProcessingOutputValidator.missingProtectedAtoms(
+            source: source, output: output, vocabulary: vocabulary, correctionHeardForms: []
+        )
+    }
+
+    private static func testNumbersWrittenAnotherWayAreTheSame() throws {
+        let kept = [
+            ("budget 1000 won", "Budget: 1,000 won."),
+            ("budget 1,000 won", "Budget: 1000 won."),
+            ("budget 1234567 won", "Budget: 1,234,567."),
+            ("예산은 １０００ 원", "예산은 1,000원"),
+            ("예산은 １，０００ 원", "예산은 1000원"),
+            ("price 1000.5 now", "Price 1,000.5 now."),
+            ("range 1000 to 2000 units", "Range 1,000 to 2,000 units."),
+            ("날짜 ２０２６-０８-１５ 확인", "날짜 2026-08-15 확인."),
+            // Counters stand right after the number, in either text.
+            ("사과 3개와 10월 일정", "사과 3개와 10월 일정."),
+            ("좌석 1000석", "좌석 1,000석"),
+            // The spoken unit joined the number.
+            ("예산은 5천 원", "예산은 5,000원"),
+        ]
+        for (source, output) in kept where !missing(source, output).isEmpty {
+            throw PostProcessingOutputValidatorTestFailure("nothing is missing from \(output)")
+        }
+        let lost = [
+            ("budget 1000 won", "Budget 100 won.", ["1000"]),
+            ("budget 1,000 won", "Budget 100 won.", ["1,000"]),
+            ("budget 1,000 won", "Budget 10000 won.", ["1,000"]),
+            ("budget 1000 won", "Budget 1,000,100 won.", ["1000"]),
+            ("budget 1000 won", "Budget 21,000 won.", ["1000"]),
+            ("change -1000 won", "Change 1,000 won.", ["-1000"]),
+            ("range 1000 to 2000 units", "Range 1,000 to 3,000 units.", ["1000 to 2000", "2000"]),
+            ("사과 3개와 10월 일정", "사과와 10월 일정", ["3"]),
+        ]
+        for (source, output, expected) in lost {
+            let found = missing(source, output)
+            guard found == expected else {
+                throw PostProcessingOutputValidatorTestFailure("\(output) lost \(expected), got \(found)")
+            }
+        }
+    }
+
+    private static func testVocabularyCaseFollowsTheSource() throws {
+        guard missing("open quill now", "Open quill now.", vocabulary: ["Quill"]).isEmpty,
+              missing("open quill now", "Open QUILL now.", vocabulary: ["Quill"]).isEmpty else {
+            throw PostProcessingOutputValidatorTestFailure("the source used another case")
+        }
+        guard missing("open Quill now", "Open quill now.", vocabulary: ["Quill"]) == ["Quill"],
+              missing("open quill now", "Open it now.", vocabulary: ["Quill"]) == ["Quill"] else {
+            throw PostProcessingOutputValidatorTestFailure("the listed case, once used, and the word itself stay")
         }
     }
 

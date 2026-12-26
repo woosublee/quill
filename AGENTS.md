@@ -147,11 +147,16 @@ otherwise.
   passage copied from the request), the prompt data envelope,
   the local-model token budget, transcript cleanup (its prompt, splitter,
   and the chunk runner, which can take the model's own token counter and
-  then splits again any chunk whose counted prompt doesn't fit), which
-  cleanup errors try the fallback model
+  then splits again any chunk whose counted prompt doesn't fit; a chunk
+  whose cleanup loses a number or name is asked about once more, one chunk
+  in four at most, and a chunk that fails its checks keeps its original
+  text, `originalChunkCount`, so the run fails only when no chunk could be
+  cleaned), which cleanup errors try the fallback model
   (`PostProcessingFallbackPolicy`), and what a failed cleanup stores: its
   issue (`PostProcessingError.userIssueRecord`, which imports
-  `QuillUserIssueCore`) and its outcome
+  `QuillUserIssueCore`; a partly cleaned note's is
+  `PostProcessingChunkResult.userIssueRecord`, and it counts as cleaned) and
+  its outcome
   (`AIProcessingOutcome.afterPostProcessingFailure`). Cleanup requests, the
   fallback model choice, and Edit Mode stay in
   `Sources/PostProcessingService.swift`.

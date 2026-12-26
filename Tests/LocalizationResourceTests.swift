@@ -393,6 +393,10 @@ struct LocalizationResourceTests {
                 }
             }
         }
+        _ = QuillUserIssueRecord(
+            code: .postProcessingGuardFallback,
+            context: QuillUserIssueContext(operation: .postProcessing, originalChunkCount: 1)
+        ).presentation(localize: localizer)
         keys.all.insert("No")
         let missing = keys.all.filter { !$0.isEmpty && strings[$0] == nil }.sorted()
         guard missing.isEmpty else {

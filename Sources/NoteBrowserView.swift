@@ -2807,7 +2807,9 @@ private struct NoteDetailView: View {
         item.userIssueRecord.map {
             NoteBrowserRecoveryPresentation.presentation(
                 for: $0,
-                actionState: actionState
+                actionState: actionState,
+                isTranscriptEdited: $0.recoveryAction == .retryPostProcessing
+                    && appState.postProcessingRetryBlocker(for: item) == .transcriptEdited
             )
         }
     }
@@ -4557,6 +4559,9 @@ private struct NoteDetailView: View {
                 showToast(localizedCatalogString(
                     "There is no transcript to post-process."
                 ))
+            case .transcriptEdited:
+                // The banner has no Retry then.
+                break
             case nil:
                 appState.retryPostProcessing(item: item)
             }

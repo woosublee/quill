@@ -292,6 +292,8 @@ struct AppStateTranscriptionConfigurationTests {
         try await testImportSavesAPickedCloudModelWithTheJob()
         testImportPickedModelIDFollowsTheRetryRule()
         try await testStartupResumesAPickedCloudJobWithItsModel()
+        try await testRetryPostProcessingKeepsAPartlyCleanedNote()
+        try await testRetryPostProcessingNeverReplacesAnEdit()
         try await testRetryPostProcessingCleansStoredTranscriptWithoutTranscribing()
         try await testRetryPostProcessingDropsAResultAfterTheTranscriptChanged()
         testTitleBarDoubleClickFollowsSystemSetting()
@@ -5751,6 +5753,151 @@ struct AppStateTranscriptionConfigurationTests {
                 item.postProcessedTranscript.isEmpty && item.rawTranscript.isEmpty,
                 "A cleanup retry that finishes after a clear must not bring the text back"
             )
+        }
+    }
+
+    /// A cleanup that keeps one part raw stores the cleaned text as cleaned,
+    /// with its warning. Retrying it never trades that text for the original:
+    /// a retry that fails leaves the note, and one that cleans it all ends
+    /// the warning.
+    private static func testRetryPostProcessingKeepsAPartlyCleanedNote() async throws {
+        try await AppStateTestStorage.withIsolatedStorage { environment in
+            resetDefaults()
+            let first = "um the synthetic team reviewed the plan together"
+            let second = "um the synthetic team ordered 42 chairs for the office"
+            let third = "um the synthetic team booked 7 rooms for the event"
+            let cleanedFirst = "The synthetic team reviewed the plan together."
+            let store = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
+            var dependencies = environment.dependencies
+            dependencies.makePipelineHistoryStore = { _ in store }
+            let originalItem = PipelineHistoryItem(
+                timestamp: Date(timeIntervalSince1970: 1),
+                rawTranscript: first + "\n\n" + second + "\n\n" + third,
+                postProcessedTranscript: first + "\n\n" + second + "\n\n" + third,
+                postProcessingPrompt: nil,
+                contextSummary: "",
+                contextScreenshotDataURL: nil,
+                contextScreenshotStatus: "No screenshot",
+                postProcessingStatus: QuillUserIssueRecord(
+                    code: .postProcessingFailed,
+                    context: QuillUserIssueContext(operation: .postProcessing)
+                ).persistedStatus,
+                debugStatus: "Done",
+                customVocabulary: "",
+                usedLocalTranscription: true
+            )
+            _ = try store.append(originalItem, maxCount: 10)
+            let configuredDependencies = dependencies
+            let appState = await MainActor.run { AppState(dependencies: configuredDependencies) }
+            let originalTransport = AppState.postProcessingTransport
+            defer { AppState.postProcessingTransport = originalTransport }
+
+            func retry(status: Int, secondReply: String, thirdReply: String = "The synthetic team booked 7 rooms for the event.") async throws -> PipelineHistoryItem {
+                AppState.postProcessingTransport = { request in
+                    let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+                    let data = try JSONSerialization.data(withJSONObject: [
+                        "choices": [["message": ["content": body.contains("reviewed the plan")
+                            ? cleanedFirst : body.contains("ordered 42") ? secondReply : thirdReply]]]
+                    ])
+                    return (
+                        data,
+                        HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                    )
+                }
+                let item = try requireHistoryItem(withID: originalItem.id, in: store.loadAllHistory())
+                await MainActor.run {
+                    appState.apiKey = "post-processing-key"
+                    appState.postProcessingBackendChoice = .cloud(modelID: "provider/model")
+                    appState.disablePostProcessing = false
+                    appState.retryPostProcessing(item: item)
+                    precondition(appState.retryingItemIDs.contains(item.id))
+                }
+                await waitUntil(timeoutNanoseconds: 5_000_000_000) {
+                    !appState.retryingItemIDs.contains(item.id)
+                }
+                return try requireHistoryItem(withID: originalItem.id, in: store.loadAllHistory())
+            }
+
+            let worse = try await retry(
+                status: 200, secondReply: "The synthetic team ordered chairs for the office.",
+                thirdReply: "The synthetic team booked rooms for the event."
+            )
+            precondition(worse.userIssueRecord?.context.originalChunkCount == 2)
+            let partial = try await retry(status: 200, secondReply: "The synthetic team ordered chairs for the office.")
+            precondition(partial.postProcessedTranscript == cleanedFirst + "\n\n" + second + "\n\n" + "The synthetic team booked 7 rooms for the event.", "fewer originals replace more")
+            precondition(partial.aiProcessingOutcome == "succeeded" && partial.usedPostProcessing, "it counts as cleaned")
+            precondition(partial.userIssueRecord?.keepsPartOfOriginal == true, "and says part is the original")
+            precondition(partial.userIssueRecord?.recoveryAction == .retryPostProcessing)
+
+            let kept = try await retry(
+                status: 200, secondReply: "The synthetic team ordered chairs for the office.",
+                thirdReply: "The synthetic team booked rooms for the event."
+            )
+            precondition(kept.postProcessedTranscript == partial.postProcessedTranscript, "more originals don't replace fewer")
+            precondition(kept.postProcessingStatus == partial.postProcessingStatus)
+
+            let failed = try await retry(status: 400, secondReply: "")
+            precondition(failed.postProcessedTranscript == partial.postProcessedTranscript, "a failed retry keeps it")
+            precondition(failed.postProcessingStatus == partial.postProcessingStatus, "with its warning")
+
+            let whole = try await retry(status: 200, secondReply: "The synthetic team ordered 42 chairs for the office.")
+            precondition(whole.postProcessedTranscript.contains("The synthetic team ordered 42 chairs for the office."))
+            precondition(whole.userIssueRecord == nil, "a whole cleanup ends the warning")
+        }
+    }
+
+    /// Cleanup starts from the original, so a retry would replace what the
+    /// person typed: no retry after an edit, for any cleanup warning.
+    private static func testRetryPostProcessingNeverReplacesAnEdit() async throws {
+        for context in [
+            QuillUserIssueContext(operation: .postProcessing, originalChunkCount: 1),
+            QuillUserIssueContext(operation: .postProcessing, postProcessingFailureReason: .serviceRequestFailed),
+        ] {
+            try await AppStateTestStorage.withIsolatedStorage { environment in
+                resetDefaults()
+                let store = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
+                var dependencies = environment.dependencies
+                dependencies.makePipelineHistoryStore = { _ in store }
+                let item = PipelineHistoryItem(
+                    timestamp: Date(timeIntervalSince1970: 1),
+                    rawTranscript: "um synthetic words",
+                    postProcessedTranscript: "Synthetic words",
+                    postProcessingPrompt: nil,
+                    contextSummary: "",
+                    contextScreenshotDataURL: nil,
+                    contextScreenshotStatus: "No screenshot",
+                    postProcessingStatus: QuillUserIssueRecord(
+                        code: context.originalChunkCount == nil ? .postProcessingFailed : .postProcessingGuardFallback,
+                        context: context
+                    ).persistedStatus,
+                    debugStatus: "Done",
+                    customVocabulary: "",
+                    usedLocalTranscription: true
+                )
+                _ = try store.append(item, maxCount: 10)
+                let configuredDependencies = dependencies
+                let appState = await MainActor.run { AppState(dependencies: configuredDependencies) }
+                try await MainActor.run {
+                    appState.disablePostProcessing = false
+                    precondition(item.userIssueRecord?.recoveryAction == .retryPostProcessing)
+                    precondition(appState.postProcessingRetryBlocker(for: item) == nil, "an unedited note can retry")
+                    appState.updateHistoryItemTitle(id: item.id, title: "Synthetic title")
+                    precondition(appState.postProcessingRetryBlocker(for: item) == nil, "a title isn't the transcript")
+                    appState.updateTranscript(id: item.id, text: "Synthetic words, edited")
+                    let edited = try requireHistoryItem(withID: item.id, in: store.loadAllHistory())
+                    precondition(appState.postProcessingRetryBlocker(for: edited) == .transcriptEdited)
+                    appState.retryPostProcessing(item: edited)
+                    precondition(!appState.retryingItemIDs.contains(item.id), "nothing starts")
+                    let presentation = NoteBrowserRecoveryPresentation.presentation(
+                        for: edited.userIssueRecord!,
+                        actionState: NoteBrowserActionState(
+                            hasStoredAudio: false, transcript: "Synthetic", retryAvailability: .noAudio
+                        ),
+                        isTranscriptEdited: true
+                    )
+                    precondition(presentation.recoveryAction == .none, "the banner stays without Retry")
+                }
+            }
         }
     }
 

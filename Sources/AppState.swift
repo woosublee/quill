@@ -11277,6 +11277,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     enum PostProcessingRetryBlocker: Equatable {
         case postProcessingOff
         case noTranscript
+        /// Cleanup runs on the original, so it would replace the edit.
+        case transcriptEdited
     }
 
     func postProcessingRetryBlocker(
@@ -11285,6 +11287,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         if disablePostProcessing { return .postProcessingOff }
         if item.rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .noTranscript
+        }
+        if pipelineHistoryStore.fieldClock(id: item.id)?.transcriptWasEditedByHand == true {
+            return .transcriptEdited
         }
         return nil
     }
@@ -11344,6 +11349,17 @@ final class AppState: ObservableObject, @unchecked Sendable {
                   let current = self.pipelineHistory.first(where: { $0.id == noteID }),
                   current.rawTranscript == storedRawTranscript,
                   current.postProcessedTranscript == storedEditedTranscript else { return }
+            // The note is already partly cleaned, and this cleanup failed or
+            // didn't run, so it has only the original text: keep the note and
+            // its warning.
+            // The same for one that left as many parts original, or more.
+            if let kept = current.userIssueRecord, kept.keepsPartOfOriginal {
+                if processing.prompt?.isEmpty != false { return }
+                if let new = NoteMachineStatus.userIssueRecord(
+                    postProcessingStatus: processing.postProcessingStatus
+                ), new.keepsPartOfOriginal,
+                    (new.context.originalChunkCount ?? 0) >= (kept.context.originalChunkCount ?? 0) { return }
+            }
             // Keep the note's raw transcript and audio; replace only the
             // cleaned text and its outcome.
             let replacement = PipelineHistoryTranscriptionReplacement(
@@ -14498,7 +14514,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let outcome: TranscriptProcessingOutcome = result.skippedDueToCooldown
                 ? .postProcessingSkippedCooldown
                 : .postProcessingSucceeded
-            return (result.transcript, outcome, result.prompt, nil, .succeeded)
+            return (result.transcript, outcome, result.prompt, result.userIssueRecord, .succeeded)
         } catch {
             let issue = postProcessingService.userIssue(for: error)
             os_log(

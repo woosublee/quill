@@ -54,11 +54,19 @@ struct PostProcessingResult {
     let transcript: String
     let prompt: String
     let skippedDueToCooldown: Bool
+    /// The warning for a cleaned transcript that kept parts of the original.
+    let userIssueRecord: QuillUserIssueRecord?
 
-    init(transcript: String, prompt: String, skippedDueToCooldown: Bool = false) {
+    init(
+        transcript: String,
+        prompt: String,
+        skippedDueToCooldown: Bool = false,
+        userIssueRecord: QuillUserIssueRecord? = nil
+    ) {
         self.transcript = transcript
         self.prompt = prompt
         self.skippedDueToCooldown = skippedDueToCooldown
+        self.userIssueRecord = userIssueRecord
     }
 }
 
@@ -692,7 +700,12 @@ Model: \(model)
 [User]
 \(prompt.user)
 """
-            }.joined(separator: "\n\n---\n\n")
+            }.joined(separator: "\n\n---\n\n"),
+            userIssueRecord: result.userIssueRecord(
+                providerHost: endpoint.kind == .local ? nil : URL(string: cloudBaseURL)?.host,
+                modelID: model,
+                localBackend: endpoint.kind == .local ? "Local AI" : nil
+            )
         )
     }
 
