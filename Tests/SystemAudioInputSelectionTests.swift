@@ -15,6 +15,7 @@ struct SystemAudioInputSelectionTests {
         try testSystemDefaultInputChangeRefreshesCachedName()
         try testSettingsSeparatesSourceAndMicrophone()
         try testMenuBarSeparatesSourceAndMicrophone()
+        try testMenuBarMarksChoicesWithTheSystemCheckmark()
         try testSettingsPickerIncludesMicrophoneAndSystemAudio()
         try testMenuBarPickerIncludesMicrophoneAndSystemAudio()
         try testMicrophoneSelectorsUseCommonSystemDefaultDisplayName()
@@ -160,6 +161,16 @@ struct SystemAudioInputSelectionTests {
         )
         assertContains(source, "appState.selectAudioSource(")
         assertContains(source, "appState.selectMicrophoneDevice(")
+    }
+
+    /// The system's checkmark, so VoiceOver reads the chosen item as checked
+    /// and its name without a sign or spaces before it (#394).
+    private static func testMenuBarMarksChoicesWithTheSystemCheckmark() throws {
+        let source = try sourceFile("Sources/MenuBarView.swift")
+        precondition(!source.contains("✓"), "no typed checkmark in a menu item's name")
+        precondition(!source.contains("\"  "), "no spaces in its place")
+        assertContains(source, "Toggle(isOn: Binding(get: { isChecked }")
+        precondition(source.components(separatedBy: "CheckedMenuItem(isChecked:").count == 13, "every choice uses it")
     }
 
     private static func testSettingsPickerIncludesMicrophoneAndSystemAudio() throws {
