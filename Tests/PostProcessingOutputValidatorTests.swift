@@ -27,6 +27,7 @@ struct PostProcessingOutputValidatorTests {
         try testCorrectionHeardFormsAreNotProtected()
         try testNumbersWrittenAnotherWayAreTheSame()
         try testVocabularyCaseFollowsTheSource()
+        try testKoreanUnitsJoinTheirNumbers()
         print("PostProcessingOutputValidatorTests passed")
     }
 
@@ -510,6 +511,60 @@ struct PostProcessingOutputValidatorTests {
                 "Expected success, got \(failure)"
             )
         }
+    }
+
+    /// #1055: the space goes only before a unit, not before a word that
+    /// starts like one.
+    private static func testKoreanUnitsJoinTheirNumbers() throws {
+        let joined = [
+            "11 월 26 일": "11월 26일", "2027 년 3 월부터 5 월까지": "2027년 3월부터 5월까지", "월 1 회로": "월 1 회로",
+            "약 1,500 개": "약 1,500개", "60 만 건, 100 만 개": "60만 건, 100만 개", "3.5 배": "3.5배",
+            "오후 3 시 30 분에": "오후 3시 30분에", "2 번째는": "2번째는", "5 명씩": "5명씩",
+            "3 시까지예요": "3시까지예요", "12 월 7 일이면": "12월 7일이면", "4 명인데": "4명인데",
+            "3 명이서 5 명한테": "3명이서 5명한테", "3 명의 개발자": "3명의 개발자", "2 일이었어요": "2일이었어요", "3 개였어요, 3 시죠": "3개였어요, 3시죠",
+            "5 년간 3 개월간": "5년간 3개월간", "2 주간 준비": "2주간 준비", "3 일간의": "3일간의",
+            "11 월말까지, 12 월초": "11월말까지, 12월초", "2 시간짜리로": "2시간짜리로", "3 개당": "3개당",
+            "2 단계, 72 문항, 3 세트": "2단계, 72문항, 3세트", "5 퍼센트, 10 달러, 3 미터": "5퍼센트, 10달러, 3미터", "3 학년 2 호선 8 도": "3학년 2호선 8도",
+            "버스 3 대 정도, 2 대.": "버스 3대 정도, 2대.", "3 만 5 천 원입니다": "3만 5천 원입니다", "2 만명이": "2만명이",
+            "10 %를": "10%를", "2026 년도 1 주차 보고": "2026년도 1주차 보고", "2-3 일, 3~5 개": "2-3일, 3~5개",
+            "3 종 가운데": "3종 가운데", "3 회의 회의": "3 회의 회의", "2 시간은": "2시간은",
+            "4 월, 7 일.": "4월, 7일.", "3 개월로": "3개월로", "10 분의 1": "10분의 1",
+            "2 회에서는": "2회에서는", "12 월\u{00A0}7 일이에요": "12월\u{00A0}7일이에요", "20 분만에": "20분만에",
+            "5 건은": "5건은", "3 가지를": "3가지를", "A4 용지 3 장": "A4 용지 3장"
+        ]
+        for (text, expected) in joined {
+            let result = KoreanUnitSpacing.joined(text)
+            try expect(result == expected, "\(text) becomes \(expected), got \(result)")
+            try expect(KoreanUnitSpacing.joined(result) == result, "\(result) stays")
+        }
+        let unchanged = [
+            "3 일정을 바꿔요", "2 회의실", "5 분기 계획", "1 시리즈", "2 개선안",
+            "2 회의 결과", "2 시도 끝에", "3 종이 상자", "4 주의 사항", "2 주가 전망",
+            "3 원인", "2 개인", "1 주인공", "2 원가", "3 월요일",
+            "2 일반", "3 장소", "2 층간 소음", "1 대 1", "3 대 2로",
+            "v2 개요", "Q3 분석", "iPhone15 대", "11 月 26 日", "3 days",
+            "10 % of it", "5 번호", "2 시간표", "3 회로", "2 분과 회의",
+            "1 건의 사항", "4 차로", "2 초안", "3 개발", "6 명단",
+            "2 시장", "3 조사", "11\n월 보고", "2 권한", "2 만족",
+            "3 천장", "버전 1.2 개요", "v1.2 개", "404 시 재시도", "GPT-4 대 클로드",
+            "한국 2 대 일본 1", "버전 2 가지는", "1 대 다", "3\t월", "자료 2 주는 사람",
+            "2 시가 총액", "2 일과 시간", "5 조도 조절", "3 도로 공사",
+            "5 원가 절감", "2 주간 보고", "2 일간 매출", "3 단계적"
+        ]
+        for text in unchanged {
+            let result = KoreanUnitSpacing.joined(text)
+            try expect(result == text, "\(text) stays, got \(result)")
+        }
+        try expect(
+            KoreanUnitSpacing.joined("시즌 2 회 는 3 회 뒤예요", keeping: ["시즌 2 회"]) == "시즌 2 회 는 3회 뒤예요",
+            "a vocabulary term keeps its spelling"
+        )
+        // What the source writes with the space stays, number by number.
+        for text in ["2 명의 변경", "오류 14 시 재시도", "한국 2 대, 일본 1 개", "버전 2 가지가", "1,200 개"] {
+            try expect(KoreanUnitSpacing.joined(text, source: "음 " + text) == text, "\(text) is the source's own")
+        }
+        let mixed = KoreanUnitSpacing.joined("3 시에 2 단계, 1200 개", source: "3시에 2 단계, 1,200 개")
+        try expect(mixed == "3시에 2 단계, 1200 개", "only the added space goes, got \(mixed)")
     }
 
     private static func expectFailure(

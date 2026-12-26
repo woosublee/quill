@@ -1,4 +1,5 @@
 import Foundation
+import QuillAITextCore
 import QuillSummaryFormatCore
 
 public struct MeetingSummaryDraftPoint: Codable, Equatable, Sendable {
@@ -284,6 +285,44 @@ extension MeetingSummaryDraftContentV2 {
             decisions: decisions,
             actionItems: actionItems,
             openQuestions: openQuestions
+        )
+    }
+
+    /// The written fields without the space a local model puts between a
+    /// number and its Korean unit (#1055), where the sources have none.
+    /// Quotes were already matched to the transcript, whose spelling they keep.
+    func withUnitsJoined(sources: [String]) -> MeetingSummaryDraftContentV2 {
+        let spelling = KoreanUnitSpacing.Spelling(of: sources.joined(separator: "\n"))
+        func joined(_ text: String) -> String {
+            KoreanUnitSpacing.joined(text, source: spelling)
+        }
+        func points(_ items: [MeetingSummaryPoint]) -> [MeetingSummaryPoint] {
+            items.map {
+                MeetingSummaryPoint(
+                    id: $0.id,
+                    text: joined($0.text),
+                    sourceQuote: $0.sourceQuote
+                )
+            }
+        }
+        return MeetingSummaryDraftContentV2(
+            overview: MeetingSummaryEvidenceText(
+                text: joined(overview.text),
+                sourceQuotes: overview.sourceQuotes
+            ),
+            keyPoints: points(keyPoints),
+            decisions: points(decisions),
+            actionItems: actionItems.map {
+                MeetingSummaryActionItem(
+                    id: $0.id,
+                    task: joined($0.task),
+                    owner: $0.owner.map(joined),
+                    dueDate: $0.dueDate.map(joined),
+                    sourceQuote: $0.sourceQuote,
+                    isCompleted: $0.isCompleted
+                )
+            },
+            openQuestions: points(openQuestions)
         )
     }
 

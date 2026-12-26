@@ -1015,10 +1015,8 @@ public struct MeetingSummaryGenerator: Sendable {
         outputLanguageCode: String,
         source: SummarySourceData
     ) throws -> DraftResult {
-        let repaired = MeetingSummaryEvidenceRepairer().repair(
-            result.draft,
-            sourceTexts: MeetingSummaryOutputValidator.sourceTexts(for: source)
-        )
+        let sources = MeetingSummaryOutputValidator.sourceTexts(for: source)
+        let repaired = MeetingSummaryEvidenceRepairer().repair(result.draft, sourceTexts: sources)
         do {
             try MeetingSummaryOutputValidator().validateLanguage(
                 repaired.draft,
@@ -1028,7 +1026,7 @@ public struct MeetingSummaryGenerator: Sendable {
             throw MeetingSummaryError.outputRejected(error, modelID: result.modelID)
         }
         return DraftResult(
-            draft: repaired.draft,
+            draft: repaired.draft.withUnitsJoined(sources: sources),
             modelID: result.modelID,
             backendKind: result.backendKind,
             evidenceVerification: combinedVerification(

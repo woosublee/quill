@@ -181,6 +181,13 @@ struct NoteSpeakerLabelsTests {
         precondition(fitted.speaker(2)?.name == "준호")
         precondition(fitted.turns.map(\.id) == original.turns.map(\.id), "an edit keeps the turns")
 
+        // Cleanup takes out the space before a Korean unit (#1055).
+        let spaced = original.fitted(to: original.transcript.replacingOccurrences(of: "금요일까지", with: "11 월 26 일까지"))!
+        let joined = spaced.fitted(to: spaced.transcript.replacingOccurrences(of: "11 월 26 일", with: "11월 26일"))!
+        precondition(joined.isValid && summary(joined)[1] == "2: 네 저는 11월 26일까지 끝낼 수 있어요", "\(summary(joined))")
+        precondition(joined.turns.map(\.id) == spaced.turns.map(\.id) && joined.turns.map(\.end) == spaced.turns.map(\.end),
+                     "the turns and their times stay")
+
         let removed = original.transcript.replacingOccurrences(of: "네 저는 금요일까지 끝낼 수 있어요 ", with: "")
         precondition(original.fitted(to: removed)?.speakers.map(\.id) == [1], "a speaker with no words left is gone")
         precondition(original.fitted(to: " \n") == nil)

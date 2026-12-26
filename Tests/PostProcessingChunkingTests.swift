@@ -28,6 +28,7 @@ struct PostProcessingChunkingTests {
         try await testMissingItemsAreAskedAboutForOneChunkInFour()
         try await testMissingItemsReaskMustFitThePromptBudget()
         try await testALeakedPromptNeverReachesTheTranscript()
+        try await testCleanedChunksJoinKoreanUnitsAndOriginalsStay()
         try await testRequestErrorsStillEndTheRun()
         try await testShortChunksAreJudgedTogether()
         try testCutsStayOutsideProtectedAtoms()
@@ -581,6 +582,37 @@ struct PostProcessingChunkingTests {
         }
         try expect(requests.count == 2, "no request over the budget")
         try expect(try result.get().transcript == [paragraphs[0], cleanedMeeting(paragraphs[1])].joined(separator: "\n\n"), "the chunk stays as it was")
+    }
+
+    /// #1055: the model's space before a Korean unit goes, and a chunk that
+    /// keeps its original text keeps every space it has.
+    private static func testCleanedChunksJoinKoreanUnitsAndOriginalsStay() async throws {
+        let paragraphs = [
+            "음 전시는 11월 26일에 열고 포스터는 3장을 준비하기로 했어요",
+            "음 다음 회의는 12 월 7 일이고 자료는 25 개를 준비하기로 했어요",
+        ]
+        let (result, _) = try await run(paragraphs, language: "ko") { request in
+            request.transcript == paragraphs[0]
+                ? "전시는 11 월 26 일에 열고 포스터는 3 장을 준비하기로 했어요."
+                : "다음 회의는 곧 열고 자료를 준비하기로 했어요."
+        }
+        let value = try result.get()
+        try expect(
+            value.transcript == "전시는 11월 26일에 열고 포스터는 3장을 준비하기로 했어요.\n\n" + paragraphs[1],
+            "got \(value.transcript)"
+        )
+        try expect(value.originalChunkCount == 1, "the chunk that lost its numbers is the original")
+
+        let (spaced, _) = try await run([paragraphs[1]], language: "ko") { $0.transcript }
+        try expect(
+            try spaced.get().transcript == paragraphs[1],
+            "a space the transcript had stays"
+        )
+
+        let (term, _) = try await run(["음 시즌 2회 대본을 3회 읽었어요"], language: "ko", vocabulary: ["시즌 2 회"]) { _ in
+            "음 시즌 2 회 대본을 3 회 읽었어요"
+        }
+        try expect(try term.get().transcript == "음 시즌 2 회 대본을 3회 읽었어요", "a vocabulary term stays")
     }
 
     private static func testALeakedPromptNeverReachesTheTranscript() async throws {
