@@ -24,6 +24,12 @@ struct CloudTranscriptionCoreTests {
             try await truncationBeyondDepthFailsAndKeepsEarlierChunks()
             try await runtimeFailureRetriesCurrentChunkAndProgressIsMonotonic()
             try await emptyChunkTextIsSkippedInAssembly()
+            try await aheadChunkFinishingFirstKeepsOrder()
+            try await aheadChunkFailureIsItsFirstTryAtItsTurn()
+            try await currentChunkFailureStopsTheAheadChunk()
+            try await aheadChunkTerminalFailureKeepsEarlierChunks()
+            try await cancellingStopsBothRequests()
+            try await resumingWithLookAheadSkipsSavedChunks()
             print("CloudTranscriptionCoreTests passed")
         } catch {
             fputs("CloudTranscriptionCoreTests failed: \(error)\n", stderr)
@@ -553,8 +559,198 @@ struct CloudTranscriptionCoreTests {
         try expectEqual(result, "zero two", "empty chunk adds no extra space")
     }
 
+    // MARK: Two chunks at once
+
+    private static func runLookAhead(
+        _ fixture: CoordinatorFixture,
+        store: TestCheckpointStore,
+        progress: @escaping @Sendable (CloudTranscriptionProgress) -> Void = { _ in },
+        request: @escaping @Sendable (Int) async throws -> String
+    ) async throws -> String {
+        try await makeCore(
+            temporaryRoot: fixture.temporaryRoot,
+            requestsNextChunkAhead: true
+        ).transcribe(
+            sourceURL: fixture.sourceURL,
+            sourceLayout: fixture.sourceLayout,
+            sourceIdentity: fixture.sourceIdentity,
+            plan: fixture.plan,
+            identity: fixture.identity,
+            multipart: fixture.multipart,
+            checkpointStore: store,
+            request: { url, _ in try await request(try chunkIndex(from: url)) },
+            progress: progress
+        )
+    }
+
+    private static func aheadChunkFinishingFirstKeepsOrder() async throws {
+        let fixture = try makeCoordinatorFixture()
+        defer { fixture.cleanup() }
+        let events = EventRecorder()
+        let store = TestCheckpointStore(events: events)
+        let firstStarted = Gate()
+        let secondDone = Gate()
+        let running = RunningCounter()
+        let progress = ProgressRecorder()
+        let result = try await runLookAhead(
+            fixture, store: store, progress: { progress.append($0) }
+        ) { index in
+            await running.start()
+            if index == 0 {
+                await firstStarted.open()
+                try await secondDone.wait()
+            }
+            if index == 1 { try await firstStarted.wait() }
+            await events.append("done:\(index)")
+            await running.stop()
+            if index == 1 { await secondDone.open() }
+            return ["zero", "one", "two"][index]
+        }
+        try expectEqual(result, "zero one two", "text stays in order")
+        let recorded = await events.values()
+        try expectEqual(Array(recorded.prefix(3)), ["done:1", "done:0", "save:1"], "nothing is saved before the first chunk")
+        try expectEqual(recorded.filter { $0.hasPrefix("save") }, ["save:1", "save:2", "save:3"], "saves in order")
+        try expectEqual(await running.most, 2, "never more than two at once")
+        try expectEqual(progress.values(), [
+            .planned(completed: 0, total: 3),
+            .uploading(index: 0, total: 3, attempt: 1),
+            .uploading(index: 1, total: 3, attempt: 1),
+            .uploading(index: 2, total: 3, attempt: 1),
+            .completed(total: 3)
+        ], "progress reads as one at a time")
+    }
+
+    private static func aheadChunkFailureIsItsFirstTryAtItsTurn() async throws {
+        let fixture = try makeCoordinatorFixture()
+        defer { fixture.cleanup() }
+        let attempts = AttemptRecorder()
+        let requests = IntegerRecorder()
+        let secondFailed = Gate()
+        let store = TestCheckpointStore()
+        let progress = ProgressRecorder()
+        let result = try await runLookAhead(
+            fixture, store: store, progress: { progress.append($0) }
+        ) { index in
+            await requests.append(index)
+            let attempt = await attempts.next(for: index)
+            if index == 0 { try await secondFailed.wait() }
+            if index == 1, attempt == 1 {
+                await secondFailed.open()
+                throw URLError(.networkConnectionLost)
+            }
+            return ["zero", "one", "two"][index]
+        }
+        try expectEqual(result, "zero one two", "retried text stays in order")
+        try expectEqual(await requests.values().sorted(), [0, 1, 1, 2], "only the failed chunk is asked again")
+        try expectEqual(
+            progress.values().contains(.uploading(index: 1, total: 3, attempt: 2)), true,
+            "the early failure counts as the first try"
+        )
+        try expectEqual(await store.failures(), [], "a retried chunk records no failure")
+    }
+
+    private static func currentChunkFailureStopsTheAheadChunk() async throws {
+        let fixture = try makeCoordinatorFixture()
+        defer { fixture.cleanup() }
+        let secondStarted = Gate()
+        let stopped = IntegerRecorder()
+        let store = TestCheckpointStore()
+        do {
+            _ = try await runLookAhead(fixture, store: store) { index in
+                if index == 0 {
+                    try await secondStarted.wait()
+                    throw CloudTranscriptionHTTPFailure(statusCode: 400)
+                }
+                await secondStarted.open()
+                do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch {
+                    await stopped.append(index)
+                    throw error
+                }
+                return "late"
+            }
+            throw TestFailure("a failed first chunk must fail the job")
+        } catch let error as CloudTranscriptionHTTPFailure {
+            try expectEqual(error.statusCode, 400, "the first chunk's error")
+        }
+        try expectEqual(await stopped.values(), [1], "the early request is stopped before returning")
+        try expectEqual(await store.savedChunks(), 0, "nothing saved")
+        try expectEqual(await store.failures(), [.invalidRequest], "one failure recorded")
+    }
+
+    private static func aheadChunkTerminalFailureKeepsEarlierChunks() async throws {
+        let fixture = try makeCoordinatorFixture()
+        defer { fixture.cleanup() }
+        let secondFailed = Gate()
+        let events = EventRecorder()
+        let store = TestCheckpointStore(events: events)
+        do {
+            _ = try await runLookAhead(fixture, store: store) { index in
+                if index == 0 { try await secondFailed.wait() }
+                if index == 1 {
+                    await secondFailed.open()
+                    throw CloudTranscriptionHTTPFailure(statusCode: 400)
+                }
+                return "zero"
+            }
+            throw TestFailure("a failed second chunk must fail the job")
+        } catch is CloudTranscriptionHTTPFailure {}
+        try expectEqual(
+            await events.values(), ["save:1", "failure:invalidRequest"],
+            "the first chunk is saved before the second one's failure"
+        )
+    }
+
+    private static func cancellingStopsBothRequests() async throws {
+        let fixture = try makeCoordinatorFixture()
+        defer { fixture.cleanup() }
+        let bothStarted = CountGate(2)
+        let stopped = IntegerRecorder()
+        let store = TestCheckpointStore()
+        let job = Task {
+            try await runLookAhead(fixture, store: store) { index in
+                await bothStarted.arrive()
+                do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch {
+                    await stopped.append(index)
+                    throw error
+                }
+                return "late"
+            }
+        }
+        await bothStarted.wait()
+        job.cancel()
+        do {
+            _ = try await job.value
+            throw TestFailure("a cancelled job must throw")
+        } catch is CancellationError {}
+        try expectEqual(await stopped.values().sorted(), [0, 1], "both requests stop")
+        try expectEqual(await store.savedChunks(), 0, "nothing saved")
+        let left = (try? FileManager.default.subpathsOfDirectory(atPath: fixture.temporaryRoot.path)) ?? []
+        try expectEqual(left.filter { $0.hasSuffix(".wav") }, [], "no chunk file is left")
+    }
+
+    private static func resumingWithLookAheadSkipsSavedChunks() async throws {
+        let fixture = try makeCoordinatorFixture()
+        defer { fixture.cleanup() }
+        let requests = IntegerRecorder()
+        let lastStarted = Gate()
+        let store = TestCheckpointStore(checkpoint: CloudTranscriptionCheckpoint(
+            identity: fixture.identity,
+            completedRawTranscripts: ["zero"]
+        ))
+        let result = try await runLookAhead(fixture, store: store) { index in
+            await requests.append(index)
+            // The first chunk left waits for the one after it.
+            if index == 1 { try await lastStarted.wait() }
+            if index == 2 { await lastStarted.open() }
+            return ["zero", "one", "two"][index]
+        }
+        try expectEqual(result, "zero one two", "resumed text")
+        try expectEqual(await requests.values().sorted(), [1, 2], "a saved chunk isn't asked again")
+    }
+
     private static func makeCore(
         temporaryRoot: URL,
+        requestsNextChunkAhead: Bool = false,
         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { _ in }
     ) -> CloudTranscriptionCore {
         makeCore(
@@ -562,12 +758,14 @@ struct CloudTranscriptionCoreTests {
                 temporaryRoot: temporaryRoot,
                 copyBufferByteCount: 3
             ),
+            requestsNextChunkAhead: requestsNextChunkAhead,
             sleep: sleep
         )
     }
 
     private static func makeCore(
         materializer: CloudTranscriptionChunkMaterializer,
+        requestsNextChunkAhead: Bool = false,
         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { _ in }
     ) -> CloudTranscriptionCore {
         CloudTranscriptionCore(
@@ -577,7 +775,8 @@ struct CloudTranscriptionCoreTests {
                 responseFormat: "verbose_json",
                 encodedUploadCeilingBytes: 1_000_000,
                 minimumAttemptTimeoutSeconds: 20,
-                maximumAttemptTimeoutSeconds: 300
+                maximumAttemptTimeoutSeconds: 300,
+                requestsNextChunkAhead: requestsNextChunkAhead
             ),
             materializer: materializer,
             retryPolicy: CloudTranscriptionRetryPolicy(
@@ -780,6 +979,38 @@ private actor EventRecorder {
     }
 }
 
+/// Waits until someone opens it; a test that would hang fails after 10 s.
+private actor Gate {
+    private var isOpen = false
+    func open() { isOpen = true }
+    func wait() async throws {
+        for _ in 0..<2_000 {
+            if isOpen { return }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        throw TestFailure("the other chunk never ran beside this one")
+    }
+}
+
+private actor CountGate {
+    private let needed: Int
+    private var arrived = 0
+    init(_ needed: Int) { self.needed = needed }
+    func arrive() { arrived += 1 }
+    func wait() async {
+        for _ in 0..<2_000 where arrived < needed {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+}
+
+private actor RunningCounter {
+    private var now = 0
+    private(set) var most = 0
+    func start() { now += 1; most = max(most, now) }
+    func stop() { now -= 1 }
+}
+
 private actor AttemptCounter {
     private var count = 0
     func next() -> Int { count += 1; return count }
@@ -876,6 +1107,10 @@ private actor TestCheckpointStore: CloudTranscriptionCheckpointStore {
     ) async throws {
         recordedFailures.append(category)
         await events?.append("failure:\(category.rawValue)")
+    }
+
+    func savedChunks() -> Int {
+        checkpoint?.completedRawTranscripts.count ?? 0
     }
 
     func failures() -> [CloudTranscriptionFailureCategory] {

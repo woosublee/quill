@@ -496,7 +496,8 @@ class TranscriptionService {
                     minimumAttemptTimeoutSeconds:
                         LocalAITranscriptionExecutionSnapshot.chunkTimeoutSeconds,
                     maximumAttemptTimeoutSeconds:
-                        LocalAITranscriptionExecutionSnapshot.chunkTimeoutSeconds
+                        LocalAITranscriptionExecutionSnapshot.chunkTimeoutSeconds,
+                    requestsNextChunkAhead: execution.transcribesTwoChunksAtOnce
                 ),
                 materializer: CloudTranscriptionChunkMaterializer(
                     temporaryRoot: cloudDependencies.temporaryRoot,

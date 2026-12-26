@@ -8,6 +8,8 @@ import QuillProviderCore
 struct TranscriptionServiceLocalAITests {
     static func main() async throws {
         try await routesWAVThroughChunkedLocalAI()
+        try loopAsksAsManyAtOnceAsTheServerHasSlots()
+        try await twoSlotModelGetsTheNextChunkEarly()
         try await silentChunksAreNotSentToTheModel()
         try await missingModelStopsBeforeAudioPreparation()
         try await convertedImportUsesInMemoryCheckpointAndCleansUp()
@@ -41,6 +43,54 @@ struct TranscriptionServiceLocalAITests {
             "60 s cap and fixed local timeout"
         )
         try expectEqual(store.savedCount(), 3, "durable checkpoint used for canonical WAV")
+    }
+
+    /// The loop and the server's launch follow the same memory-based choice.
+    private static func loopAsksAsManyAtOnceAsTheServerHasSlots() throws {
+        for gigabytes: UInt64 in [8, 16] {
+            let memory = gigabytes * 1024 * 1024 * 1024
+            for model in LocalAIModelCatalog.transcriptionModels {
+                let execution = LocalAITranscriptionExecutionSnapshot.live(
+                    model: model,
+                    isReady: true,
+                    serverManager: LocalAIServerManager(),
+                    physicalMemory: memory
+                )
+                try expectEqual(
+                    execution?.transcribesTwoChunksAtOnce,
+                    model.serverSlotCount(physicalMemory: memory) == 2,
+                    "\(model.id) with \(gigabytes) GB"
+                )
+            }
+        }
+    }
+
+    /// Only a model whose server has two slots gets the next chunk early.
+    private static func twoSlotModelGetsTheNextChunkEarly() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let audio = try writeTone(in: root, seconds: 150)
+        for twoAtOnce in [true, false] {
+            let calls = CallLog()
+            let execution = makeExecution(
+                transcribesTwoChunksAtOnce: twoAtOnce,
+                prepareAudio: { url in .init(fileURL: url, cleanup: {}) },
+                transcribeChunk: { _, _, _ in
+                    calls.append("start")
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                    calls.append("end")
+                    return "part"
+                }
+            )
+            let service = try makeService(execution: execution, checkpointStore: RecordingCheckpointStore())
+            let result = try await service.transcribe(fileURL: audio)
+            try expectEqual(result.text, "part part part", "joined chunks")
+            try expectEqual(
+                Array(calls.values().prefix(2)),
+                twoAtOnce ? ["start", "start"] : ["start", "end"],
+                "chunks at once: \(twoAtOnce)"
+            )
+        }
     }
 
     /// #959: models make up text for a chunk with no sound, or loop until the
@@ -216,6 +266,7 @@ struct TranscriptionServiceLocalAITests {
 
     private static func makeExecution(
         isReady: Bool = true,
+        transcribesTwoChunksAtOnce: Bool = false,
         prepareAudio: @escaping @Sendable (URL) async throws -> NativeWhisperExecutionSnapshot.PreparedAudio,
         transcribeChunk: @escaping @Sendable (URL, String?, TimeInterval) async throws -> String
     ) -> LocalAITranscriptionExecutionSnapshot {
@@ -226,6 +277,7 @@ struct TranscriptionServiceLocalAITests {
             requestFormat: .chatCompletionsInputAudio,
             modelIsReady: { isReady },
             prepareAudio: prepareAudio,
+            transcribesTwoChunksAtOnce: transcribesTwoChunksAtOnce,
             transcribeChunk: transcribeChunk
         )
     }
