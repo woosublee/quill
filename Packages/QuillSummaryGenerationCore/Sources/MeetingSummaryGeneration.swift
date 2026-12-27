@@ -841,7 +841,9 @@ public struct MeetingSummaryGenerator: Sendable {
                 // A piece that repeats itself left items out, so its halves
                 // join it; its own summary stays when they fail.
                 summarizedPieces.records.append(summarized.record)
-                guard summarized.repeatsItself, splitsLeft > 1 else { continue }
+                // A few sentences only had their repeats removed.
+                guard summarized.repeatsItself, splitsLeft > 1,
+                      piece.text.utf8.count >= minimumSplitBytes else { continue }
                 do {
                     var rest = try await halves(
                         of: piece.text,
@@ -856,6 +858,8 @@ public struct MeetingSummaryGenerator: Sendable {
                 } catch {
                     try Task.checkCancellation()
                     if Self.isCancellation(error) { throw error }
+                    // What the repeats pushed out is still missing.
+                    summarizedPieces.missing = unusable.cause
                 }
             }
             // Less to read didn't help at all, so what the part's own reply

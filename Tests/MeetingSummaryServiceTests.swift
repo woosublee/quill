@@ -2288,6 +2288,32 @@ struct MeetingSummaryServiceTests {
             try expect(answers ? result?.isIncomplete == false : result == nil, "a whole second answer is a whole summary")
         }
 
+        // A piece that repeats itself keeps its own summary when asking about
+        // its halves fails in another way, and that is marked.
+        for minimum in [1, 600] {
+            let loop = summary(keyPoints: [venue, venue, venue, venue])
+            let looping = try await MeetingSummaryGenerator(
+                requester: MeetingSummaryScriptedRequester(
+                    extraction: { number in
+                        switch number {
+                        case 1: throw cut
+                        case 2: return loop
+                        case 3 where minimum == 1: throw MeetingSummaryError.requestTimedOut(420)
+                        default: return partial(number)
+                        }
+                    },
+                    merge: { throw cut }
+                ),
+                tokenBudgeter: LocalAITokenBudgeter(contextWindow: 16_384, tokenCounter: MeetingSummaryRatioTokenCounter()),
+                minimumSplitBytes: minimum
+            ).generate(source: MeetingSummarySource(
+                transcript: Array(repeating: "Evidence line.", count: 4).joined(separator: "\n\n"),
+                calendar: nil, languageContext: summaryLanguage
+            ))
+            try expect(looping.draft.keyPoints.first?.text == venue, "the looping piece's own summary stays")
+            try expect(looping.isIncomplete == (minimum == 1), "marked only when something was left unread")
+        }
+
         // Each chunk of a long meeting may be split once, however many there are.
         let count = 20
         let long = try await MeetingSummaryGenerator(
