@@ -600,6 +600,11 @@ public struct MeetingSummaryGenerator: Sendable {
     ///
     /// The chunk is asked for once more when its reply is in the wrong
     /// language (#1056); a piece isn't, as the chunk already has a summary.
+    ///
+    /// A local model answers the same prompt the same way, so a reply that
+    /// was cut off or can't be read fails again however often the person
+    /// tries (#1062). Its chunk is halved instead, down to quarters: less
+    /// to say fits the response room. A cloud reply fails as before.
     private func extract(
         _ extraction: FittedExtraction,
         promptLanguage: String?,
@@ -632,18 +637,67 @@ public struct MeetingSummaryGenerator: Sendable {
             )
         }
 
-        let whole = try await askingAgainForLanguage(
-            extraction.prompt,
-            outputLanguageCode: outputLanguageCode
-        ) { prompt, asksAgain in
-            // The budget was counted without the reminder.
-            try await record(prompt, budget: asksAgain ? nil : extraction.budget)
+        /// Summaries of `text`'s halves, each halved again while its reply
+        /// can't be used and `splitsLeft` allows. No part is left out: when
+        /// one can't be summarized, the whole chunk fails with `cause`.
+        func halves(
+            of text: String,
+            cause: MeetingSummaryError,
+            splitsLeft: Int
+        ) async throws -> [MergeRecord] {
+            try Task.checkCancellation()
+            let pieces = Self.halves(of: text)
+            guard splitsLeft > 0, pieces.count > 1 else { throw cause }
+            var records: [MergeRecord] = []
+            for piece in pieces {
+                let prompt = try MeetingSummaryPromptFactory.chunkExtraction(
+                    chunk: piece,
+                    calendar: source.calendar,
+                    outputLanguage: promptLanguage
+                )
+                let summarized: (record: MergeRecord, repeatsItself: Bool)
+                do {
+                    summarized = try await askingAgainForLanguage(
+                        prompt,
+                        outputLanguageCode: outputLanguageCode
+                    ) { prompt, _ in try await record(prompt) }
+                } catch let error as MeetingSummaryError where Self.isUnusableReply(error) {
+                    records += try await halves(of: piece.text, cause: cause, splitsLeft: splitsLeft - 1)
+                    continue
+                }
+                // A piece that repeats itself left items out, so its halves
+                // join it; its own summary stays when they fail.
+                records.append(summarized.record)
+                guard summarized.repeatsItself, splitsLeft > 1 else { continue }
+                do {
+                    records += try await halves(of: piece.text, cause: cause, splitsLeft: splitsLeft - 1)
+                } catch {
+                    try Task.checkCancellation()
+                    if Self.isCancellation(error) { throw error }
+                }
+            }
+            return records
+        }
+
+        let whole: (record: MergeRecord, repeatsItself: Bool)
+        do {
+            whole = try await askingAgainForLanguage(
+                extraction.prompt,
+                outputLanguageCode: outputLanguageCode
+            ) { prompt, asksAgain in
+                // The budget was counted without the reminder.
+                try await record(prompt, budget: asksAgain ? nil : extraction.budget)
+            }
+        } catch let error as MeetingSummaryError
+            where requester.backendKind == .local && Self.isUnusableReply(error) {
+            return try await halves(
+                of: extraction.chunk.text,
+                cause: error,
+                splitsLeft: Self.unusableReplySplits
+            )
         }
         guard whole.repeatsItself else { return [whole.record] }
-        let text = extraction.chunk.text
-        let pieces = MeetingSummaryTextChunker(
-            maximumSourceBytes: max(1, text.utf8.count / 2)
-        ).chunks(for: text).filter { !$0.text.allSatisfy(\.isWhitespace) }
+        let pieces = Self.halves(of: extraction.chunk.text)
         guard pieces.count > 1 else { return [whole.record] }
         do {
             var records: [MergeRecord] = []
@@ -679,6 +733,15 @@ public struct MeetingSummaryGenerator: Sendable {
             if Self.isCancellation(error) { throw error }
             return [whole.record]
         }
+    }
+
+    /// How often a chunk is halved while its reply can't be used.
+    private static let unusableReplySplits = 2
+
+    private static func halves(of text: String) -> [MeetingSummaryTextChunk] {
+        MeetingSummaryTextChunker(maximumSourceBytes: max(1, text.utf8.count / 2))
+            .chunks(for: text)
+            .filter { !$0.text.allSatisfy(\.isWhitespace) }
     }
 
     /// Runs a request, and runs it once more when its reply is refused only

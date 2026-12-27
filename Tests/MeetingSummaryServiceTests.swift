@@ -65,6 +65,8 @@ struct MeetingSummaryServiceTests {
         try await testWrongLanguageIsAskedOnceMore()
         try await testMergeThatRepeatsItselfJoinsThePartialSummaries()
         try await testChunkThatRepeatsItselfIsSplitOnce()
+        try await testLocalChunkWithAnUnusableReplyIsHalved()
+        try testLocalSummaryFailureDoesNotBlameAProvider()
         try await testUnreadableMergeJoinsThePartialSummaries()
         try await testUnreadableIntermediateMergeJoinsEveryPartial()
         try await testPartialsTooBigToMergeAreJoined()
@@ -1750,12 +1752,14 @@ struct MeetingSummaryServiceTests {
             "Put each matter in the one list that fits best.",
             "When nobody agreed or was asked to do anything, actionItems is []",
             "Never leave a text or task empty",
-            #""task": "what someone agreed or was asked to do next""#
+            "Write the overview in full sentences.",
+            "end every such line with a noun",
+            #""task": "the thing to do next""#
         ] {
             try expect(system.contains(rule), "the prompt says: \(rule)")
         }
         let result = try await generateThreeChunks(numberedPartialsRequester { partial(1) })
-        try expect(result.promptVersion == 3, "a new prompt has its own version")
+        try expect(result.promptVersion == 4, "a new prompt has its own version")
     }
 
     /// #1055: every written field loses the space before a Korean unit, and
@@ -2016,6 +2020,98 @@ struct MeetingSummaryServiceTests {
         let harmless = try await run(transcript: two) { _ in summary(keyPoints: [venue, budget, venue]) }
         try expect(harmless.points == [venue, budget], "one repeat is dropped from a single chunk")
         try expect(harmless.extractions == 1 && harmless.merges == 0, "one repeat isn't a loop")
+    }
+
+    /// A local model gives the same cut-off reply every time, so the chunk is
+    /// halved, twice at most, and no part is left out silently.
+    private static func testLocalChunkWithAnUnusableReplyIsHalved() async throws {
+        func run(
+            _ transcript: String,
+            _ extraction: @escaping @Sendable (Int) throws -> String
+        ) async throws -> (points: [String], extractions: Int) {
+            let requester = MeetingSummaryScriptedRequester(extraction: extraction) {
+                throw MeetingSummaryError.invalidResponse(.outputTruncated)
+            }
+            let draft = try await MeetingSummaryGenerator(
+                requester: requester,
+                tokenBudgeter: LocalAITokenBudgeter(
+                    contextWindow: 16_384,
+                    tokenCounter: MeetingSummaryRatioTokenCounter()
+                )
+            ).generate(source: MeetingSummarySource(
+                transcript: transcript, calendar: nil, languageContext: summaryLanguage
+            )).draft
+            return (draft.keyPoints.map(\.text), requester.extractionCount())
+        }
+        let transcript = Array(repeating: "Evidence line.", count: 4).joined(separator: "\n\n")
+        let piece: @Sendable (Int) -> String = { summary(keyPoints: ["The team reviewed piece \($0)."]) }
+        // The chunker can cut two or three pieces, so only their order is fixed.
+        func pieces(_ numbers: ClosedRange<Int>) -> [String] {
+            numbers.map { "The team reviewed piece \($0)." }
+        }
+
+        for subtype in [MeetingSummaryFailureSubtype.outputTruncated, .jsonSchema] {
+            let once = try await run(transcript) { number in
+                guard number > 1 else { throw MeetingSummaryError.invalidResponse(subtype) }
+                return piece(number)
+            }
+            try expect(once.extractions >= 3, "\(subtype): the chunk is split")
+            try expect(once.points == pieces(2...once.extractions), "\(subtype): every piece, in order")
+        }
+
+        // The first half is cut off too: its quarters come before the second half.
+        let twice = try await run(transcript) { number in
+            guard number > 2 else { throw MeetingSummaryError.invalidResponse(.outputTruncated) }
+            return piece(number)
+        }
+        try expect(twice.extractions > 4, "a cut-off half is split again")
+        try expect(twice.points == pieces(3...twice.extractions), "its quarters stay in order")
+
+        // A half that repeats itself pushed items out, so its quarters join
+        // it; when they fail, its own summary stays.
+        let loop = summary(keyPoints: [venue, venue, venue, venue])
+        for quartersFail in [false, true] {
+            let looping = try await run(transcript) { number in
+                if number == 1 || (quartersFail && number == 3) {
+                    throw MeetingSummaryError.invalidResponse(.outputTruncated)
+                }
+                return number == 2 ? loop : piece(number)
+            }
+            let rest = pieces((quartersFail ? 4 : 3)...looping.extractions)
+            try expect(looping.points == [venue] + rest, "a looping half, quarters fail: \(quartersFail)")
+        }
+
+        let attempts = MeetingSummaryLastNumber()
+        do {
+            _ = try await run(transcript) { number in
+                attempts.set(number)
+                throw MeetingSummaryError.invalidResponse(number == 1 ? .outputTruncated : .jsonSchema)
+            }
+            throw MeetingSummaryServiceTestFailure("a part that can't be summarized should fail the summary")
+        } catch MeetingSummaryError.invalidResponse(let subtype, _) {
+            try expect(subtype == .outputTruncated, "the chunk's own failure is reported")
+            try expect(attempts.value == 3, "the chunk, a half, and a quarter")
+        }
+
+        // A failure that halving can't help with ends at once.
+        do {
+            _ = try await run(transcript) { number in
+                guard number == 1 else { throw MeetingSummaryError.requestTimedOut(420) }
+                throw MeetingSummaryError.invalidResponse(.outputTruncated)
+            }
+            throw MeetingSummaryServiceTestFailure("a timeout in a half should fail the summary")
+        } catch MeetingSummaryError.requestTimedOut {}
+    }
+
+    private static func testLocalSummaryFailureDoesNotBlameAProvider() throws {
+        let localize = QuillUserIssueLocalizer(string: { $0 }, seconds: { "\($0)" })
+        func body(local: String?) -> String {
+            MeetingSummaryError.invalidResponse(.outputTruncated).userIssue(
+                providerHost: nil, modelID: "local", localBackend: local
+            ).presentation(localize: localize).body
+        }
+        try expect(!body(local: "Local AI").contains("provider"), "an on-device failure names no provider")
+        try expect(body(local: nil).contains("provider"), "a cloud failure still does")
     }
 
     private static func testUnreadableMergeJoinsThePartialSummaries() async throws {
@@ -2939,6 +3035,13 @@ private struct MeetingSummaryServiceTestFailure: Error, CustomStringConvertible 
     init(_ description: String) {
         self.description = description
     }
+}
+
+private final class MeetingSummaryLastNumber: @unchecked Sendable {
+    private let lock = NSLock()
+    private var number = 0
+    func set(_ value: Int) { lock.withLock { number = value } }
+    var value: Int { lock.withLock { number } }
 }
 
 /// Gives the replies in order, one for each request.
