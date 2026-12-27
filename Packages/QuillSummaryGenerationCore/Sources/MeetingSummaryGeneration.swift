@@ -1299,9 +1299,11 @@ public struct MeetingSummaryGenerator: Sendable {
             ),
             modelID: whole.modelID,
             backendKind: whole.backendKind,
-            evidenceVerification: combinedVerification(
-                whole.evidenceVerification, [merged.evidenceVerification]
-            )
+            // The reply's own verdict also covers the lists that aren't used;
+            // an overview left without a checked quote is what counts.
+            evidenceVerification: merged.draft.overview.sourceQuotes.isEmpty
+                ? .unverified
+                : whole.evidenceVerification
         )
     }
 

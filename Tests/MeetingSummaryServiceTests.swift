@@ -2153,10 +2153,18 @@ struct MeetingSummaryServiceTests {
         let replies = MeetingSummaryLastNumber()
         let requester = numberedPartialsRequester {
             replies.set(replies.value + 1)
-            // The overviews' merge may list items too; they aren't used.
-            return replies.value == 1 ? try failed() : summary(keyPoints: ["From the overviews"])
+            // The overviews' merge may list items too; they aren't used, nor
+            // is what their quotes say.
+            return replies.value == 1
+                ? try failed()
+                : summary(keyPoints: ["From the overviews"]).replacingOccurrences(
+                    of: #""text":"From the overviews","sourceQuote":"Evidence line.""#,
+                    with: #""text":"From the overviews","sourceQuote":"Never said.""#
+                )
         }
-        let draft = try await generateThreeChunks(requester).draft
+        let result = try await generateThreeChunks(requester)
+        try expect(result.evidenceVerification == .verified, "an unused item's quote doesn't count")
+        let draft = result.draft
         try expect(draft.overview.text == "Merged review", "one overview, not three")
         try expect(
             draft.keyPoints.map(\.text) == ["Shared point", "Point 1", "Point 2", "Point 3"],
