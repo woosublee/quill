@@ -704,13 +704,20 @@ public struct MeetingSummaryGenerator: Sendable {
                 )
             } catch let failure as UnusableMerge {
                 try Task.checkCancellation()
-                final = joined(failure.records)
+                let whole = joined(failure.records)
                 guard joinsPartialsWhenMergeFails else {
                     throw MeetingSummaryMergeFailure(
                         cause: failure.cause,
-                        joinedPartials: generationResult(final, isIncomplete: isIncomplete)
+                        joinedPartials: generationResult(whole, isIncomplete: isIncomplete)
                     )
                 }
+                final = try await withOneOverview(
+                    whole,
+                    of: failure.records,
+                    promptLanguage: promptLanguage,
+                    outputLanguageCode: languageCode,
+                    source: sourceData
+                )
             }
         }
         return generationResult(final, isIncomplete: isIncomplete)
@@ -1243,6 +1250,57 @@ public struct MeetingSummaryGenerator: Sendable {
             evidenceVerification: combinedVerification(
                 .verified,
                 records.map(\.evidenceVerification)
+            )
+        )
+    }
+
+    /// `whole` with one overview instead of every partial's one after another,
+    /// which for a long meeting runs over the screen. Only the overviews are
+    /// merged, a much smaller request than the merge that failed; when that
+    /// fails too, `whole` stays as it is.
+    private func withOneOverview(
+        _ whole: DraftResult,
+        of records: [MergeRecord],
+        promptLanguage: String?,
+        outputLanguageCode: String,
+        source: SummarySourceData
+    ) async throws -> DraftResult {
+        guard records.count > 2 else { return whole }
+        let merged: DraftResult
+        do {
+            merged = try await merge(
+                records: records.map {
+                    MergeRecord(
+                        draft: MeetingSummaryDraftContentV2(
+                            overview: $0.draft.overview,
+                            keyPoints: [], decisions: [], actionItems: [], openQuestions: []
+                        ),
+                        modelID: $0.modelID,
+                        backendKind: $0.backendKind,
+                        evidenceVerification: $0.evidenceVerification
+                    )
+                },
+                promptLanguage: promptLanguage,
+                outputLanguageCode: outputLanguageCode,
+                source: source
+            )
+        } catch {
+            try Task.checkCancellation()
+            if Self.isCancellation(error) { throw error }
+            return whole
+        }
+        return DraftResult(
+            draft: MeetingSummaryDraftContentV2(
+                overview: merged.draft.overview,
+                keyPoints: whole.draft.keyPoints,
+                decisions: whole.draft.decisions,
+                actionItems: whole.draft.actionItems,
+                openQuestions: whole.draft.openQuestions
+            ),
+            modelID: whole.modelID,
+            backendKind: whole.backendKind,
+            evidenceVerification: combinedVerification(
+                whole.evidenceVerification, [merged.evidenceVerification]
             )
         )
     }

@@ -70,6 +70,7 @@ struct MeetingSummaryServiceTests {
         try testCompleteItemsOfAnUnreadableReplyAreRead()
         try testLocalSummaryFailureDoesNotBlameAProvider()
         try await testUnreadableMergeJoinsThePartialSummaries()
+        try await testJoinedPartialsGetOneOverview()
         try await testUnreadableIntermediateMergeJoinsEveryPartial()
         try await testPartialsTooBigToMergeAreJoined()
         try await testOtherMergeFailuresStillFail()
@@ -1754,7 +1755,7 @@ struct MeetingSummaryServiceTests {
             "Put each matter in the one list that fits best.",
             "When nobody agreed or was asked to do anything, actionItems is []",
             "Never leave a text or task empty",
-            "Write the overview in full sentences.",
+            "Write the overview in at most four full sentences",
             "end every such line with a noun",
             #""task": "the thing to do next""#
         ] {
@@ -1898,7 +1899,7 @@ struct MeetingSummaryServiceTests {
             try joined.result.get().draft.keyPoints.count == 3,
             "a merge that stays in the wrong language joins the partials"
         )
-        try expect(joined.requester.mergeCount() == 2, "never a third merge request")
+        try expect(joined.requester.mergeCount() == 4, "twice for the merge, twice for the overviews alone")
     }
 
     private static func points(_ texts: [String]) -> String {
@@ -2130,7 +2131,7 @@ struct MeetingSummaryServiceTests {
             }
             let result = try await generateThreeChunks(requester)
             let draft = result.draft
-            try expect(requester.mergeCount() == 1, "the merge isn't asked again")
+            try expect(requester.mergeCount() == 2, "the merge isn't asked again, only its overviews")
             try expect(
                 draft.overview.text == "Part 1 overview. Part 2 overview. Part 3 overview.",
                 "the partial overviews follow one another"
@@ -2143,6 +2144,26 @@ struct MeetingSummaryServiceTests {
             try expect(draft.actionItems.count == 1, "a repeated action item is kept once")
             try expect(result.evidenceVerification == .verified, "checked partials stay checked")
         }
+    }
+
+    /// #1066: a long meeting's joined partials get one overview, and keep
+    /// every item.
+    private static func testJoinedPartialsGetOneOverview() async throws {
+        let failed: @Sendable () throws -> String = { throw MeetingSummaryError.invalidResponse(.jsonSchema) }
+        let replies = MeetingSummaryLastNumber()
+        let requester = numberedPartialsRequester {
+            replies.set(replies.value + 1)
+            // The overviews' merge may list items too; they aren't used.
+            return replies.value == 1 ? try failed() : summary(keyPoints: ["From the overviews"])
+        }
+        let draft = try await generateThreeChunks(requester).draft
+        try expect(draft.overview.text == "Merged review", "one overview, not three")
+        try expect(
+            draft.keyPoints.map(\.text) == ["Shared point", "Point 1", "Point 2", "Point 3"],
+            "every partial's points stay"
+        )
+        let prompt = requester.userPrompts().last ?? ""
+        try expect(prompt.contains("Part 3 overview.") && !prompt.contains("Point 3"), "only overviews are sent")
     }
 
     /// Three partials that merge two at a time: when the first of those is cut
@@ -2159,7 +2180,7 @@ struct MeetingSummaryServiceTests {
             )
         ).draft
         try expect(
-            requester.mergedPartialCounts() == [2],
+            requester.mergedPartialCounts().first == 2,
             "the first two of three partials merge first, and one cut-off merge is enough"
         )
         try expect(
