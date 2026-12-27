@@ -1948,7 +1948,8 @@ struct MeetingSummaryServiceTests {
                 tokenBudgeter: LocalAITokenBudgeter(
                     contextWindow: 16_384,
                     tokenCounter: MeetingSummaryRatioTokenCounter()
-                )
+                ),
+                minimumSplitBytes: 1
             ).generate(source: MeetingSummarySource(
                 transcript: transcript,
                 calendar: nil,
@@ -2043,7 +2044,8 @@ struct MeetingSummaryServiceTests {
                 tokenBudgeter: LocalAITokenBudgeter(
                     contextWindow: 16_384,
                     tokenCounter: MeetingSummaryRatioTokenCounter()
-                )
+                ),
+                minimumSplitBytes: 1
             ).generate(source: MeetingSummarySource(
                 transcript: transcript, calendar: nil, languageContext: summaryLanguage
             )).draft
@@ -2266,6 +2268,26 @@ struct MeetingSummaryServiceTests {
         ))
         try expect(parent.isIncomplete && parent.draft.keyPoints.last?.text == "The kept item.", "the part's own items stay")
 
+        // A few sentences aren't split: they are asked for a short answer once.
+        for answers in [false, true] {
+            let short = MeetingSummaryScriptedRequester(
+                extraction: { number in
+                    guard answers, number == 2 else { throw cut }
+                    return partial(number)
+                },
+                merge: { throw cut }
+            )
+            let result = try? await MeetingSummaryGenerator(
+                requester: short,
+                tokenBudgeter: LocalAITokenBudgeter(contextWindow: 16_384, tokenCounter: MeetingSummaryRatioTokenCounter())
+            ).generate(source: MeetingSummarySource(
+                transcript: "Evidence line.\n\nEvidence line.", calendar: nil, languageContext: summaryLanguage
+            ))
+            try expect(short.extractionCount() == 2, "one more request")
+            try expect(short.userPrompts()[1].contains("Keep the answer short"), "for a short answer")
+            try expect(answers ? result?.isIncomplete == false : result == nil, "a whole second answer is a whole summary")
+        }
+
         // Each chunk of a long meeting may be split once, however many there are.
         let count = 20
         let long = try await MeetingSummaryGenerator(
@@ -2278,7 +2300,8 @@ struct MeetingSummaryServiceTests {
                 merge: { throw cut }
             ),
             tokenBudgeter: LocalAITokenBudgeter(contextWindow: 16_384, tokenCounter: MeetingSummaryRatioTokenCounter()),
-            chunker: MeetingSummaryTextChunker(maximumSourceBytes: 32)
+            chunker: MeetingSummaryTextChunker(maximumSourceBytes: 32),
+            minimumSplitBytes: 1
         ).generate(source: MeetingSummarySource(
             transcript: Array(repeating: "Evidence line.\nEvidence line.", count: count).joined(separator: "\n\n"),
             calendar: nil, languageContext: summaryLanguage

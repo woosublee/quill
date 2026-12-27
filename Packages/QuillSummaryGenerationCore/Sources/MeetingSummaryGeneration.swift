@@ -555,7 +555,7 @@ public struct MeetingSummaryGenerator: Sendable {
     /// reply can take as long as the longest answer. A chunk's own first
     /// split is always allowed, so a long meeting's later chunks get theirs.
     private final class SplitAllowance {
-        private var left = 12
+        private var left = 8
         func spend() -> Bool {
             guard left > 0 else { return false }
             left -= 1
@@ -580,22 +580,28 @@ public struct MeetingSummaryGenerator: Sendable {
     private let tokenBudgeter: LocalAITokenBudgeter
     private let chunker: MeetingSummaryTextChunker
     private let joinsPartialsWhenMergeFails: Bool
+    private let minimumSplitBytes: Int
 
     /// - Parameter joinsPartialsWhenMergeFails: when a merge fails, returns
     ///   the partial summaries joined without the model (#1050), and a part
     ///   that can't be read is left out of the summary (#1066). False throws
     ///   `MeetingSummaryMergeFailure` or the part's failure, for an app that
     ///   first redoes the whole summary on a fallback model.
+    /// - Parameter minimumSplitBytes: an unreadable part shorter than this
+    ///   isn't halved. A few sentences can't fill the answer, so less of them
+    ///   doesn't help; the part is only asked for a short answer once.
     public init(
         requester: any MeetingSummaryDraftRequesting,
         tokenBudgeter: LocalAITokenBudgeter,
         chunker: MeetingSummaryTextChunker = MeetingSummaryTextChunker(),
-        joinsPartialsWhenMergeFails: Bool = true
+        joinsPartialsWhenMergeFails: Bool = true,
+        minimumSplitBytes: Int = 600
     ) {
         self.requester = requester
         self.tokenBudgeter = tokenBudgeter
         self.chunker = chunker
         self.joinsPartialsWhenMergeFails = joinsPartialsWhenMergeFails
+        self.minimumSplitBytes = minimumSplitBytes
     }
 
     public func generate(
@@ -802,9 +808,14 @@ public struct MeetingSummaryGenerator: Sendable {
             splitsLeft: Int
         ) async throws -> Extraction {
             try Task.checkCancellation()
-            let pieces = Self.halves(of: text)
-            guard splitsLeft > 0, pieces.count > 1,
-                  splitsLeft == Self.unusableReplySplits || allowance.spend() else {
+            let isWholeChunk = splitsLeft == Self.unusableReplySplits
+            var pieces = text.utf8.count >= minimumSplitBytes ? Self.halves(of: text) : []
+            if pieces.count < 2 {
+                pieces = isWholeChunk
+                    ? [MeetingSummaryTextChunk(index: 0, startOffset: 0, endOffset: text.utf8.count, text: text)]
+                    : []
+            }
+            guard splitsLeft > 0, !pieces.isEmpty, isWholeChunk || allowance.spend() else {
                 return try remains(of: text, unusable)
             }
             var summarizedPieces = Extraction()
