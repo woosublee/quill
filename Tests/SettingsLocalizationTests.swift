@@ -800,7 +800,11 @@ struct SettingsLocalizationTests {
             "The provider returned a response Quill could not use for the summary.":
                 "제공자가 Quill에서 요약에 사용할 수 없는 응답을 보냈어요.",
             "Try Regenerate again. If it continues, check the provider configuration.":
-                "다시 만들기를 시도하세요. 계속되면 제공자 설정을 확인하세요."
+                "다시 만들기를 시도하세요. 계속되면 제공자 설정을 확인하세요.",
+            "The on-device model couldn't make a usable summary.":
+                "기기 안의 모델이 쓸 수 있는 요약을 만들지 못했어요.",
+            "Try Regenerate again. If it continues, choose another model in Meeting Summary settings.":
+                "다시 만들기를 시도하세요. 계속되면 회의 요약 설정에서 다른 모델을 선택하세요."
         ]
 
         for (key, korean) in expected {
