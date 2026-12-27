@@ -9,6 +9,9 @@ public struct MeetingSummaryGenerationResult: Equatable, Sendable {
     public let modelID: String
     public let backendKind: MeetingSummaryBackendKind
     public let evidenceVerification: MeetingSummaryEvidenceVerification
+    /// Part of the meeting couldn't be summarized and isn't in the draft
+    /// (#1066).
+    public let isIncomplete: Bool
     /// The cloud host that produced the summary, set by the service so a
     /// cloud fallback for a local model is recorded with its host (#580).
     public var providerHost: String?
@@ -19,6 +22,7 @@ public struct MeetingSummaryGenerationResult: Equatable, Sendable {
         modelID: String,
         backendKind: MeetingSummaryBackendKind,
         evidenceVerification: MeetingSummaryEvidenceVerification = .verified,
+        isIncomplete: Bool = false,
         providerHost: String? = nil
     ) {
         self.draft = draft
@@ -26,6 +30,7 @@ public struct MeetingSummaryGenerationResult: Equatable, Sendable {
         self.modelID = modelID
         self.backendKind = backendKind
         self.evidenceVerification = evidenceVerification
+        self.isIncomplete = isIncomplete
         self.providerHost = providerHost
     }
 }
@@ -57,6 +62,7 @@ public extension MeetingSummaryGenerationResult {
             modelID: modelID,
             backendKind: backendKind,
             evidenceVerification: isVerified ? evidenceVerification : .unverified,
+            isIncomplete: isIncomplete,
             providerHost: providerHost
         )
     }
@@ -241,6 +247,69 @@ public enum MeetingSummaryStrictDecoder {
         )
     }
 
+    /// The part of an unreadable reply that was written completely: the
+    /// overview and every list item up to the longest point that still
+    /// decodes, for a reply that was cut off or broke further on (#1066).
+    /// Lists that never came are empty. Nil without a complete overview.
+    public static func decodeCompleteItems(
+        _ text: String,
+        unwrapsNestedSourceQuotes: Bool = false
+    ) -> MeetingSummaryDraftContentV2? {
+        for prefix in completePrefixes(of: Array(text.utf8)).reversed() {
+            guard var root = (try? JSONSerialization.jsonObject(with: Data(prefix))) as? [String: Any],
+                  root["overview"] != nil else { continue }
+            for list in ["keyPoints", "decisions", "actionItems", "openQuestions"] where root[list] == nil {
+                root[list] = [Any]()
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: root),
+                  let draft = try? decode(
+                      String(decoding: data, as: UTF8.self),
+                      unwrapsNestedSourceQuotes: unwrapsNestedSourceQuotes
+                  ) else { continue }
+            return draft
+        }
+        return nil
+    }
+
+    /// The text up to each point where a value of the root object, or an
+    /// item of one of its lists, has just closed, with what is still open
+    /// closed after it.
+    private static func completePrefixes(of bytes: [UInt8]) -> [[UInt8]] {
+        guard bytes.first == UInt8(ascii: "{") else { return [] }
+        var prefixes: [[UInt8]] = []
+        var open: [UInt8] = []
+        var inString = false
+        var escaped = false
+        for (index, byte) in bytes.enumerated() {
+            if inString {
+                if escaped {
+                    escaped = false
+                } else if byte == UInt8(ascii: "\\") {
+                    escaped = true
+                } else if byte == UInt8(ascii: "\"") {
+                    inString = false
+                }
+                continue
+            }
+            switch byte {
+            case UInt8(ascii: "\""):
+                inString = true
+            case UInt8(ascii: "{"), UInt8(ascii: "["):
+                open.append(byte)
+            case UInt8(ascii: "}"), UInt8(ascii: "]"):
+                guard open.popLast() != nil, !open.isEmpty else { return prefixes }
+                if open == [UInt8(ascii: "{")] {
+                    prefixes.append(bytes[...index] + [UInt8(ascii: "}")])
+                } else if open == [UInt8(ascii: "{"), UInt8(ascii: "[")] {
+                    prefixes.append(bytes[...index] + [UInt8(ascii: "]"), UInt8(ascii: "}")])
+                }
+            default:
+                break
+            }
+        }
+        return prefixes
+    }
+
     private static func overview(
         _ value: Any?,
         unwrapsNestedSourceQuotes: Bool
@@ -406,6 +475,26 @@ public struct MeetingSummaryDraftReply: Sendable {
     }
 }
 
+/// A reply that was cut off or can't be read, with what was written
+/// completely before that. A requester for a local model may throw it instead
+/// of `cause`; the generator keeps `completeItems` only when asking again
+/// about less doesn't help (#1066).
+public struct MeetingSummaryUnreadableReply: Error {
+    public let cause: MeetingSummaryError
+    public let completeItems: MeetingSummaryDraftContentV2?
+    public let modelID: String
+
+    public init(
+        cause: MeetingSummaryError,
+        completeItems: MeetingSummaryDraftContentV2?,
+        modelID: String
+    ) {
+        self.cause = cause
+        self.completeItems = completeItems
+        self.modelID = modelID
+    }
+}
+
 /// Sends one draft request to a model and decodes its reply with
 /// `MeetingSummaryStrictDecoder`. Each app keeps its own requests, retries,
 /// fallbacks, and what comes before decoding: the request's response format,
@@ -447,6 +536,33 @@ public struct MeetingSummaryGenerator: Sendable {
         let evidenceVerification: MeetingSummaryEvidenceVerification
     }
 
+    /// One chunk's partial summaries, and what of it couldn't be summarized.
+    private struct Extraction {
+        var records: [MergeRecord] = []
+        /// Why something is missing, or nil when nothing is.
+        var missing: MeetingSummaryError?
+        /// How much of the source left nothing at all.
+        var lostBytes = 0
+
+        mutating func append(_ other: Extraction) {
+            records += other.records
+            missing = missing ?? other.missing
+            lostBytes += other.lostBytes
+        }
+    }
+
+    /// How many times one summary may split a piece again. Each unreadable
+    /// reply can take as long as the longest answer. A chunk's own first
+    /// split is always allowed, so a long meeting's later chunks get theirs.
+    private final class SplitAllowance {
+        private var left = 12
+        func spend() -> Bool {
+            guard left > 0 else { return false }
+            left -= 1
+            return true
+        }
+    }
+
     /// A merge failed; `records` are the partials to join instead.
     private struct UnusableMerge: Error {
         let cause: MeetingSummaryError
@@ -466,9 +582,10 @@ public struct MeetingSummaryGenerator: Sendable {
     private let joinsPartialsWhenMergeFails: Bool
 
     /// - Parameter joinsPartialsWhenMergeFails: when a merge fails, returns
-    ///   the partial summaries joined without the model (#1050). False throws
-    ///   `MeetingSummaryMergeFailure`, for an app that first redoes the whole
-    ///   summary on a fallback model.
+    ///   the partial summaries joined without the model (#1050), and a part
+    ///   that can't be read is left out of the summary (#1066). False throws
+    ///   `MeetingSummaryMergeFailure` or the part's failure, for an app that
+    ///   first redoes the whole summary on a fallback model.
     public init(
         requester: any MeetingSummaryDraftRequesting,
         tokenBudgeter: LocalAITokenBudgeter,
@@ -541,14 +658,26 @@ public struct MeetingSummaryGenerator: Sendable {
             transcript: normalizedTranscript,
             calendar: source.calendar
         )
-        var records: [MergeRecord] = []
+        let totalBytes = extractions.reduce(0) { $0 + $1.chunk.text.utf8.count }
+        let allowance = SplitAllowance()
+        var summarized = Extraction()
         for extraction in extractions {
-            records += try await extract(
+            summarized.append(try await extract(
                 extraction,
                 promptLanguage: promptLanguage,
                 outputLanguageCode: languageCode,
-                source: sourceData
-            )
+                source: sourceData,
+                allowance: allowance
+            ))
+            // A summary of less than half the meeting would mislead.
+            if let missing = summarized.missing, summarized.lostBytes * 2 > totalBytes {
+                throw missing
+            }
+        }
+        let records = summarized.records
+        let isIncomplete = summarized.missing != nil
+        guard !records.isEmpty else {
+            throw summarized.missing ?? .invalidInput
         }
 
         let final: DraftResult
@@ -573,21 +702,24 @@ public struct MeetingSummaryGenerator: Sendable {
                 guard joinsPartialsWhenMergeFails else {
                     throw MeetingSummaryMergeFailure(
                         cause: failure.cause,
-                        joinedPartials: generationResult(final)
+                        joinedPartials: generationResult(final, isIncomplete: isIncomplete)
                     )
                 }
             }
         }
-        return generationResult(final)
+        return generationResult(final, isIncomplete: isIncomplete)
     }
 
-    private func generationResult(_ final: DraftResult) -> MeetingSummaryGenerationResult {
+    private func generationResult(
+        _ final: DraftResult, isIncomplete: Bool
+    ) -> MeetingSummaryGenerationResult {
         MeetingSummaryGenerationResult(
             draft: final.draft.withoutItemsInSeveralLists(),
             promptVersion: MeetingSummaryPromptFactory.version,
             modelID: final.modelID,
             backendKind: final.backendKind,
-            evidenceVerification: final.evidenceVerification
+            evidenceVerification: final.evidenceVerification,
+            isIncomplete: isIncomplete
         )
     }
 
@@ -603,24 +735,18 @@ public struct MeetingSummaryGenerator: Sendable {
     ///
     /// A local model answers the same prompt the same way, so a reply that
     /// was cut off or can't be read fails again however often the person
-    /// tries (#1062). Its chunk is halved instead, down to quarters: less
-    /// to say fits the response room. A cloud reply fails as before.
+    /// tries (#1062). Its chunk is halved instead, down to eighths, and the
+    /// pieces are asked for a short answer. What a last piece wrote
+    /// completely is kept, and one with nothing to keep is left out (#1066).
+    /// A cloud reply fails as before.
     private func extract(
         _ extraction: FittedExtraction,
         promptLanguage: String?,
         outputLanguageCode: String,
-        source: SummarySourceData
-    ) async throws -> [MergeRecord] {
-        func record(
-            _ prompt: MeetingSummaryPrompt,
-            budget: LocalAITokenBudget? = nil
-        ) async throws -> (record: MergeRecord, repeatsItself: Bool) {
-            let reply = try await generateDraft(
-                prompt: prompt,
-                role: .summaryExtraction,
-                outputLanguageCode: outputLanguageCode,
-                checkedBudget: budget
-            )
+        source: SummarySourceData,
+        allowance: SplitAllowance
+    ) async throws -> Extraction {
+        func checked(_ reply: DraftResult) throws -> (record: MergeRecord, repeatsItself: Bool) {
             let repaired = try repairAndValidate(
                 reply,
                 outputLanguageCode: outputLanguageCode,
@@ -637,46 +763,96 @@ public struct MeetingSummaryGenerator: Sendable {
             )
         }
 
-        /// Summaries of `text`'s halves, each halved again while its reply
-        /// can't be used and `splitsLeft` allows. No part is left out: when
-        /// one can't be summarized, the whole chunk fails with `cause`.
+        func record(
+            _ prompt: MeetingSummaryPrompt,
+            budget: LocalAITokenBudget? = nil
+        ) async throws -> (record: MergeRecord, repeatsItself: Bool) {
+            try checked(try await generateDraft(
+                prompt: prompt,
+                role: .summaryExtraction,
+                outputLanguageCode: outputLanguageCode,
+                checkedBudget: budget
+            ))
+        }
+
+        /// What an unreadable reply about `text` leaves when it isn't split
+        /// again: the items written completely, or nothing.
+        func remains(of text: String, _ unusable: MeetingSummaryUnreadableReply) throws -> Extraction {
+            guard joinsPartialsWhenMergeFails else { throw unusable.cause }
+            let kept = unusable.completeItems.flatMap { items in
+                try? checked(DraftResult(
+                    draft: items,
+                    modelID: unusable.modelID,
+                    backendKind: requester.backendKind,
+                    evidenceVerification: .verified
+                )).record
+            }
+            return Extraction(
+                records: kept.map { [$0] } ?? [],
+                missing: unusable.cause,
+                lostBytes: kept == nil ? text.utf8.count : 0
+            )
+        }
+
+        /// Summaries of the halves of `text`, whose reply was `unusable`,
+        /// each halved again while its own reply is and `splitsLeft` allows.
         func halves(
             of text: String,
-            cause: MeetingSummaryError,
+            _ unusable: MeetingSummaryUnreadableReply,
             splitsLeft: Int
-        ) async throws -> [MergeRecord] {
+        ) async throws -> Extraction {
             try Task.checkCancellation()
             let pieces = Self.halves(of: text)
-            guard splitsLeft > 0, pieces.count > 1 else { throw cause }
-            var records: [MergeRecord] = []
+            guard splitsLeft > 0, pieces.count > 1,
+                  splitsLeft == Self.unusableReplySplits || allowance.spend() else {
+                return try remains(of: text, unusable)
+            }
+            var summarizedPieces = Extraction()
             for piece in pieces {
                 let prompt = try MeetingSummaryPromptFactory.chunkExtraction(
                     chunk: piece,
                     calendar: source.calendar,
                     outputLanguage: promptLanguage
-                )
+                ).withBrevityReminder()
                 let summarized: (record: MergeRecord, repeatsItself: Bool)
                 do {
                     summarized = try await askingAgainForLanguage(
                         prompt,
                         outputLanguageCode: outputLanguageCode
                     ) { prompt, _ in try await record(prompt) }
-                } catch let error as MeetingSummaryError where Self.isUnusableReply(error) {
-                    records += try await halves(of: piece.text, cause: cause, splitsLeft: splitsLeft - 1)
+                } catch {
+                    guard let unusablePiece = Self.unreadable(error, inPiece: true) else { throw error }
+                    summarizedPieces.append(
+                        try await halves(of: piece.text, unusablePiece, splitsLeft: splitsLeft - 1)
+                    )
                     continue
                 }
                 // A piece that repeats itself left items out, so its halves
                 // join it; its own summary stays when they fail.
-                records.append(summarized.record)
+                summarizedPieces.records.append(summarized.record)
                 guard summarized.repeatsItself, splitsLeft > 1 else { continue }
                 do {
-                    records += try await halves(of: piece.text, cause: cause, splitsLeft: splitsLeft - 1)
+                    var rest = try await halves(
+                        of: piece.text,
+                        MeetingSummaryUnreadableReply(
+                            cause: unusable.cause, completeItems: nil, modelID: unusable.modelID
+                        ),
+                        splitsLeft: splitsLeft - 1
+                    )
+                    // The piece has its own summary, so none of it is lost.
+                    rest.lostBytes = 0
+                    summarizedPieces.append(rest)
                 } catch {
                     try Task.checkCancellation()
                     if Self.isCancellation(error) { throw error }
                 }
             }
-            return records
+            // Less to read didn't help at all, so what the part's own reply
+            // wrote completely is the most there is.
+            if summarizedPieces.records.isEmpty { return try remains(of: text, unusable) }
+            // The part's own failure is the one to report, not a piece's.
+            if summarizedPieces.missing != nil { summarizedPieces.missing = unusable.cause }
+            return summarizedPieces
         }
 
         let whole: (record: MergeRecord, repeatsItself: Bool)
@@ -688,17 +864,19 @@ public struct MeetingSummaryGenerator: Sendable {
                 // The budget was counted without the reminder.
                 try await record(prompt, budget: asksAgain ? nil : extraction.budget)
             }
-        } catch let error as MeetingSummaryError
-            where requester.backendKind == .local && Self.isUnusableReply(error) {
+        } catch {
+            guard let unusable = Self.unreadable(error) else { throw error }
+            guard requester.backendKind == .local else { throw unusable.cause }
             return try await halves(
                 of: extraction.chunk.text,
-                cause: error,
+                unusable,
                 splitsLeft: Self.unusableReplySplits
             )
         }
-        guard whole.repeatsItself else { return [whole.record] }
+        let own = Extraction(records: [whole.record])
+        guard whole.repeatsItself else { return own }
         let pieces = Self.halves(of: extraction.chunk.text)
-        guard pieces.count > 1 else { return [whole.record] }
+        guard pieces.count > 1 else { return own }
         do {
             var records: [MergeRecord] = []
             var pieceRepeatsItself = false
@@ -712,9 +890,9 @@ public struct MeetingSummaryGenerator: Sendable {
                 records.append(summarized.record)
                 pieceRepeatsItself = pieceRepeatsItself || summarized.repeatsItself
             }
-            guard pieceRepeatsItself else { return records }
+            guard pieceRepeatsItself else { return Extraction(records: records) }
             let all = joined([whole.record] + records)
-            return [
+            return Extraction(records: [
                 MergeRecord(
                     draft: MeetingSummaryDraftContentV2(
                         overview: whole.record.draft.overview,
@@ -727,16 +905,20 @@ public struct MeetingSummaryGenerator: Sendable {
                     backendKind: all.backendKind,
                     evidenceVerification: all.evidenceVerification
                 )
-            ]
+            ])
         } catch {
             try Task.checkCancellation()
             if Self.isCancellation(error) { throw error }
-            return [whole.record]
+            // The items its repeats pushed out are still missing.
+            return Extraction(
+                records: own.records,
+                missing: .invalidResponse(.outputTruncated, modelID: whole.record.modelID)
+            )
         }
     }
 
     /// How often a chunk is halved while its reply can't be used.
-    private static let unusableReplySplits = 2
+    private static let unusableReplySplits = 3
 
     private static func halves(of text: String) -> [MeetingSummaryTextChunk] {
         MeetingSummaryTextChunker(maximumSourceBytes: max(1, text.utf8.count / 2))
@@ -785,6 +967,25 @@ public struct MeetingSummaryGenerator: Sendable {
     private static func isUnusableReply(_ error: MeetingSummaryError) -> Bool {
         guard case .invalidResponse(let subtype, _) = error else { return false }
         return subtype == .outputTruncated || subtype == .jsonSchema
+    }
+
+    /// `error` as an unreadable reply, or nil when it is another failure. A
+    /// piece of a chunk that couldn't be read also counts when its reply is
+    /// empty or stays in the wrong language, so it doesn't fail the rest.
+    private static func unreadable(
+        _ error: any Error, inPiece: Bool = false
+    ) -> MeetingSummaryUnreadableReply? {
+        if let reply = error as? MeetingSummaryUnreadableReply { return reply }
+        guard let error = error as? MeetingSummaryError,
+              isUnusableReply(error) || (inPiece && isUselessReply(error)) else { return nil }
+        return MeetingSummaryUnreadableReply(
+            cause: error, completeItems: nil, modelID: error.effectiveModelID(fallback: "")
+        )
+    }
+
+    private static func isUselessReply(_ error: MeetingSummaryError) -> Bool {
+        if case .emptyOutput = error { return true }
+        return isLanguageRefusal(error)
     }
 
     /// Counts each byte-cut chunk's extraction prompt with the token
@@ -984,11 +1185,16 @@ public struct MeetingSummaryGenerator: Sendable {
                 prompt,
                 outputLanguageCode: outputLanguageCode
             ) { prompt, _ in
-                let reply = try await generateDraft(
-                    prompt: prompt,
-                    role: role,
-                    outputLanguageCode: outputLanguageCode
-                )
+                let reply: DraftResult
+                do {
+                    reply = try await generateDraft(
+                        prompt: prompt,
+                        role: role,
+                        outputLanguageCode: outputLanguageCode
+                    )
+                } catch let unreadable as MeetingSummaryUnreadableReply {
+                    throw unreadable.cause
+                }
                 // Before the checks: this reply isn't used, whatever they
                 // would say.
                 guard !reply.draft.repeatsItself else {

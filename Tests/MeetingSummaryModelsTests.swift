@@ -314,6 +314,7 @@ struct MeetingSummaryModelsTests {
         let decoded = try JSONDecoder().decode(MeetingSummaryEnvelope.self, from: legacyJSON)
 
         precondition(decoded.evidenceVerification == nil)
+        precondition(decoded.isIncomplete == nil, "an older summary has nothing marked missing")
         precondition(decoded.effectiveEvidenceVerification == .verified)
     }
 
@@ -326,6 +327,7 @@ struct MeetingSummaryModelsTests {
             modelID: "m",
             backendKind: .local,
             evidenceVerification: .unverified,
+            isIncomplete: true,
             content: MeetingSummaryContent(
                 overview: MeetingSummaryEvidenceText(text: "text", sourceQuotes: ["quote"]),
                 keyPoints: [],
@@ -341,6 +343,7 @@ struct MeetingSummaryModelsTests {
 
         precondition(decoded.evidenceVerification == .unverified)
         precondition(decoded.effectiveEvidenceVerification == .unverified)
+        precondition(decoded.isIncomplete == true)
     }
 
     private static func testNewSummariesUseSchemaVersion4() {

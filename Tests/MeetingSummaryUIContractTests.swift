@@ -492,6 +492,7 @@ struct MeetingSummaryUIContractTests {
             "actionTitleOverride: summaryAction.actionTitleOverride",
             "isSummaryIssueBannerDismissed = true",
             "effectiveEvidenceVerification == .unverified",
+            "isIncomplete: summaryEnvelope.isIncomplete == true",
             // The kinds, order, images, and copy come from the shared table
             // (NoteSummaryNoticeTests pins them).
             "NoteSummaryNotice.notices(",

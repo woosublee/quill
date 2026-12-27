@@ -12372,6 +12372,54 @@
         }
       }
     },
+    "Part of this meeting is missing from the new summary.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of this meeting is missing from the new summary."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 요약에는 회의 내용 일부가 빠져 있어요."
+          }
+        }
+      }
+    },
+    "Part of this meeting could not be summarized.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of this meeting could not be summarized."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 내용은 요약하지 못했어요."
+          }
+        }
+      }
+    },
+    "Check the transcript for anything that is missing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the transcript for anything that is missing."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빠진 내용이 있는지 전사문을 확인해 보세요."
+          }
+        }
+      }
+    },
     "Some evidence could not be verified.": {
       "localizations": {
         "en": {

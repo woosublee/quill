@@ -66,6 +66,8 @@ struct MeetingSummaryServiceTests {
         try await testMergeThatRepeatsItselfJoinsThePartialSummaries()
         try await testChunkThatRepeatsItselfIsSplitOnce()
         try await testLocalChunkWithAnUnusableReplyIsHalved()
+        try await testUnreadablePartsAreLeftOutAndMarked()
+        try testCompleteItemsOfAnUnreadableReplyAreRead()
         try testLocalSummaryFailureDoesNotBlameAProvider()
         try await testUnreadableMergeJoinsThePartialSummaries()
         try await testUnreadableIntermediateMergeJoinsEveryPartial()
@@ -1937,11 +1939,11 @@ struct MeetingSummaryServiceTests {
         func run(
             transcript: String,
             _ extraction: @escaping @Sendable (Int) throws -> String
-        ) async throws -> (points: [String], extractions: Int, merges: Int) {
+        ) async throws -> (points: [String], extractions: Int, merges: Int, isIncomplete: Bool) {
             let requester = MeetingSummaryScriptedRequester(extraction: extraction) {
                 throw MeetingSummaryError.invalidResponse(.outputTruncated)
             }
-            let draft = try await MeetingSummaryGenerator(
+            let result = try await MeetingSummaryGenerator(
                 requester: requester,
                 tokenBudgeter: LocalAITokenBudgeter(
                     contextWindow: 16_384,
@@ -1951,8 +1953,10 @@ struct MeetingSummaryServiceTests {
                 transcript: transcript,
                 calendar: nil,
                 languageContext: summaryLanguage
-            )).draft
-            return (draft.keyPoints.map(\.text), requester.extractionCount(), requester.mergeCount())
+            ))
+            return (
+                result.draft.keyPoints.map(\.text), requester.extractionCount(), requester.mergeCount(), result.isIncomplete
+            )
         }
         let two = "Evidence line.\n\nEvidence line."
         let loop = summary(keyPoints: [venue, venue, venue, venue])
@@ -1962,6 +1966,7 @@ struct MeetingSummaryServiceTests {
         }
         try expect(split.points == ["The team reviewed piece 2.", "The team reviewed piece 3."], "the pieces replace the looping chunk")
         try expect(split.extractions == 3 && split.merges == 1, "one split, then a merge")
+        try expect(!split.isIncomplete, "the pieces cover the whole chunk")
 
         // Both pieces repeat the venue: the chunk's budget item stays, and
         // the pieces' own items join it.
@@ -1996,6 +2001,7 @@ struct MeetingSummaryServiceTests {
                 return number == 1 ? chunkLoop : summary(keyPoints: ["The team reviewed piece 2."])
             }
             try expect(result.points == [venue, budget], "\(failure) in a piece keeps the chunk's own summary")
+            try expect(result.isIncomplete, "and says that the repeats pushed something out")
         }
 
         // A cancellation still ends the summary, also when the request
@@ -2023,7 +2029,7 @@ struct MeetingSummaryServiceTests {
     }
 
     /// A local model gives the same cut-off reply every time, so the chunk is
-    /// halved, twice at most, and no part is left out silently.
+    /// halved, three times at most.
     private static func testLocalChunkWithAnUnusableReplyIsHalved() async throws {
         func run(
             _ transcript: String,
@@ -2090,7 +2096,8 @@ struct MeetingSummaryServiceTests {
             throw MeetingSummaryServiceTestFailure("a part that can't be summarized should fail the summary")
         } catch MeetingSummaryError.invalidResponse(let subtype, _) {
             try expect(subtype == .outputTruncated, "the chunk's own failure is reported")
-            try expect(attempts.value == 3, "the chunk, a half, and a quarter")
+            // More than half the meeting is gone before the last piece.
+            try expect(attempts.value > 4, "the chunk is split down to eighths")
         }
 
         // A failure that halving can't help with ends at once.
@@ -2197,21 +2204,123 @@ struct MeetingSummaryServiceTests {
             }
             throw MeetingSummaryServiceTestFailure("\(failure) in a merge should fail the summary")
         }
-        // A chunk that can't be read leaves part of the meeting out.
-        let requester = MeetingSummaryScriptedRequester(
-            extraction: { number in
-                guard number < 3 else { throw MeetingSummaryError.invalidResponse(.outputTruncated) }
-                return partial(number)
-            },
-            merge: { mergedJSON }
-        )
-        do {
-            _ = try await generateThreeChunks(requester)
-        } catch MeetingSummaryError.invalidResponse(.outputTruncated, _) {
-            try expect(requester.mergeCount() == 0, "nothing is merged after a cut-off chunk")
-            return
+    }
+
+    /// #1066: one part that can't be read doesn't fail the rest. What it
+    /// wrote completely is kept, and the summary says something is missing.
+    private static func testUnreadablePartsAreLeftOutAndMarked() async throws {
+        let cut = MeetingSummaryError.invalidResponse(.outputTruncated)
+        func requester(from first: Int, _ failure: any Error) -> MeetingSummaryScriptedRequester {
+            MeetingSummaryScriptedRequester(
+                extraction: { number in
+                    guard number < first else { throw failure }
+                    return partial(number)
+                },
+                merge: { throw cut }
+            )
         }
-        throw MeetingSummaryServiceTestFailure("a cut-off chunk should fail the summary")
+        // The last of three chunks never gives a readable reply.
+        let lost = requester(from: 3, cut)
+        let result = try await generateThreeChunks(lost)
+        try expect(result.isIncomplete, "a left-out part is marked")
+        try expect(
+            result.draft.keyPoints.map(\.text) == ["Shared point", "Point 1", "Point 2"],
+            "the other parts stay"
+        )
+        let prompts = lost.userPrompts().filter { !$0.contains("validatedPartials") }
+        try expect(!prompts[2].contains("Keep the answer short"), "the first request is unchanged")
+        try expect(
+            prompts.count > 3 && prompts.dropFirst(3).allSatisfy { $0.contains("Keep the answer short: at most 5 items") },
+            "pieces ask for a short answer"
+        )
+
+        let items = MeetingSummaryStrictDecoder.decodeCompleteItems(
+            #"{"overview":{"text":"Kept overview.","sourceQuotes":["Evidence line."]},"keyPoints":[{"text":"The kept item.","sourceQuote":null},{"text":"The cut"#
+        )
+        let salvaged = try await generateThreeChunks(requester(from: 3, MeetingSummaryUnreadableReply(
+            cause: cut, completeItems: items, modelID: "local"
+        )))
+        try expect(salvaged.isIncomplete, "a partly read part is marked too")
+        try expect(
+            salvaged.draft.keyPoints.map(\.text) == ["Shared point", "Point 1", "Point 2", "The kept item."],
+            "what was written completely stays"
+        )
+
+        // Mostly missing is a failure, with the reason the part gave.
+        for failure in [cut, MeetingSummaryUnreadableReply(cause: cut, completeItems: nil, modelID: "local")] as [any Error] {
+            do {
+                _ = try await generateThreeChunks(requester(from: 2, failure))
+                throw MeetingSummaryServiceTestFailure("a summary of a third of the meeting should fail")
+            } catch MeetingSummaryError.invalidResponse(.outputTruncated, _) {}
+        }
+
+        // Pieces that leave nothing give way to what the part itself wrote.
+        let parent = try await generateThreeChunks(MeetingSummaryScriptedRequester(
+            extraction: { number in
+                guard number >= 3 else { return partial(number) }
+                throw number == 3
+                    ? MeetingSummaryUnreadableReply(cause: cut, completeItems: items, modelID: "local")
+                    : cut
+            },
+            merge: { throw cut }
+        ))
+        try expect(parent.isIncomplete && parent.draft.keyPoints.last?.text == "The kept item.", "the part's own items stay")
+
+        // Each chunk of a long meeting may be split once, however many there are.
+        let count = 20
+        let long = try await MeetingSummaryGenerator(
+            requester: MeetingSummaryScriptedRequester(
+                extraction: { number in
+                    // Every chunk is cut off, and its pieces are fine.
+                    guard number % 3 != 1 else { throw cut }
+                    return partial(number)
+                },
+                merge: { throw cut }
+            ),
+            tokenBudgeter: LocalAITokenBudgeter(contextWindow: 16_384, tokenCounter: MeetingSummaryRatioTokenCounter()),
+            chunker: MeetingSummaryTextChunker(maximumSourceBytes: 32)
+        ).generate(source: MeetingSummarySource(
+            transcript: Array(repeating: "Evidence line.\nEvidence line.", count: count).joined(separator: "\n\n"),
+            calendar: nil, languageContext: summaryLanguage
+        ))
+        try expect(!long.isIncomplete, "nothing is missing after one split each")
+        try expect(long.draft.keyPoints.count == 1 + count * 2, "both pieces of every chunk stay")
+
+        let whole = try await generateThreeChunks(requester(from: 4, cut))
+        try expect(!whole.isIncomplete, "a cut-off merge loses nothing")
+
+        // A piece that stays empty or in the wrong language is left out too.
+        for failure in [MeetingSummaryError.emptyOutput(), .outputRejected(.languageMismatch)] {
+            let result = try await generateThreeChunks(MeetingSummaryScriptedRequester(
+                extraction: { number in
+                    guard number < 3 else { throw number == 3 ? cut : failure }
+                    return partial(number)
+                },
+                merge: { throw cut }
+            ))
+            try expect(result.isIncomplete, "\(failure) in a piece doesn't fail the rest")
+        }
+    }
+
+    private static func testCompleteItemsOfAnUnreadableReplyAreRead() throws {
+        func read(_ text: String) -> MeetingSummaryDraftContentV2? {
+            MeetingSummaryStrictDecoder.decodeCompleteItems(text)
+        }
+        let head = #"{"overview":{"text":"Talked it over.","sourceQuotes":["a {quote}]"]},"keyPoints":[{"text":"First","sourceQuote":"x"},{"text":"Second \"named\"","sourceQuote":null}"#
+        let overviewOnly = read(#"{"overview":{"text":"Talked it over.","sourceQuotes":[]},"keyPoints":[{"te"#)
+        try expect(overviewOnly?.overview.text == "Talked it over." && overviewOnly?.keyPoints.isEmpty == true, "an overview alone")
+        for tail in ["", ",", #",{"text":"Thi"#, #"],"decisions":[{"text":"#, #",{"text":"","sourceQuote":null}],"decisions":[]"#] {
+            let draft = read(head + tail)
+            try expect(draft?.keyPoints.map(\.text) == ["First", "Second \"named\""], "both items before \(tail)")
+            try expect(draft?.overview.sourceQuotes == ["a {quote}]"], "brackets inside text aren't structure")
+        }
+        // A quotation mark left open breaks everything after it.
+        let broken = read(head + #"],"decisions":[],"actionItems":[{"task":"Call","owner":null,"dueDate":null,"sourceQuote":null},{"task":"Send","owner": "null,"dueDate":null,"sourceQuote":"x"},{"task":"Later","owner":null,"dueDate":null,"sourceQuote":null}],"openQuestions":[]}"#)
+        try expect(broken?.actionItems.map(\.task) == ["Call"], "items before the broken one")
+        try expect(broken?.keyPoints.count == 2, "earlier lists stay whole")
+        for text in ["", "Sorry, I can't.", #"{"overview":{"text":"Half"#, #"{"keyPoints":[{"text":"a","sourceQuote":null}],"#] {
+            try expect(read(text) == nil, "nothing to keep in \(text)")
+        }
     }
 
     /// A chosen fallback first redoes the whole summary after a failed merge;

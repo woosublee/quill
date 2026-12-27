@@ -14,6 +14,17 @@ public struct MeetingSummaryPrompt: Equatable, Sendable {
         self.user = user
     }
 
+    /// The same request with a short answer asked for after everything else,
+    /// for a part whose reply couldn't be read (#1066).
+    func withBrevityReminder() -> MeetingSummaryPrompt {
+        MeetingSummaryPrompt(
+            system: system,
+            user: user + "\n\nKeep the answer short: at most \(Self.briefListItemLimit) items in each list, each source quote only the few exact words that prove the item, and nothing written twice. Then close the JSON object and stop."
+        )
+    }
+
+    private static let briefListItemLimit = 5
+
     /// The same request with the language named after everything else.
     func withLanguageReminder(_ language: String) -> MeetingSummaryPrompt {
         MeetingSummaryPrompt(
