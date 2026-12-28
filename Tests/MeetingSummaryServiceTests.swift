@@ -76,6 +76,7 @@ struct MeetingSummaryServiceTests {
         try await testOtherMergeFailuresStillFail()
         try await testFailedMergeUsesTheFallbackThenThePartials()
         try testMergePromptUsesSummaryResponseShape()
+        try await testMergeCopiesTagsInsteadOfQuotes()
         try await testLocalSchemaKeepsHanOutOfProseUnlessTheLanguageWritesIt()
         try testUserIssueMapsToSummaryDomainCodes()
         try testInvalidResponseUsesSafeResponseEnvelopeSubtype()
@@ -2514,6 +2515,47 @@ struct MeetingSummaryServiceTests {
                 return try successResponse(request: request, content: largeEvidenceJSON)
             }
         )
+    }
+
+    /// #1068: a merge sees short tags where the source quotes were, and the
+    /// summary still gets the exact quotes.
+    private static func testMergeCopiesTagsInsteadOfQuotes() async throws {
+        let quotes = ["The hall opens at nine.", "Minsu brings forty chairs.", "Posters cost thirty dollars."]
+        for tagged in [true, false] {
+            let requester = MeetingSummaryScriptedRequester(
+                extraction: { number in
+                    summary(keyPoints: ["Point \(number)"])
+                        .replacingOccurrences(of: "Evidence line.", with: quotes[number - 1])
+                },
+                merge: {
+                    // The second quote, a tag never given, and a quote's own words.
+                    let points = [("Chairs", "s2"), ("Unknown", "s99"), ("Posters", quotes[2])]
+                        .map { #"{"text":"\#($0.0)","sourceQuote":"\#($0.1)"}"# }.joined(separator: ",")
+                    return #"{"overview":{"text":"Merged review","sourceQuotes":["s1"]},"keyPoints":[\#(points)],"decisions":[],"actionItems":[],"openQuestions":[]}"#
+                }
+            )
+            let result = try? await MeetingSummaryGenerator(
+                requester: requester,
+                tokenBudgeter: LocalAITokenBudgeter(contextWindow: 100_000, tokenCounter: MeetingSummaryPartialTokenCounter()),
+                chunker: MeetingSummaryTextChunker(maximumSourceBytes: 32),
+                tagsQuotesInMerges: tagged
+            ).generate(source: MeetingSummarySource(
+                transcript: quotes.joined(separator: "\n"),
+                calendar: nil,
+                languageContext: .init(requestedOutputLanguage: "", appliedLanguageCode: "en", resolutionSource: .configured)
+            ))
+            let prompt = requester.userPrompts().last ?? ""
+            try expect(requester.mergeCount() == 1, "three partials merge at once")
+            try expect(quotes.allSatisfy { prompt.contains($0) != tagged }, "quotes are sent only without tags")
+            try expect(prompt.contains(#""sourceQuote":"s3""#) == tagged, "each quote has its own tag")
+            guard tagged else { continue }
+            guard let draft = result?.draft else { throw MeetingSummaryServiceTestFailure("no tagged summary") }
+            try expect(draft.overview.sourceQuotes == [quotes[0]], "the overview's tag becomes its quote")
+            try expect(
+                draft.keyPoints.map(\.sourceQuote) == [quotes[1], nil, quotes[2]],
+                "a tag becomes its quote, an unknown one is dropped, and exact words stay"
+            )
+        }
     }
 
     /// A model copies the partials' shape, so they carry every response
