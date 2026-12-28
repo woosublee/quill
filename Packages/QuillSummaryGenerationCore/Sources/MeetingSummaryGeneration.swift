@@ -581,7 +581,7 @@ public struct MeetingSummaryGenerator: Sendable {
     private let chunker: MeetingSummaryTextChunker
     private let joinsPartialsWhenMergeFails: Bool
     private let minimumSplitBytes: Int
-    private let tagsQuotesInMerges: Bool
+    private let mergesOnlyOverviews: Bool
 
     /// - Parameter joinsPartialsWhenMergeFails: when a merge fails, returns
     ///   the partial summaries joined without the model (#1050), and a part
@@ -591,22 +591,23 @@ public struct MeetingSummaryGenerator: Sendable {
     /// - Parameter minimumSplitBytes: an unreadable part shorter than this
     ///   isn't halved. A few sentences can't fill the answer, so less of them
     ///   doesn't help; the part is only asked for a short answer once.
-    /// - Parameter tagsQuotesInMerges: a merge copies short tags instead of
-    ///   whole source quotes (#1068), for a model that writes slowly.
+    /// - Parameter mergesOnlyOverviews: joins the partial summaries' items
+    ///   without the model and asks it only for one overview (#1068), for a
+    ///   small model that writes slowly and leaves items out when it merges.
     public init(
         requester: any MeetingSummaryDraftRequesting,
         tokenBudgeter: LocalAITokenBudgeter,
         chunker: MeetingSummaryTextChunker = MeetingSummaryTextChunker(),
         joinsPartialsWhenMergeFails: Bool = true,
         minimumSplitBytes: Int = 600,
-        tagsQuotesInMerges: Bool = false
+        mergesOnlyOverviews: Bool = false
     ) {
         self.requester = requester
         self.tokenBudgeter = tokenBudgeter
         self.chunker = chunker
         self.joinsPartialsWhenMergeFails = joinsPartialsWhenMergeFails
         self.minimumSplitBytes = minimumSplitBytes
-        self.tagsQuotesInMerges = tagsQuotesInMerges
+        self.mergesOnlyOverviews = mergesOnlyOverviews
     }
 
     public func generate(
@@ -698,6 +699,20 @@ public struct MeetingSummaryGenerator: Sendable {
                 modelID: only.modelID,
                 backendKind: only.backendKind,
                 evidenceVerification: only.evidenceVerification
+            )
+        } else if mergesOnlyOverviews {
+            let whole = try await withOneOverview(
+                joined(records),
+                of: records,
+                promptLanguage: promptLanguage,
+                outputLanguageCode: languageCode,
+                source: sourceData
+            )
+            final = DraftResult(
+                draft: whole.draft.withoutRestatedItems(in: normalizedTranscript),
+                modelID: whole.modelID,
+                backendKind: whole.backendKind,
+                evidenceVerification: whole.evidenceVerification
             )
         } else {
             do {
@@ -1108,7 +1123,6 @@ public struct MeetingSummaryGenerator: Sendable {
             ) {
                 let final = try await mergedDraft(
                     prompt: finalPrompt,
-                    partials: allDrafts,
                     role: finalRole,
                     outputLanguageCode: outputLanguageCode,
                     source: source,
@@ -1158,7 +1172,6 @@ public struct MeetingSummaryGenerator: Sendable {
                 // here joins everything that is left too.
                 let result = try await mergedDraft(
                     prompt: prompt,
-                    partials: inputs,
                     role: batchRole,
                     outputLanguageCode: outputLanguageCode,
                     source: source,
@@ -1198,19 +1211,17 @@ public struct MeetingSummaryGenerator: Sendable {
     /// real items out, and the partials are in the right language.
     private func mergedDraft(
         prompt: MeetingSummaryPrompt,
-        partials: [MeetingSummaryDraftContentV2],
         role: LocalAITokenBudgetRole,
         outputLanguageCode: String,
         source: SummarySourceData,
         unmerged: @autoclosure () -> [MergeRecord]
     ) async throws -> DraftResult {
-        let tags = tagsQuotesInMerges ? MeetingSummaryQuoteTags(partials) : nil
         do {
             return try await askingAgainForLanguage(
                 prompt,
                 outputLanguageCode: outputLanguageCode
             ) { prompt, _ in
-                var reply: DraftResult
+                let reply: DraftResult
                 do {
                     reply = try await generateDraft(
                         prompt: prompt,
@@ -1219,14 +1230,6 @@ public struct MeetingSummaryGenerator: Sendable {
                     )
                 } catch let unreadable as MeetingSummaryUnreadableReply {
                     throw unreadable.cause
-                }
-                if let tags {
-                    reply = DraftResult(
-                        draft: tags.restored(reply.draft),
-                        modelID: reply.modelID,
-                        backendKind: reply.backendKind,
-                        evidenceVerification: reply.evidenceVerification
-                    )
                 }
                 // Before the checks: this reply isn't used, whatever they
                 // would say.
@@ -1257,7 +1260,7 @@ public struct MeetingSummaryGenerator: Sendable {
         try MeetingSummaryPromptFactory.merge(
             validatedPartials: partials,
             outputLanguage: language,
-            tagsQuotes: tagsQuotesInMerges
+            onlyOverviews: mergesOnlyOverviews
         )
     }
 
@@ -1286,7 +1289,7 @@ public struct MeetingSummaryGenerator: Sendable {
         outputLanguageCode: String,
         source: SummarySourceData
     ) async throws -> DraftResult {
-        guard records.count > 2 else { return whole }
+        guard records.count > 2 || mergesOnlyOverviews else { return whole }
         let merged: DraftResult
         do {
             merged = try await merge(
@@ -1322,7 +1325,10 @@ public struct MeetingSummaryGenerator: Sendable {
             backendKind: whole.backendKind,
             // The reply's own verdict also covers the lists that aren't used;
             // an overview left without a checked quote is what counts.
-            evidenceVerification: merged.draft.overview.sourceQuotes.isEmpty
+            // A reply asked only for an overview has no such lists.
+            evidenceVerification: mergesOnlyOverviews
+                ? combinedVerification(whole.evidenceVerification, [merged.evidenceVerification])
+                : merged.draft.overview.sourceQuotes.isEmpty
                 ? .unverified
                 : whole.evidenceVerification
         )
