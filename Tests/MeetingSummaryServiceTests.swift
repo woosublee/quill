@@ -2529,7 +2529,7 @@ struct MeetingSummaryServiceTests {
                 },
                 merge: {
                     // The second quote, a tag never given, and a quote's own words.
-                    let points = [("Chairs", "s2"), ("Unknown", "s99"), ("Posters", quotes[2])]
+                    let points = [("Chairs", "s2"), ("Unknown", "s99"), ("Posters", quotes[2]), ("Both", "[s99, S3]")]
                         .map { #"{"text":"\#($0.0)","sourceQuote":"\#($0.1)"}"# }.joined(separator: ",")
                     return #"{"overview":{"text":"Merged review","sourceQuotes":["s1"]},"keyPoints":[\#(points)],"decisions":[],"actionItems":[],"openQuestions":[]}"#
                 }
@@ -2552,8 +2552,8 @@ struct MeetingSummaryServiceTests {
             guard let draft = result?.draft else { throw MeetingSummaryServiceTestFailure("no tagged summary") }
             try expect(draft.overview.sourceQuotes == [quotes[0]], "the overview's tag becomes its quote")
             try expect(
-                draft.keyPoints.map(\.sourceQuote) == [quotes[1], nil, quotes[2]],
-                "a tag becomes its quote, an unknown one is dropped, and exact words stay"
+                draft.keyPoints.map(\.sourceQuote) == [quotes[1], nil, quotes[2], quotes[2]],
+                "a tag becomes its quote however it is written, an unknown one is dropped, and exact words stay"
             )
         }
     }

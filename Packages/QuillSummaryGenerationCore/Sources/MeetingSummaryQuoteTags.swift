@@ -21,24 +21,29 @@ struct MeetingSummaryQuoteTags {
         draft.changingSourceQuotes { tags[$0] }
     }
 
-    /// The reply with its quotes back. A tag that was never given proves
-    /// nothing and is dropped. Anything else stays for the evidence check: a
+    /// The reply with its quotes back. Tags that were never given prove
+    /// nothing and are dropped. Anything else stays for the evidence check: a
     /// model may write the words themselves.
     func restored(_ draft: MeetingSummaryDraftContentV2) -> MeetingSummaryDraftContentV2 {
         draft.changingSourceQuotes { text in
-            guard let number = Self.number(of: text) else { return text }
-            return quotes.indices.contains(number - 1) ? quotes[number - 1] : nil
+            guard let numbers = Self.numbers(in: text) else { return text }
+            return numbers.first { quotes.indices.contains($0 - 1) }.map { quotes[$0 - 1] }
         }
     }
 
-    private static func number(of text: String) -> Int? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.first == "s" else { return nil }
-        let digits = text.dropFirst()
-        guard !digits.isEmpty, digits.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else {
-            return nil
+    /// The numbers of a text that is only tags: a small model also writes
+    /// `s1, s3` or `[s2]`. Nil for any other text.
+    private static func numbers(in text: String) -> [Int]? {
+        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }
+        guard !words.isEmpty else { return nil }
+        var numbers: [Int] = []
+        for word in words {
+            let digits = word.dropFirst()
+            guard word.first == "s", !digits.isEmpty,
+                  digits.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else { return nil }
+            numbers.append(Int(digits) ?? 0)
         }
-        return Int(digits) ?? 0
+        return numbers
     }
 }
 
