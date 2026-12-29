@@ -159,6 +159,12 @@ public struct PostProcessingOutputValidator {
         ) {
             return .failure(.promptLeak)
         }
+        // A reply that only repeats itself has left the rest out, like an empty
+        // one. A transcript that already repeats itself may stay as it is.
+        if RepeatedText.collapsed(trimmedOutput) != nil,
+           RepeatedText.collapsed(source) == nil || Self.proseCharacterCount(in: trimmedOutput) > Self.proseCharacterCount(in: source) {
+            return .failure(.nonFillerEmpty)
+        }
 
         // A misheard form the user asked to correct (for example
         // `quill_app -> Quill`) is meant to change, so that exact atom isn't

@@ -28,7 +28,99 @@ struct PostProcessingOutputValidatorTests {
         try testNumbersWrittenAnotherWayAreTheSame()
         try testVocabularyCaseFollowsTheSource()
         try testKoreanUnitsJoinTheirNumbers()
+        try testRepeatingReplyIsRejected()
+        try testRepeatedPhraseIsKeptOnce()
+        try testEveryStoppedReplyIsCollapsed()
+        try testTranscriptionPieceReply()
         print("PostProcessingOutputValidatorTests passed")
+    }
+
+    /// A small model can lose its way and write the same words to its limit
+    /// (#1073). Such a reply isn't the note's text.
+    private static func testRepeatingReplyIsRejected() throws {
+        let source = "합성 첫말이고 그다음에는 내일 회의 준비를 하자고 했어요"
+        let repeating = "합성 첫말이고 " + String(repeating: "같은 합성 말. ", count: 60)
+        func validate(_ source: String, _ output: String) -> Result<String, AIValidationFailure> {
+            PostProcessingOutputValidator().validate(source: source, output: output, outputLanguage: "", vocabulary: [])
+        }
+        try expectFailure(validate(source, repeating), equals: .nonFillerEmpty)
+        // A transcript that repeats itself already may come back as it was, but not longer.
+        guard case .success = validate(repeating, repeating) else { throw Mismatch("a repeating transcript stays") }
+        try expectFailure(validate(repeating, repeating + repeating), equals: .nonFillerEmpty)
+        // Punctuation the cleanup added doesn't make it longer.
+        let chant = Array(repeating: "합성구호", count: 60)
+        guard case .success = validate(chant.joined(separator: " "), chant.joined(separator: ", ")) else {
+            throw Mismatch("a cleaned chant stays")
+        }
+    }
+
+    private struct Mismatch: Error { init(_ message: String) { print(message) } }
+
+    private static func expect<T: Equatable>(_ value: T, _ expected: T, _ message: String) throws {
+        guard value == expected else { throw Mismatch("\(message): \(value) instead of \(expected)") }
+    }
+
+    private static func testRepeatedPhraseIsKeptOnce() throws {
+        func collapsed(_ unit: String, after start: String = "") -> String? {
+            RepeatedText.collapsed((start + String(repeating: unit, count: 60)).trimmingCharacters(in: .whitespaces))
+        }
+        try expect(collapsed("같은 합성 말. "), "같은 합성 말.", "only repeats")
+        try expect(collapsed("같은 합성 말. ", after: "합성 첫말. "), "합성 첫말. 같은 합성 말.", "shared ending")
+        try expect(collapsed("첫 문장이에요. 둘째 문장이에요. "), "첫 문장이에요. 둘째 문장이에요.", "two sentences")
+        try expect(collapsed("값은 3.5 정도 "), "값은 3.5 정도", "a decimal point isn't a sentence end")
+        try expect(RepeatedText.collapsed("합성 값 50" + String(repeating: "4", count: 500)), "합성 값 504", "digits")
+        try expect(RepeatedText.collapsed(Array(repeating: "네.", count: 20).joined(separator: " ")), nil, "said a few times")
+        try expect(RepeatedText.collapsed((0..<60).map { "합성 문장 \($0)번. " }.joined()), nil, "different sentences")
+        try expect(RepeatedText.collapsed(""), nil, "empty")
+    }
+
+    /// A reply stopped for repeating must never pass for a whole one.
+    private static func testEveryStoppedReplyIsCollapsed() throws {
+        let words = ["합성", "말", "가나다라", "12", "네,", "좋아요."]
+        var stopped = 0
+        for length in 1...40 {
+            for gap in [" ", "\n", ".\n\n", ""] {
+                for start in ["", "합성 첫말. "] {
+                    let unit = Array((0..<length).map { words[$0 * $0 % words.count] + ($0 % 3 == 0 ? " " : "") }.joined() + gap)
+                    var detector = RepeatedTailDetector(), text = start
+                    _ = detector.append(start)
+                    guard (0..<unit.count * 12 + 450).contains(where: {
+                        let next = String(unit[$0 % unit.count])
+                        text += next
+                        return detector.append(next)
+                    }) else { continue }
+                    stopped += 1
+                    guard RepeatedText.collapsed(text.trimmingCharacters(in: .whitespacesAndNewlines)) != nil else {
+                        throw Mismatch("a stopped reply wasn't collapsed: \(String(unit))")
+                    }
+                }
+            }
+        }
+        guard stopped > 200 else { throw Mismatch("only \(stopped) replies were stopped") }
+    }
+
+    private static func testTranscriptionPieceReply() throws {
+        let whole = TranscriptionPieceReply(text: "합성 전사", hitLimit: false)
+        try expect(whole.shouldSplit(depth: 0, frameCount: 480_000), false, "a whole reply")
+        let cut = TranscriptionPieceReply(text: "합성 전사", hitLimit: true)
+        try expect((0...2).map { cut.shouldSplit(depth: $0, frameCount: 480_000) }, [true, true, false], "two splits at most")
+        try expect(cut.shouldSplit(depth: 0, frameCount: 1), false, "one frame")
+        let repeating = TranscriptionPieceReply(text: String(repeating: "같은 합성 말. ", count: 60), hitLimit: false)
+        try expect(repeating.isIncomplete, true, "a repeat under the limit")
+        try expect(repeating.text, "같은 합성 말.", "kept once")
+        let blank = TranscriptionPieceReply(text: "합성 첫말" + String(repeating: "\n", count: 500), hitLimit: false)
+        try expect(blank.isIncomplete, true, "endless blank lines")
+        try expect(blank.text, "합성 첫말", "the text before them")
+
+        let instruction = "The input speech language is Korean. Transcribe the speech as it is. Return only the text."
+        try expect(
+            TranscriptionPieceReply(text: "합성 앞말. \(instruction) 합성 뒷말.", hitLimit: false, instruction: instruction).text,
+            "합성 앞말. 합성 뒷말.", "the echoed instruction"
+        )
+        try expect(
+            TranscriptionPieceReply(text: "Return only the text.", hitLimit: false, instruction: instruction).text,
+            "Return only the text.", "a short sentence someone may say"
+        )
     }
 
     /// A heard form the user asked to correct (even identifier-like) may be

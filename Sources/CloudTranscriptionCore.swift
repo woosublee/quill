@@ -1,4 +1,5 @@
 import Foundation
+import QuillAITextCore
 import QuillAudioFormatCore
 import QuillProviderCore
 
@@ -138,8 +139,6 @@ actor InMemoryCloudTranscriptionCheckpointStore: CloudTranscriptionCheckpointSto
 }
 
 struct CloudTranscriptionCore: Sendable {
-    static let maximumTruncationSplitDepth = 2
-
     let configuration: CloudTranscriptionConfiguration
     let materializer: CloudTranscriptionChunkMaterializer
     let retryPolicy: CloudTranscriptionRetryPolicy
@@ -328,12 +327,20 @@ struct CloudTranscriptionCore: Sendable {
                 maximum: configuration.maximumAttemptTimeoutSeconds
             )
             return try await request(materialized.fileURL, timeout)
-        } catch is TranscriptionChunkTruncatedFailure
-            where depth < Self.maximumTruncationSplitDepth
-                && chunk.endFrame - chunk.startFrame >= 2 {
+        } catch let failure as TranscriptionChunkTruncatedFailure {
+            let frameCount = chunk.endFrame - chunk.startFrame
+            guard depth < TranscriptionPieceReply.maximumSplitDepth, frameCount >= 2 else {
+                // Keeps what was heard rather than losing the whole transcript.
+                guard let partial = failure.partialText else { throw failure }
+                return partial
+            }
             // Halves are requested in order and joined into this chunk's one
             // result; they are not checkpointed or reported as progress.
-            let middle = chunk.startFrame + (chunk.endFrame - chunk.startFrame) / 2
+            let middle = (try? CanonicalPCM16WAV.quietMiddle(
+                at: sourceURL,
+                layout: sourceLayout,
+                frames: chunk.startFrame..<chunk.endFrame
+            )) ?? chunk.startFrame + frameCount / 2
             var parts: [String] = []
             for (start, end) in [(chunk.startFrame, middle), (middle, chunk.endFrame)] {
                 let half = CloudTranscriptionChunk(
@@ -353,7 +360,7 @@ struct CloudTranscriptionCore: Sendable {
                     request: request
                 )))
             }
-            return parts.filter { !$0.isEmpty }.joined(separator: " ")
+            return TranscriptionPieceReply.joined(parts)
         }
     }
 

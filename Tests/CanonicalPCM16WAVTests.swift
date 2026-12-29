@@ -19,11 +19,31 @@ struct CanonicalPCM16WAVTests {
             try sharedOnlyRulesHold()
             try onlyAudioWithNoSoundIsSilent()
             try silenceIsCheckedInATimeRange()
+            try pieceIsCutWhereItIsQuiet()
             print("CanonicalPCM16WAVTests passed")
         } catch {
             fputs("CanonicalPCM16WAVTests failed: \(error)\n", stderr)
             exit(1)
         }
+    }
+
+    /// #1073: a piece heard again in halves is cut in a pause, not in a word.
+    private static func pieceIsCutWhereItIsQuiet() throws {
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        // Ten seconds of sound with a pause at 5.5 s, after one second to skip.
+        var samples = [Int16](repeating: 4_000, count: 11 * 16_000)
+        for index in (16_000 + 88_000)..<(16_000 + 91_200) { samples[index] = 0 }
+        // A longer pause outside the middle third isn't chosen.
+        for index in 16_000..<32_000 { samples[index] = 0 }
+        var data = try CanonicalPCM16WAV.header(dataByteCount: UInt32(samples.count * 2))
+        for sample in samples { withUnsafeBytes(of: sample.littleEndian) { data.append(contentsOf: $0) } }
+        try data.write(to: url)
+        let layout = try CanonicalPCM16WAV.validateFile(at: url)
+        let middle = try CanonicalPCM16WAV.quietMiddle(at: url, layout: layout, frames: 16_000..<176_000)
+        guard (104_000...107_200).contains(middle) else { throw SilenceFailure(description: "cut at \(middle)") }
+        let short = try CanonicalPCM16WAV.quietMiddle(at: url, layout: layout, frames: 100..<108)
+        guard short == 104 else { throw SilenceFailure(description: "a short piece was cut at \(short)") }
     }
 
     /// #959: a chunk is silent only when no 20 ms of it has sound.

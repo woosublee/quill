@@ -144,7 +144,12 @@ otherwise.
   spoken- and output-language checks, protected atoms, text chunking, the
   post-processing prompt policy, vocabulary parsing, the instruction-execution
   detector, the post-processing output validator (which also rejects a
-  passage copied from the request), the space a model puts between a number
+  passage copied from the request, and a reply that only repeats itself,
+  #1073), what a repeating reply is (`RepeatedText`, with
+  `RepeatedTailDetector` to stop one as it is written), when an on-device
+  model hears a transcription piece again in halves and what text it keeps
+  (`TranscriptionPieceReply`, the Mac's local models and the iPhone's Gemma and
+  Qwen3-ASR), the space a model puts between a number
   and its Korean unit (`KoreanUnitSpacing`, #1055, taken out of cleaned text
   and generated summaries), the prompt data envelope,
   the local-model token budget, transcript cleanup (its prompt, splitter,
@@ -254,7 +259,8 @@ otherwise.
   much of a cut-off recording can be read, and whether audio has no sound at
   all (`CanonicalPCM16WAV.isSilent`, #959: the Mac doesn't send such a chunk
   to a Local AI model, and drops Native Whisper text timed well
-  inside silence, `isTextTimedInSilence`, #960; the recording keeps its silence). It also holds the audio import
+  inside silence, `isTextTimedInSilence`, #960; the recording keeps its silence), and
+  where a piece heard again in halves is cut (`quietMiddle`, #1073). It also holds the audio import
   rules (#308 on the iPhone): the import file types
   (`AudioImportFileTypes`), an imported file's recording time
   (`AudioFileRecordingTime`: its embedded date read as the end, or as the
