@@ -49,6 +49,8 @@ public struct NoteNoticeDismissals: Codable, Equatable, Sendable {
     public static let summaryFailure = summaryPrefix + "failure"
     /// "Transcript changed after this summary was generated."
     public static let summaryStale = summaryPrefix + "stale"
+    /// "Part of this meeting could not be summarized."
+    public static let summaryIncomplete = summaryPrefix + "incomplete"
     /// "Some evidence could not be verified."
     public static let summaryUnverifiedEvidence = summaryPrefix + "unverifiedEvidence"
     /// "Meeting Summary is off", shown only on a device where it is off.
@@ -95,6 +97,9 @@ public struct NoteNoticeDismissals: Codable, Equatable, Sendable {
         /// "Transcript changed after this summary was generated.", for the
         /// transcript's source fingerprint.
         case summaryStale(sourceFingerprint: String)
+        /// "Part of this meeting could not be summarized.", for the
+        /// summary's time.
+        case summaryIncomplete(generatedAt: Date)
         /// "Some evidence could not be verified.", for the summary's time.
         case summaryUnverifiedEvidence(generatedAt: Date)
         /// "Meeting Summary is off", for the summary's time. Each device
@@ -113,6 +118,7 @@ public struct NoteNoticeDismissals: Codable, Equatable, Sendable {
             case .retranscriptionFailure: NoteNoticeDismissals.retranscriptionFailure
             case .summaryFailure: NoteNoticeDismissals.summaryFailure
             case .summaryStale: NoteNoticeDismissals.summaryStale
+            case .summaryIncomplete: NoteNoticeDismissals.summaryIncomplete
             case .summaryUnverifiedEvidence: NoteNoticeDismissals.summaryUnverifiedEvidence
             case .summaryFeatureDisabled: NoteNoticeDismissals.summaryFeatureDisabled
             case .summaryModelUnavailable: NoteNoticeDismissals.summaryModelUnavailable
@@ -124,7 +130,7 @@ public struct NoteNoticeDismissals: Codable, Equatable, Sendable {
             switch self {
             case .postProcessingWarning(_, let status), .retranscriptionFailure(let status):
                 NoteNoticeDismissals.condition(postProcessingStatus: status)
-            case .summaryFailure(let date), .summaryUnverifiedEvidence(let date),
+            case .summaryFailure(let date), .summaryIncomplete(let date), .summaryUnverifiedEvidence(let date),
                  .summaryFeatureDisabled(let date), .summaryModelUnavailable(let date):
                 NoteNoticeDismissals.condition(date: date)
             case .summaryStale(let fingerprint): fingerprint

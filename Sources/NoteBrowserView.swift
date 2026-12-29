@@ -3778,20 +3778,33 @@ private struct NoteDetailView: View {
     private var summaryContentArea: some View {
         Group {
             if let summaryEnvelope, let summaryCandidate {
-                MeetingSummaryComparisonView(
-                    current: summaryEnvelope,
-                    candidate: summaryCandidate.envelope,
-                    sourceQuoteIsValid: { quote in
-                        MeetingSummarySourceLocator.range(
-                            of: quote,
-                            in: displayContent
-                        ) != nil
-                    },
-                    onKeepCurrent: {
-                        appState.discardMeetingSummaryCandidate(noteID: item.id)
-                    },
-                    onUseNew: { useNewSummary() }
-                )
+                VStack(spacing: 0) {
+                    // Said before the choice: the current summary may be whole.
+                    if summaryCandidate.envelope.isIncomplete == true {
+                        QuillStatusBanner(
+                            systemImage: NoteSummaryNotice.incomplete.systemImage,
+                            tint: summaryNoticeTint(.incomplete),
+                            title: localizedCatalogString("Part of this meeting is missing from the new summary."),
+                            detail: localizedCatalogString(NoteSummaryNotice.incomplete.detailKey ?? "")
+                        )
+                        .padding(.horizontal, QuillSpacing.space40)
+                        .padding(.top, QuillSpacing.space12)
+                    }
+                    MeetingSummaryComparisonView(
+                        current: summaryEnvelope,
+                        candidate: summaryCandidate.envelope,
+                        sourceQuoteIsValid: { quote in
+                            MeetingSummarySourceLocator.range(
+                                of: quote,
+                                in: displayContent
+                            ) != nil
+                        },
+                        onKeepCurrent: {
+                            appState.discardMeetingSummaryCandidate(noteID: item.id)
+                        },
+                        onUseNew: { useNewSummary() }
+                    )
+                }
                 .id(item.id)
             } else if let summaryEnvelope {
                 MeetingSummaryView(
@@ -3894,7 +3907,7 @@ private struct NoteDetailView: View {
             return "\(currentSummaryAttempt?.occurredAt.timeIntervalSince1970 ?? 0)"
         case .stale:
             return appState.meetingSummarySourceFingerprint(for: item)
-        case .unverifiedEvidence, .featureDisabled, .modelUnavailable:
+        case .incomplete, .unverifiedEvidence, .featureDisabled, .modelUnavailable:
             return "\(summaryEnvelope?.generatedAt.timeIntervalSince1970 ?? 0)"
         }
     }
@@ -3946,6 +3959,7 @@ private struct NoteDetailView: View {
             ) == true,
             hasCurrentFailure: summaryFailureNoticePresentation != nil,
             isStale: isSummaryStale,
+            isIncomplete: summaryEnvelope.isIncomplete == true,
             isUnverifiedEvidence: summaryEnvelope.effectiveEvidenceVerification == .unverified,
             setting: setting
         )

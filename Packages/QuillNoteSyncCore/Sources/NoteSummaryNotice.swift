@@ -16,6 +16,8 @@ public enum NoteSummaryNotice: String, CaseIterable, Equatable, Sendable {
     case failure
     /// The transcript changed after this summary was generated.
     case stale
+    /// Part of the meeting is missing from the summary (#1066).
+    case incomplete
     /// Some of the summary's evidence could not be verified.
     case unverifiedEvidence
     /// Meeting Summary is off on this device.
@@ -59,6 +61,7 @@ public enum NoteSummaryNotice: String, CaseIterable, Equatable, Sendable {
         showsUnchanged: Bool,
         hasCurrentFailure: Bool,
         isStale: Bool,
+        isIncomplete: Bool,
         isUnverifiedEvidence: Bool,
         setting: Setting
     ) -> [NoteSummaryNotice] {
@@ -67,6 +70,7 @@ public enum NoteSummaryNotice: String, CaseIterable, Equatable, Sendable {
         if showsUnchanged { notices.append(.unchanged) }
         if hasCurrentFailure { notices.append(.failure) }
         if isStale { notices.append(.stale) }
+        if isIncomplete { notices.append(.incomplete) }
         if isUnverifiedEvidence { notices.append(.unverifiedEvidence) }
         switch setting {
         case .ready: break
@@ -79,7 +83,7 @@ public enum NoteSummaryNotice: String, CaseIterable, Equatable, Sendable {
     public var systemImage: String {
         switch self {
         case .unchanged: return "info.circle"
-        case .failure, .stale, .unverifiedEvidence: return "exclamationmark.triangle.fill"
+        case .failure, .stale, .incomplete, .unverifiedEvidence: return "exclamationmark.triangle.fill"
         case .featureDisabled: return "pause.circle"
         case .modelUnavailable: return "exclamationmark.circle"
         }
@@ -87,7 +91,7 @@ public enum NoteSummaryNotice: String, CaseIterable, Equatable, Sendable {
 
     public var tint: Tint {
         switch self {
-        case .failure, .stale, .unverifiedEvidence: return .warning
+        case .failure, .stale, .incomplete, .unverifiedEvidence: return .warning
         case .unchanged, .featureDisabled, .modelUnavailable: return .secondary
         }
     }
@@ -99,7 +103,7 @@ public enum NoteSummaryNotice: String, CaseIterable, Equatable, Sendable {
     public var action: Action? {
         switch self {
         case .featureDisabled, .modelUnavailable: .openModels
-        case .unchanged, .failure, .stale, .unverifiedEvidence: nil
+        case .unchanged, .failure, .stale, .incomplete, .unverifiedEvidence: nil
         }
     }
 
@@ -110,6 +114,7 @@ public enum NoteSummaryNotice: String, CaseIterable, Equatable, Sendable {
         case .unchanged: return "The new summary is the same as the current one."
         case .failure: return nil
         case .stale: return "Transcript changed after this summary was generated."
+        case .incomplete: return "Part of this meeting could not be summarized."
         case .unverifiedEvidence: return "Some evidence could not be verified."
         case .featureDisabled: return "Meeting Summary is off"
         case .modelUnavailable: return "Summary model is unavailable."
@@ -122,6 +127,7 @@ public enum NoteSummaryNotice: String, CaseIterable, Equatable, Sendable {
         case .unchanged: return "The summary text didn't change."
         case .failure: return nil
         case .stale: return "Regenerate to align the draft with the current transcript."
+        case .incomplete: return "Check the transcript for anything that is missing."
         case .unverifiedEvidence: return "Review the summary before sharing it."
         case .featureDisabled:
             return "This saved summary is still available. Turn the feature on to regenerate it."
@@ -146,6 +152,7 @@ public enum NoteSummaryNotice: String, CaseIterable, Equatable, Sendable {
         case .unchanged: return nil
         case .failure: return failedAttemptAt.map { .summaryFailure(attemptAt: $0) }
         case .stale: return sourceFingerprint.map { .summaryStale(sourceFingerprint: $0) }
+        case .incomplete: return summaryGeneratedAt.map { .summaryIncomplete(generatedAt: $0) }
         case .unverifiedEvidence: return summaryGeneratedAt.map { .summaryUnverifiedEvidence(generatedAt: $0) }
         case .featureDisabled: return summaryGeneratedAt.map { .summaryFeatureDisabled(generatedAt: $0) }
         case .modelUnavailable: return summaryGeneratedAt.map { .summaryModelUnavailable(generatedAt: $0) }

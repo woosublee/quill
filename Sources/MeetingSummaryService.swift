@@ -276,16 +276,9 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
         }
     }
 
-    /// The shape `MeetingSummaryStrictDecoder` accepts, as JSON text so
-    /// its key order is fixed: llama-server makes the model write keys in
-    /// schema order, which follows the order the prompt shows. `maxItems`
-    /// stops a list that repeats itself before it uses up the response room
-    /// (#1050).
-    private static let responseFormatTemplate = #"""
-    {"type":"json_schema","json_schema":{"name":"meeting_summary","schema":{"type":"object","additionalProperties":false,"required":["overview","keyPoints","decisions","actionItems","openQuestions"],"properties":{"overview":{"type":"object","additionalProperties":false,"required":["text","sourceQuotes"],"properties":{"text":PROSE,"sourceQuotes":{"type":"array","items":{"type":"string"}}}},"keyPoints":{"type":"array","maxItems":LIMIT,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"decisions":{"type":"array","maxItems":LIMIT,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"actionItems":{"type":"array","maxItems":LIMIT,"items":{"type":"object","additionalProperties":false,"required":["task","owner","dueDate","sourceQuote"],"properties":{"task":PROSE,"owner":{"type":["string","null"]},"dueDate":{"type":["string","null"]},"sourceQuote":{"type":["string","null"]}}}},"openQuestions":{"type":"array","maxItems":LIMIT,"items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}}}}}}
-    """#
-
-    private static let proseSchema = #"{"type":"string","minLength":1}"#
+    private static func responseFormat(prose: String) -> String {
+        #"{"type":"json_schema","json_schema":{"name":"meeting_summary","schema":\#(MeetingSummaryResponseSchema.json(prose: prose))}}"#
+    }
 
     /// Generated prose with no CJK ideographs, for an output language that
     /// doesn't write them. A small local model can otherwise drift into
@@ -294,15 +287,8 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     /// would let the model run past the string's end.
     private static let proseWithoutHanSchema = #"{"type":"string","pattern":"^([^\"\\\\\\x00-\\x1f\u3400-\u9fff\uf900-\ufaff]|\\\\[\"\\\\/bfnrt])+$"}"#
 
-    private static let limitedResponseFormatTemplate = responseFormatTemplate
-        .replacingOccurrences(
-            of: "LIMIT",
-            with: String(MeetingSummaryDraftContentV2.listItemLimit)
-        )
-    private static let responseFormat = limitedResponseFormatTemplate
-        .replacingOccurrences(of: "PROSE", with: proseSchema)
-    private static let responseFormatWithoutHan = limitedResponseFormatTemplate
-        .replacingOccurrences(of: "PROSE", with: proseWithoutHanSchema)
+    private static let responseFormat = responseFormat(prose: MeetingSummaryResponseSchema.prose)
+    private static let responseFormatWithoutHan = responseFormat(prose: proseWithoutHanSchema)
 
     /// Source quotes are not constrained, so Hanja spoken in the meeting is
     /// still quoted as is.

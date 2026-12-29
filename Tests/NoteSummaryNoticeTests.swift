@@ -10,22 +10,22 @@ struct NoteSummaryNoticeTests {
     static func main() {
         testCalendarTitleSuggestionDismissal()
         precondition(NoteSummaryNotice.allCases.map(\.rawValue) == [
-            "unchanged", "failure", "stale", "unverifiedEvidence", "featureDisabled", "modelUnavailable"
+            "unchanged", "failure", "stale", "incomplete", "unverifiedEvidence", "featureDisabled", "modelUnavailable"
         ])
 
         let all = NoteSummaryNotice.notices(
             hasSummary: true, showsUnchanged: true, hasCurrentFailure: true,
-            isStale: true, isUnverifiedEvidence: true, setting: .featureDisabled
+            isStale: true, isIncomplete: true, isUnverifiedEvidence: true, setting: .featureDisabled
         )
-        precondition(all == [.unchanged, .failure, .stale, .unverifiedEvidence, .featureDisabled])
+        precondition(all == [.unchanged, .failure, .stale, .incomplete, .unverifiedEvidence, .featureDisabled])
         let model = NoteSummaryNotice.notices(
             hasSummary: true, showsUnchanged: false, hasCurrentFailure: false,
-            isStale: false, isUnverifiedEvidence: false, setting: .modelUnavailable
+            isStale: false, isIncomplete: false, isUnverifiedEvidence: false, setting: .modelUnavailable
         )
         precondition(model == [.modelUnavailable])
         let none = NoteSummaryNotice.notices(
             hasSummary: false, showsUnchanged: true, hasCurrentFailure: true,
-            isStale: true, isUnverifiedEvidence: true, setting: .featureDisabled
+            isStale: true, isIncomplete: true, isUnverifiedEvidence: true, setting: .featureDisabled
         )
         precondition(none.isEmpty, "no saved summary, no notices")
         // Decision s2: "View Models" on the setting notices, on both apps.
@@ -36,16 +36,16 @@ struct NoteSummaryNoticeTests {
         precondition(NoteSummaryNotice.Action.openModels.titleKey == "View Models")
         precondition(NoteSummaryNotice.notices(
             hasSummary: true, showsUnchanged: false, hasCurrentFailure: false,
-            isStale: false, isUnverifiedEvidence: false, setting: .ready
+            isStale: false, isIncomplete: false, isUnverifiedEvidence: false, setting: .ready
         ).isEmpty)
 
         let images = NoteSummaryNotice.allCases.map(\.systemImage)
         precondition(images == [
             "info.circle", "exclamationmark.triangle.fill", "exclamationmark.triangle.fill",
-            "exclamationmark.triangle.fill", "pause.circle", "exclamationmark.circle"
+            "exclamationmark.triangle.fill", "exclamationmark.triangle.fill", "pause.circle", "exclamationmark.circle"
         ])
         precondition(NoteSummaryNotice.allCases.map(\.tint) == [
-            .secondary, .warning, .warning, .warning, .secondary, .secondary
+            .secondary, .warning, .warning, .warning, .warning, .secondary, .secondary
         ])
 
         precondition(NoteSummaryNotice.failure.titleKey == nil && NoteSummaryNotice.failure.detailKey == nil)
@@ -53,6 +53,8 @@ struct NoteSummaryNoticeTests {
         precondition(NoteSummaryNotice.unchanged.detailKey == "The summary text didn't change.")
         precondition(NoteSummaryNotice.stale.titleKey == "Transcript changed after this summary was generated.")
         precondition(NoteSummaryNotice.stale.detailKey == "Regenerate to align the draft with the current transcript.")
+        precondition(NoteSummaryNotice.incomplete.titleKey == "Part of this meeting could not be summarized.")
+        precondition(NoteSummaryNotice.incomplete.detailKey == "Check the transcript for anything that is missing.")
         precondition(NoteSummaryNotice.unverifiedEvidence.titleKey == "Some evidence could not be verified.")
         precondition(NoteSummaryNotice.unverifiedEvidence.detailKey == "Review the summary before sharing it.")
         precondition(NoteSummaryNotice.featureDisabled.titleKey == "Meeting Summary is off")
@@ -70,6 +72,8 @@ struct NoteSummaryNoticeTests {
         precondition(synced(.unchanged) == nil, "the same-summary notice syncs as its own marker")
         precondition(synced(.failure) == .summaryFailure(attemptAt: attempt))
         precondition(synced(.stale) == .summaryStale(sourceFingerprint: "abc"))
+        precondition(synced(.incomplete) == .summaryIncomplete(generatedAt: made))
+        precondition(synced(.incomplete)?.key == "summary.incomplete", "older versions keep an unknown key as it is")
         precondition(synced(.unverifiedEvidence) == .summaryUnverifiedEvidence(generatedAt: made))
         precondition(synced(.featureDisabled) == .summaryFeatureDisabled(generatedAt: made))
         precondition(synced(.modelUnavailable) == .summaryModelUnavailable(generatedAt: made))
