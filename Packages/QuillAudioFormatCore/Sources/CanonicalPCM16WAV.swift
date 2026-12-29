@@ -238,6 +238,56 @@ public enum CanonicalPCM16WAV {
         )
     }
 
+    /// Where to cut a piece in two without cutting a word: the middle of the
+    /// quietest tenth of a second in its middle third. `loudness` gives any
+    /// measure that grows with the sound in those frames. A piece too short to
+    /// choose from is cut in the middle.
+    public static func quietMiddle(
+        frameCount: Int,
+        loudness: (Range<Int>) throws -> Double
+    ) rethrows -> Int {
+        let window = Int(sampleRate) / 10
+        var quietest: (start: Int, loudness: Double)?
+        for start in stride(from: frameCount / 3, to: frameCount * 2 / 3 - window, by: window) {
+            let loudness = try loudness(start..<start + window)
+            if quietest.map({ loudness < $0.loudness }) ?? true { quietest = (start, loudness) }
+        }
+        return quietest.map { $0.start + window / 2 } ?? frameCount / 2
+    }
+
+    /// The same for samples in memory.
+    public static func quietMiddle(of samples: [Float]) -> Int {
+        quietMiddle(frameCount: samples.count) { window in
+            samples[window].reduce(0.0) { $0 + Double($1) * Double($1) }
+        }
+    }
+
+    /// The same for a stretch of a canonical recording.
+    public static func quietMiddle(
+        at url: URL,
+        layout: CanonicalPCM16WAVLayout,
+        frames: Range<UInt64>
+    ) throws -> UInt64 {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let middle = try quietMiddle(frameCount: Int(frames.upperBound - frames.lowerBound)) { window in
+            try handle.seek(
+                toOffset: layout.dataOffset + (frames.lowerBound + UInt64(window.lowerBound)) * UInt64(bytesPerFrame)
+            )
+            let byteCount = window.count * Int(bytesPerFrame)
+            guard let data = try handle.read(upToCount: byteCount), data.count == byteCount else {
+                throw CanonicalPCM16WAVError.truncatedPayload
+            }
+            return data.withUnsafeBytes { bytes in
+                stride(from: 0, to: byteCount, by: Int(bytesPerFrame)).reduce(0.0) { sum, offset in
+                    let sample = Double(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: Int16.self)))
+                    return sum + sample * sample
+                }
+            }
+        }
+        return frames.lowerBound + UInt64(middle)
+    }
+
     /// A model's times can be slightly off, so a short reply next to a pause
     /// may be timed just inside it. Text this close to any sound stays.
     private static let silentTextMarginMilliseconds: Int64 = 500

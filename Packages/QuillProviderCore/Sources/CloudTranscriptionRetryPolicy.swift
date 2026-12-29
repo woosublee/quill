@@ -4,9 +4,14 @@ public struct CloudTranscriptionInvalidResponseFailure: Error, Equatable, Sendab
     public init() {}
 }
 
-/// A local speech model stopped at its output limit before the chunk ended.
+/// A local speech model stopped at its output limit, or only repeated itself,
+/// before the chunk ended. `partialText` is what it wrote until then; it is
+/// user content, never logged.
 public struct TranscriptionChunkTruncatedFailure: Error, Equatable, Sendable {
-    public init() {}
+    public let partialText: String?
+    public init(partialText: String? = nil) {
+        self.partialText = partialText
+    }
 }
 
 /// The local runtime could not serve a chunk (start failed or the process

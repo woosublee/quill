@@ -499,6 +499,46 @@ struct CloudTranscriptionCoreTests {
             ["request:8", "request:4", "request:2", "failure:invalidResponse"],
             "splits stop at depth 2"
         )
+
+        // With text, the smallest pieces keep what was heard.
+        let kept = try await core.transcribe(
+            sourceURL: fixture.sourceURL,
+            sourceLayout: fixture.sourceLayout,
+            sourceIdentity: fixture.sourceIdentity,
+            plan: fixture.plan,
+            identity: fixture.identity,
+            sizing: .rawWAV,
+            checkpointStore: TestCheckpointStore(events: EventRecorder()),
+            request: { url, _ in
+                throw TranscriptionChunkTruncatedFailure(partialText: "part\(try frameCount(of: url))")
+            },
+            progress: { _ in }
+        )
+        try expectEqual(kept, "part2 part2 part2 part2", "partial text is kept at depth 2")
+
+        // Noise the model only filled with blanks is an empty piece, not a
+        // failed recording; a longer piece is cut where it is quiet.
+        let long = try makeSplitFixture(frameCount: 48_000)
+        defer { long.cleanup() }
+        let requests = EventRecorder()
+        let noise = try await makeLocalCore(temporaryRoot: long.temporaryRoot, frameCount: 48_000).transcribe(
+            sourceURL: long.sourceURL,
+            sourceLayout: long.sourceLayout,
+            sourceIdentity: long.sourceIdentity,
+            plan: long.plan,
+            identity: long.identity,
+            sizing: .rawWAV,
+            checkpointStore: TestCheckpointStore(events: EventRecorder()),
+            request: { url, _ in
+                let frames = try frameCount(of: url)
+                await requests.append("\(frames)")
+                if frames == 16_800 { return "heard" }
+                throw TranscriptionChunkTruncatedFailure(partialText: "")
+            },
+            progress: { _ in }
+        )
+        try expectEqual(noise, "heard", "blank pieces are left out")
+        try expectEqual(Array(await requests.values().prefix(3)), ["48000", "16800", "31200"], "cut at the quiet spot")
     }
 
     private static func runtimeFailureRetriesCurrentChunkAndProgressIsMonotonic() async throws {
@@ -850,19 +890,19 @@ struct CloudTranscriptionCoreTests {
         )
     }
 
-    private static func makeLocalCore(temporaryRoot: URL) -> CloudTranscriptionCore {
+    private static func makeLocalCore(temporaryRoot: URL, frameCount: Int = 8) -> CloudTranscriptionCore {
         CloudTranscriptionCore(
             configuration: CloudTranscriptionConfiguration(
                 model: "gemma-4-e4b-it",
                 language: nil,
                 responseFormat: "chat-completions-input-audio",
-                encodedUploadCeilingBytes: CanonicalPCM16WAV.headerByteCount + 16,
+                encodedUploadCeilingBytes: CanonicalPCM16WAV.headerByteCount + UInt64(frameCount * 2),
                 minimumAttemptTimeoutSeconds: 120,
                 maximumAttemptTimeoutSeconds: 120
             ),
             materializer: CloudTranscriptionChunkMaterializer(
                 temporaryRoot: temporaryRoot,
-                copyBufferByteCount: 3
+                copyBufferByteCount: max(3, frameCount)
             ),
             retryPolicy: CloudTranscriptionRetryPolicy(maximumAttempts: 3, jitter: { _ in 0 }),
             sleep: { _ in }
@@ -880,7 +920,7 @@ struct CloudTranscriptionCoreTests {
         let identity = try CloudTranscriptionSourceIdentityBuilder.make(
             fileURL: sourceURL,
             layout: layout,
-            readBufferByteCount: 3
+            readBufferByteCount: max(3, frameCount)
         )
         let chunk = CloudTranscriptionChunk(
             index: 0,
@@ -891,7 +931,7 @@ struct CloudTranscriptionCoreTests {
         )
         let plan = CloudTranscriptionChunkPlan(
             algorithmVersion: CloudTranscriptionChunkPlan.currentAlgorithmVersion,
-            encodedUploadCeilingBytes: CanonicalPCM16WAV.headerByteCount + 16,
+            encodedUploadCeilingBytes: CanonicalPCM16WAV.headerByteCount + UInt64(frameCount * 2),
             sourceFrameCount: UInt64(frameCount),
             chunks: [chunk],
             planID: "local-plan",

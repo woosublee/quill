@@ -1,4 +1,5 @@
 import Foundation
+import QuillAITextCore
 import QuillProviderCore
 
 /// Sends one WAV chunk to the bundled `llama-server` and returns its text.
@@ -32,7 +33,12 @@ struct LocalASRTranscriptionClient: Sendable {
             timeoutSeconds: timeoutSeconds
         )
         let (data, response) = try await send(request)
-        return try Self.parseResponse(data: data, response: response, format: format)
+        return try Self.parseResponse(
+            data: data,
+            response: response,
+            format: format,
+            instruction: format == .chatCompletionsInputAudio ? Self.instruction(languageCode: languageCode) : nil
+        )
     }
 
     static func instruction(languageCode: String?) -> String {
@@ -120,7 +126,8 @@ struct LocalASRTranscriptionClient: Sendable {
     static func parseResponse(
         data: Data,
         response: URLResponse,
-        format: LocalASRRequestFormat = .chatCompletionsInputAudio
+        format: LocalASRRequestFormat = .chatCompletionsInputAudio,
+        instruction: String? = nil
     ) throws -> String {
         guard let http = response as? HTTPURLResponse else {
             throw CloudTranscriptionInvalidResponseFailure()
@@ -131,9 +138,6 @@ struct LocalASRTranscriptionClient: Sendable {
         guard let decoded = try? JSONDecoder().decode(ChatResponse.self, from: data),
               let choice = decoded.choices.first else {
             throw CloudTranscriptionInvalidResponseFailure()
-        }
-        if choice.finishReason == "length" {
-            throw TranscriptionChunkTruncatedFailure()
         }
         var text = choice.message.content ?? ""
         // The re-uploaded Qwen3-ASR GGUF's template reads "language <Name>"
@@ -148,7 +152,15 @@ struct LocalASRTranscriptionClient: Sendable {
            let tag = text.range(of: "<asr_text>") {
             text = String(text[tag.upperBound...])
         }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let reply = TranscriptionPieceReply(
+            text: text,
+            hitLimit: choice.finishReason == "length",
+            instruction: instruction
+        )
+        guard !reply.isIncomplete else {
+            throw TranscriptionChunkTruncatedFailure(partialText: reply.text)
+        }
+        return reply.text
     }
 
     private struct ChatResponse: Decodable {

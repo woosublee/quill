@@ -184,8 +184,28 @@ struct LocalASRTranscriptionClientTests {
                 response: http(200)
             )
             throw TestFailure("expected truncation")
-        } catch is TranscriptionChunkTruncatedFailure {
+        } catch let failure as TranscriptionChunkTruncatedFailure {
+            try expectEqual(failure.partialText, "partial", "the text so far")
         }
+        do {
+            _ = try LocalASRTranscriptionClient.parseResponse(
+                data: responseBody(content: "Start. " + String(repeating: "Same words. ", count: 60), finishReason: "stop"),
+                response: http(200)
+            )
+            throw TestFailure("expected a repeat to count as truncation")
+        } catch let failure as TranscriptionChunkTruncatedFailure {
+            try expectEqual(failure.partialText, "Start. Same words.", "the repeat is kept once")
+        }
+        let instruction = LocalASRTranscriptionClient.instruction(languageCode: "ko")
+        try expectEqual(
+            try LocalASRTranscriptionClient.parseResponse(
+                data: responseBody(content: "Before. \(instruction) After.", finishReason: "stop"),
+                response: http(200),
+                instruction: instruction
+            ),
+            "Before. After.",
+            "the echoed instruction is taken out"
+        )
     }
 
     private static func nonOKStatusIsHTTPFailure() throws {
