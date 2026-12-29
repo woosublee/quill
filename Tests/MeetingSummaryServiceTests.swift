@@ -76,6 +76,8 @@ struct MeetingSummaryServiceTests {
         try await testOtherMergeFailuresStillFail()
         try await testFailedMergeUsesTheFallbackThenThePartials()
         try testMergePromptUsesSummaryResponseShape()
+        try await testOnlyOverviewsAreMergedAndNoItemIsLost()
+        try testRestatedKeyPointsGoOnlyWhenAnotherItemTellsAll()
         try await testLocalSchemaKeepsHanOutOfProseUnlessTheLanguageWritesIt()
         try testUserIssueMapsToSummaryDomainCodes()
         try testInvalidResponseUsesSafeResponseEnvelopeSubtype()
@@ -2513,6 +2515,94 @@ struct MeetingSummaryServiceTests {
                 }
                 return try successResponse(request: request, content: largeEvidenceJSON)
             }
+        )
+    }
+
+    /// #1068: the model writes one overview; the app joins the items itself.
+    private static func testOnlyOverviewsAreMergedAndNoItemIsLost() async throws {
+        for mergeFails in [false, true] {
+            let requester = numberedPartialsRequester {
+                guard !mergeFails else { throw MeetingSummaryError.invalidResponse(.outputTruncated) }
+                return summary(keyPoints: [])
+            }
+            let draft = try await MeetingSummaryGenerator(
+                requester: requester,
+                tokenBudgeter: LocalAITokenBudgeter(contextWindow: 100_000, tokenCounter: MeetingSummaryPartialTokenCounter()),
+                chunker: MeetingSummaryTextChunker(maximumSourceBytes: 16),
+                mergesOnlyOverviews: true
+            ).generate(source: MeetingSummarySource(
+                transcript: "Evidence line.\nEvidence line.",
+                calendar: nil,
+                languageContext: .init(requestedOutputLanguage: "", appliedLanguageCode: "en", resolutionSource: .configured)
+            )).draft
+            try expect(requester.extractionCount() == 2 && requester.mergeCount() == 1, "two parts and one overview")
+            let prompt = requester.userPrompts().last ?? ""
+            try expect(prompt.contains("Write only its overview") && !prompt.contains("Point 1"), "no item is sent")
+            try expect(
+                draft.overview.text == (mergeFails ? "Part 1 overview. Part 2 overview." : "Merged review"),
+                "one overview, or every part's when the model fails"
+            )
+            try expect(draft.keyPoints.map(\.text) == ["Shared point", "Point 1", "Point 2"], "every part's points stay")
+        }
+        let overviewOnly = MeetingSummaryResponseSchema.json(limitsOverviewQuotes: true, onlyOverview: true)
+        try expect(overviewOnly.components(separatedBy: #""maxItems":0"#).count == 5, "every list stays empty")
+        let plain = MeetingSummaryResponseSchema.json()
+        try expect(!plain.contains(#""maxItems":2,"#) && plain.components(separatedBy: #""maxItems":30"#).count == 5, "the Mac's schema is unchanged")
+    }
+
+    /// #1068: a key point goes only when another item tells all of it from
+    /// the same place.
+    private static func testRestatedKeyPointsGoOnlyWhenAnotherItemTellsAll() throws {
+        let cake = "민수가 케이크를 주문하고 서연이 풍선을 삽니다."
+        let banner = "현수막은 13만 원에 하기로 했습니다."
+        let transcript = [
+            banner, "천막은 작년에 118명이 썼습니다.", cake, "그건 다시 봅시다.", "램프도 13만 원입니다.",
+            "회의는 세 시에 합니다.", "참가비는 30% 줄입니다.", "구매하기로 했지만 하린은 비싸다며 반대했습니다.", "그건 다시 봅시다."
+        ].joined(separator: " ")
+        func point(_ text: String, _ quote: String?) -> MeetingSummaryPoint {
+            MeetingSummaryPoint(id: UUID(), text: text, sourceQuote: quote)
+        }
+        let kept = [
+            // More than the decision says.
+            point("현수막 견적은 작년보다 올랐으나 13만 원으로 확정", banner),
+            // One sentence, two facts.
+            point("서연 풍선 구매", cake),
+            // Another place, or no place that is sure.
+            point("램프 13만 원", "램프도 13만 원입니다."),
+            point("다시 검토", "그건 다시 봅시다."),
+            point("현수막 13만 원", nil),
+            // A number in words, and one with another unit.
+            point("회의 세 시", "회의는 세 시에 합니다."),
+            point("참가비 30% 인하", "참가비는 30% 줄입니다."),
+            point("하린 반대", "구매하기로 했지만 하린은 비싸다며 반대했습니다.")
+        ]
+        let draft = MeetingSummaryDraftContentV2(
+            overview: MeetingSummaryEvidenceText(text: "준비 회의", sourceQuotes: []),
+            keyPoints: [
+                point("현수막 견적 확정", "현수막은 13만 원에"),
+                point("현수막은 13만 원으로 확정됨", banner),
+                point("케이크 주문 담당자는 민수", cake)
+            ] + kept,
+            decisions: [
+                point("현수막 비용 13만 원 확정", banner),
+                point("현수막 비용 13만 원 확정", "하기로 했습니다."),
+                point("검토", "그건 다시 봅시다."),
+                point("회의 시간 확정", "회의는 세 시에 합니다."),
+                point("참가비 30명 인하", "참가비는 30% 줄입니다."),
+                point("구매 확정", "구매하기로 했지만 하린은 비싸다며 반대했습니다.")
+            ],
+            actionItems: [("민수", "3월 6일"), ("민수 님", "3월 6일"), ("민수", nil), ("서연", "3월 6일")].map {
+                MeetingSummaryActionItem(
+                    id: UUID(), task: "케이크 주문", owner: $0.0, dueDate: $0.1, sourceQuote: cake, isCompleted: false
+                )
+            },
+            openQuestions: []
+        ).withoutRestatedItems(in: transcript)
+        try expect(draft.keyPoints.map(\.text) == kept.map(\.text), "only points another item tells completely go")
+        try expect(draft.decisions.count == 5, "the same line shows once")
+        try expect(
+            draft.actionItems.map(\.owner) == ["민수", "민수", "서연"],
+            "a task shows once for the same owner and due date"
         )
     }
 

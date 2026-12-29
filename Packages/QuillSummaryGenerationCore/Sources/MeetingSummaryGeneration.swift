@@ -581,6 +581,7 @@ public struct MeetingSummaryGenerator: Sendable {
     private let chunker: MeetingSummaryTextChunker
     private let joinsPartialsWhenMergeFails: Bool
     private let minimumSplitBytes: Int
+    private let mergesOnlyOverviews: Bool
 
     /// - Parameter joinsPartialsWhenMergeFails: when a merge fails, returns
     ///   the partial summaries joined without the model (#1050), and a part
@@ -590,18 +591,23 @@ public struct MeetingSummaryGenerator: Sendable {
     /// - Parameter minimumSplitBytes: an unreadable part shorter than this
     ///   isn't halved. A few sentences can't fill the answer, so less of them
     ///   doesn't help; the part is only asked for a short answer once.
+    /// - Parameter mergesOnlyOverviews: joins the partial summaries' items
+    ///   without the model and asks it only for one overview (#1068), for a
+    ///   small model that writes slowly and leaves items out when it merges.
     public init(
         requester: any MeetingSummaryDraftRequesting,
         tokenBudgeter: LocalAITokenBudgeter,
         chunker: MeetingSummaryTextChunker = MeetingSummaryTextChunker(),
         joinsPartialsWhenMergeFails: Bool = true,
-        minimumSplitBytes: Int = 600
+        minimumSplitBytes: Int = 600,
+        mergesOnlyOverviews: Bool = false
     ) {
         self.requester = requester
         self.tokenBudgeter = tokenBudgeter
         self.chunker = chunker
         self.joinsPartialsWhenMergeFails = joinsPartialsWhenMergeFails
         self.minimumSplitBytes = minimumSplitBytes
+        self.mergesOnlyOverviews = mergesOnlyOverviews
     }
 
     public func generate(
@@ -693,6 +699,20 @@ public struct MeetingSummaryGenerator: Sendable {
                 modelID: only.modelID,
                 backendKind: only.backendKind,
                 evidenceVerification: only.evidenceVerification
+            )
+        } else if mergesOnlyOverviews {
+            let whole = try await withOneOverview(
+                joined(records),
+                of: records,
+                promptLanguage: promptLanguage,
+                outputLanguageCode: languageCode,
+                source: sourceData
+            )
+            final = DraftResult(
+                draft: whole.draft.withoutRestatedItems(in: normalizedTranscript),
+                modelID: whole.modelID,
+                backendKind: whole.backendKind,
+                evidenceVerification: whole.evidenceVerification
             )
         } else {
             do {
@@ -1096,10 +1116,7 @@ public struct MeetingSummaryGenerator: Sendable {
                 ? .summaryCompactMerge
                 : .summaryIntermediateMerge
             let allDrafts = records.map(\.draft)
-            let finalPrompt = try MeetingSummaryPromptFactory.merge(
-                validatedPartials: allDrafts,
-                outputLanguage: promptLanguage
-            )
+            let finalPrompt = try mergePrompt(allDrafts, language: promptLanguage)
             if try await fits(
                 finalPrompt,
                 role: finalRole
@@ -1150,10 +1167,7 @@ public struct MeetingSummaryGenerator: Sendable {
                     continue
                 }
                 let inputs = batch.map(\.draft)
-                let prompt = try MeetingSummaryPromptFactory.merge(
-                    validatedPartials: inputs,
-                    outputLanguage: promptLanguage
-                )
+                let prompt = try mergePrompt(inputs, language: promptLanguage)
                 // Joined partials may not fit another merge, so a failure
                 // here joins everything that is left too.
                 let result = try await mergedDraft(
@@ -1240,6 +1254,16 @@ public struct MeetingSummaryGenerator: Sendable {
         }
     }
 
+    private func mergePrompt(
+        _ partials: [MeetingSummaryDraftContentV2], language: String?
+    ) throws -> MeetingSummaryPrompt {
+        try MeetingSummaryPromptFactory.merge(
+            validatedPartials: partials,
+            outputLanguage: language,
+            onlyOverviews: mergesOnlyOverviews
+        )
+    }
+
     /// The partial summaries as one, without the model. Each was already
     /// repaired and checked.
     private func joined(_ records: [MergeRecord]) -> DraftResult {
@@ -1265,7 +1289,7 @@ public struct MeetingSummaryGenerator: Sendable {
         outputLanguageCode: String,
         source: SummarySourceData
     ) async throws -> DraftResult {
-        guard records.count > 2 else { return whole }
+        guard records.count > 2 || mergesOnlyOverviews else { return whole }
         let merged: DraftResult
         do {
             merged = try await merge(
@@ -1301,7 +1325,10 @@ public struct MeetingSummaryGenerator: Sendable {
             backendKind: whole.backendKind,
             // The reply's own verdict also covers the lists that aren't used;
             // an overview left without a checked quote is what counts.
-            evidenceVerification: merged.draft.overview.sourceQuotes.isEmpty
+            // A reply asked only for an overview has no such lists.
+            evidenceVerification: mergesOnlyOverviews
+                ? combinedVerification(whole.evidenceVerification, [merged.evidenceVerification])
+                : merged.draft.overview.sourceQuotes.isEmpty
                 ? .unverified
                 : whole.evidenceVerification
         )
@@ -1317,10 +1344,7 @@ public struct MeetingSummaryGenerator: Sendable {
 
         for record in records {
             let candidate = current + [record]
-            let prompt = try MeetingSummaryPromptFactory.merge(
-                validatedPartials: candidate.map(\.draft),
-                outputLanguage: promptLanguage
-            )
+            let prompt = try mergePrompt(candidate.map(\.draft), language: promptLanguage)
             if try await fits(prompt, role: role) {
                 current = candidate
                 continue
@@ -1331,10 +1355,7 @@ public struct MeetingSummaryGenerator: Sendable {
             }
             batches.append(current)
             current = [record]
-            let singlePrompt = try MeetingSummaryPromptFactory.merge(
-                validatedPartials: [record.draft],
-                outputLanguage: promptLanguage
-            )
+            let singlePrompt = try mergePrompt([record.draft], language: promptLanguage)
             guard try await fits(
                 singlePrompt,
                 role: role
