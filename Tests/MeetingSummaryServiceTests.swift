@@ -75,6 +75,7 @@ struct MeetingSummaryServiceTests {
         try await testPartialsTooBigToMergeAreJoined()
         try await testOtherMergeFailuresStillFail()
         try await testFailedMergeUsesTheFallbackThenThePartials()
+        try await testLocalSummaryJoinsItsItemsWithoutTheModel()
         try testMergePromptUsesSummaryResponseShape()
         try await testOnlyOverviewsAreMergedAndNoItemIsLost()
         try testRestatedKeyPointsGoOnlyWhenAnotherItemTellsAll()
@@ -2403,48 +2404,33 @@ struct MeetingSummaryServiceTests {
         }
     }
 
-    /// A chosen fallback first redoes the whole summary after a failed merge;
-    /// without one, or when it fails too, the partial summaries are joined.
+    /// A cloud model's failed merge has a chosen local fallback redo the
+    /// whole summary first; without one, or when it fails too, the partial
+    /// summaries are joined.
     private static func testFailedMergeUsesTheFallbackThenThePartials() async throws {
-        enum Fallback: CaseIterable { case none, works, offline, rateLimited, cancelled }
+        enum Fallback: CaseIterable { case none, works, offline, cancelled }
         let looping = #"{"overview":{"text":"Merged review","sourceQuotes":["Evidence line."]},"keyPoints":[\#(points(Array(repeating: venue, count: 30)))],"decisions":[],"actionItems":[],"openQuestions":[]}"#
         for merge in [#"{"overview":"#, looping] {
             for fallback in Fallback.allCases {
                 let local = makeLocalExecutor()
                 let recorder = MeetingSummaryRequestRecorder()
                 let service = MeetingSummaryService(
-                    backendExecutor: local,
-                    fallbackExecutor: fallback == .none
-                        ? nil
-                        : local.replacingChoice(.cloud(modelID: "cloud/join-\(fallback)")),
+                    backendExecutor: local.replacingChoice(.cloud(modelID: "cloud/join-\(fallback)")),
+                    fallbackExecutor: fallback == .none ? nil : local,
                     chunker: MeetingSummaryTextChunker(maximumSourceBytes: 16),
                     transport: { request in
                         recorder.record(request)
-                        if request.url?.path == "/tokenize" {
-                            return (
-                                try JSONSerialization.data(withJSONObject: ["tokens": [1, 1, 1]]),
-                                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-                            )
-                        }
-                        guard request.url?.host == "127.0.0.1" else {
+                        if request.url?.path == "/tokenize" { return try tokenizeResponse(request) }
+                        if request.url?.host == "127.0.0.1" {
                             switch fallback {
-                            case .offline: throw URLError(.notConnectedToInternet)
-                            case .rateLimited:
-                                return try providerErrorResponse(
-                                    request: request,
-                                    statusCode: 429,
-                                    code: "rate_limit_exceeded"
-                                )
+                            case .offline: throw URLError(.cannotConnectToHost)
                             case .cancelled: throw CancellationError()
                             case .none, .works:
                                 return try successResponse(request: request, content: largeEvidenceJSON)
                             }
                         }
                         let isMerge = try userMessage(request).contains("validatedPartials")
-                        return try successResponse(
-                            request: request,
-                            content: isMerge ? merge : partial(1)
-                        )
+                        return try successResponse(request: request, content: isMerge ? merge : partial(1))
                     }
                 )
                 let source = localMergeSource(chunks: 2)
@@ -2458,8 +2444,8 @@ struct MeetingSummaryServiceTests {
                 }
                 let result = try await service.generate(source: source)
                 try expect(
-                    result.backendKind == (fallback == .works ? .cloud : .local),
-                    "\(fallback): the fallback's summary when it works, else this Mac's partials"
+                    result.backendKind == (fallback == .works ? .local : .cloud),
+                    "\(fallback): the fallback's summary when it works, else the cloud's partials"
                 )
                 if fallback != .works {
                     try expect(
@@ -2468,11 +2454,62 @@ struct MeetingSummaryServiceTests {
                     )
                 }
                 try expect(
-                    recorder.requests().contains { $0.url?.host == "api.example.com" } == (fallback != .none),
-                    "nothing goes to the cloud without a fallback"
+                    recorder.requests().contains { $0.url?.host == "127.0.0.1" } == (fallback != .none),
+                    "a local model runs only as the chosen fallback"
                 )
             }
         }
+    }
+
+    /// #1068: a local model is asked only for the overview, so no item is
+    /// lost when it can't write one, and a cloud fallback isn't needed.
+    private static func testLocalSummaryJoinsItsItemsWithoutTheModel() async throws {
+        for overviewFails in [false, true] {
+            let local = makeLocalExecutor()
+            let recorder = MeetingSummaryRequestRecorder()
+            let result = try await MeetingSummaryService(
+                backendExecutor: local,
+                fallbackExecutor: local.replacingChoice(.cloud(modelID: "cloud/unused")),
+                chunker: MeetingSummaryTextChunker(maximumSourceBytes: 16),
+                transport: { request in
+                    recorder.record(request)
+                    if request.url?.path == "/tokenize" { return try tokenizeResponse(request) }
+                    guard try userMessage(request).contains("validatedPartials") else {
+                        return try successResponse(request: request, content: partial(recorder.requests().count))
+                    }
+                    return try successResponse(
+                        request: request,
+                        content: overviewFails ? #"{"overview":"# : largeEvidenceJSON
+                    )
+                }
+            ).generate(source: localMergeSource(chunks: 2))
+            try expect(result.backendKind == .local, "the summary stays on this Mac")
+            try expect(recorder.requests().allSatisfy { $0.url?.host == "127.0.0.1" }, "nothing goes to the cloud")
+            try expect(result.draft.keyPoints.map(\.text) == ["Shared point", "Point 1", "Point 2"], "every part's points stay")
+            try expect(
+                overviewFails == (result.draft.overview.text == "Part 1 overview. Part 2 overview."),
+                "one overview, or every part's when the model fails"
+            )
+            let merge = try recorder.requests().filter { try userMessage($0).contains("validatedPartials") }.only()
+            let prompt = try userMessage(merge)
+            try expect(prompt.contains("Write only its overview") && !prompt.contains("Shared point"), "no item is sent")
+            func lists(limitedTo count: Int, in request: URLRequest) throws -> Int {
+                let format = try JSONSerialization.data(withJSONObject: try requestBody(request)["response_format"] ?? [:])
+                return String(decoding: format, as: UTF8.self).components(separatedBy: #""maxItems":\#(count),"#).count
+                    + String(decoding: format, as: UTF8.self).components(separatedBy: #""maxItems":\#(count)}"#).count - 2
+            }
+            try expect(try lists(limitedTo: 0, in: merge) == 4, "the reply's lists stay empty")
+            try expect(try lists(limitedTo: 2, in: merge) == 1, "the overview keeps two quotes at most")
+            let part = recorder.requests()[0]
+            try expect(try lists(limitedTo: 0, in: part) + lists(limitedTo: 2, in: part) == 0, "a part's reply isn't limited")
+        }
+    }
+
+    private static func tokenizeResponse(_ request: URLRequest) throws -> (Data, URLResponse) {
+        (
+            try JSONSerialization.data(withJSONObject: ["tokens": [1, 1, 1]]),
+            HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        )
     }
 
     /// Partials appear in a merge prompt as compact JSON; the system
@@ -2547,7 +2584,7 @@ struct MeetingSummaryServiceTests {
         let overviewOnly = MeetingSummaryResponseSchema.json(limitsOverviewQuotes: true, onlyOverview: true)
         try expect(overviewOnly.components(separatedBy: #""maxItems":0"#).count == 5, "every list stays empty")
         let plain = MeetingSummaryResponseSchema.json()
-        try expect(!plain.contains(#""maxItems":2,"#) && plain.components(separatedBy: #""maxItems":30"#).count == 5, "the Mac's schema is unchanged")
+        try expect(!plain.contains(#""maxItems":2,"#) && plain.components(separatedBy: #""maxItems":30"#).count == 5, "the schema is unchanged without them")
     }
 
     /// #1068: a key point goes only when another item tells all of it from

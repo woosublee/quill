@@ -141,7 +141,10 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
             tokenBudgeter: tokenBudgeter,
             chunker: chunker,
             // A fallback the person chose redoes the whole summary first.
-            joinsPartialsWhenMergeFails: wholeSummaryFallbackExecutor() == nil
+            joinsPartialsWhenMergeFails: wholeSummaryFallbackExecutor() == nil,
+            // A local model leaves items out when it merges and takes up to
+            // half the time doing it (#1068).
+            mergesOnlyOverviews: backendExecutor.choice.isLocal
         ).generate(source: source)
         return withProviderHost(result)
     }
@@ -276,8 +279,8 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
         }
     }
 
-    private static func responseFormat(prose: String) -> String {
-        #"{"type":"json_schema","json_schema":{"name":"meeting_summary","schema":\#(MeetingSummaryResponseSchema.json(prose: prose))}}"#
+    private static func responseFormat(prose: String, onlyOverview: Bool = false) -> String {
+        #"{"type":"json_schema","json_schema":{"name":"meeting_summary","schema":\#(MeetingSummaryResponseSchema.json(prose: prose, limitsOverviewQuotes: onlyOverview, onlyOverview: onlyOverview))}}"#
     }
 
     /// Generated prose with no CJK ideographs, for an output language that
@@ -288,18 +291,20 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     private static let proseWithoutHanSchema = #"{"type":"string","pattern":"^([^\"\\\\\\x00-\\x1f\u3400-\u9fff\uf900-\ufaff]|\\\\[\"\\\\/bfnrt])+$"}"#
 
     private static let responseFormat = responseFormat(prose: MeetingSummaryResponseSchema.prose)
-    private static let responseFormatWithoutHan = responseFormat(prose: proseWithoutHanSchema)
 
     /// Source quotes are not constrained, so Hanja spoken in the meeting is
     /// still quoted as is.
-    private static func responseFormatJSON(outputLanguageCode: String) -> String {
-        guard let code = SpokenLanguageResolver.supportedCode(outputLanguageCode) else {
-            return responseFormat
-        }
-        let primaryCode = code.split(separator: "-").first ?? ""
-        return primaryCode == "zh" || primaryCode == "ja"
-            ? responseFormat
-            : responseFormatWithoutHan
+    private static func responseFormatJSON(
+        outputLanguageCode: String,
+        onlyOverview: Bool
+    ) -> String {
+        let primaryCode = SpokenLanguageResolver.supportedCode(outputLanguageCode)?
+            .split(separator: "-").first
+        let allowsHan = primaryCode == nil || primaryCode == "zh" || primaryCode == "ja"
+        return responseFormat(
+            prose: allowsHan ? MeetingSummaryResponseSchema.prose : proseWithoutHanSchema,
+            onlyOverview: onlyOverview
+        )
     }
 
     private static func requestTimeout(for endpoint: AIProcessingEndpoint) -> TimeInterval {
@@ -406,7 +411,8 @@ extension MeetingSummaryService: MeetingSummaryDraftRequesting {
                     Self.localCompletionCap
                 ),
                 localResponseFormat: Self.responseFormatJSON(
-                    outputLanguageCode: request.outputLanguageCode
+                    outputLanguageCode: request.outputLanguageCode,
+                    onlyOverview: request.prompt.asksOnlyForOverview
                 )
             )
         }
