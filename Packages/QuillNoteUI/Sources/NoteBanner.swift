@@ -762,6 +762,7 @@ struct NoteBannerDetailsPopover: ViewModifier {
                             Text(verbatim: row.value)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
@@ -783,6 +784,9 @@ struct NoteBannerDetailsPopover: ViewModifier {
         }
         .padding(QuillSpacing.space12)
         .frame(width: 300, alignment: .leading)
+        // The popover takes this height. Without it, one sized before a long
+        // value wrapped cut the first and last lines (#1063).
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

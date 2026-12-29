@@ -72,7 +72,7 @@ private struct SummaryMergePartial: Encodable, Sendable {
 }
 
 public enum MeetingSummaryPromptFactory {
-    public static let version = 3
+    public static let version = 4
 
     public static func singlePass(
         source: MeetingSummarySource,
@@ -154,7 +154,9 @@ public enum MeetingSummaryPromptFactory {
         Every overview, point, decision, action item, and question needs source evidence. Use exact source quotes; source quote text may remain in its original language.
         Use no more than two source quotes for overview evidence. Do not repeat a source quote.
         Set owner and dueDate to null unless they are explicitly present in that action item's source quote.
-        Write every text and task as a short, complete note, rephrased for someone who was not there.
+        Write the overview in full sentences. Write every other text and task as one line of written minutes, rephrased for someone who was not there: a noun phrase that keeps who, what, when, how much, and why. Never write it as something a person says, with a promise, a request, a question, or a sentence ending.
+        A key point tells what was said, with its names, numbers, dates, and reasons. A bare topic such as "price information" or "schedule discussion" tells nothing; write the price or the schedule itself.
+        In Korean, end every such line with a noun, such as 확정, 변경, 예정, 전달, or 요청, never with 다, 요, 까, 함, 됨, or 하기. An open question ends with what is still open, such as 여부, 시점, 비용, or 범위.
         A proposal, opinion, or request is not a decision. A product feature, example, or remark is not an action item.
         Put each matter in the one list that fits best. When nobody agreed or was asked to do anything, actionItems is []; the same goes for every list with nothing to say.
         Never leave a text or task empty; leave the item out.
@@ -163,10 +165,10 @@ public enum MeetingSummaryPromptFactory {
         Use exactly this JSON shape:
         {
           "overview": {"text": "purpose and outcome of the meeting", "sourceQuotes": ["one or more exact quotes"]},
-          "keyPoints": [{"text": "main topic and what was said about it", "sourceQuote": "exact quote"}],
+          "keyPoints": [{"text": "what was said, with its details", "sourceQuote": "exact quote"}],
           "decisions": [{"text": "what was settled", "sourceQuote": "exact quote"}],
-          "actionItems": [{"task": "what someone agreed or was asked to do next", "owner": "string or null", "dueDate": "string or null", "sourceQuote": "exact quote"}],
-          "openQuestions": [{"text": "what still needs an answer", "sourceQuote": "exact quote"}]
+          "actionItems": [{"task": "the thing to do next", "owner": "string or null", "dueDate": "string or null", "sourceQuote": "exact quote"}],
+          "openQuestions": [{"text": "the matter still to settle", "sourceQuote": "exact quote"}]
         }
         """
     }

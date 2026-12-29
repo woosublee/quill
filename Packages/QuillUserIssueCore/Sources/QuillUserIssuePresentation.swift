@@ -387,6 +387,12 @@ extension QuillUserIssueCode {
                 bodyKey: "The selected provider could not create a meeting summary right now.",
                 suggestionKey: "Try Regenerate again later, or choose another configured model in Meeting Summary settings."
             )
+        case .meetingSummaryInvalidResponse where context.localBackend?.isEmpty == false:
+            return QuillUserIssueCopy(
+                titleKey: "Summary response could not be read",
+                bodyKey: "The on-device model couldn't make a usable summary.",
+                suggestionKey: "Try Regenerate again. If it continues, choose another model in Meeting Summary settings."
+            )
         case .meetingSummaryInvalidResponse:
             return QuillUserIssueCopy(
                 titleKey: "Summary response could not be read",
