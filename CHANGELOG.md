@@ -8,6 +8,24 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.10.1] - 2026-12-29
+
+### Changed
+
+- **Cleanup and summaries on your Mac are about twice as fast.** This is for Gemma 4 and Qwen3.5, with no new download.
+- **Qwen3-ASR transcribes about a third faster** on Macs with 16 GB of memory or more.
+- **A long meeting's summary keeps more of what was said.** With a model on your Mac, Quill now joins the parts of a long summary itself, so fewer points are lost. The lists can be longer.
+- **Summaries read like notes.** Key points, decisions, tasks, and open questions are short notes, and the same thing no longer shows in several lists.
+
+### Fixed
+
+- **Long meetings are summarized again.** One part the model couldn't write used to throw the whole summary away. Now that part is tried again in smaller pieces, and Quill says so if something is still missing.
+- **A long note keeps its cleanup.** When one part failed its checks, the whole cleanup was thrown away. Now only that part stays as it was transcribed.
+- **A model that repeats itself no longer fills your note.** Quill tries that part again, or keeps the original text.
+- **Numbers and Korean units stay together.** Models on your Mac wrote "11 월 26 일" for "11월 26일".
+- **A summary in the wrong language is asked for once more** instead of failing.
+- **VoiceOver reads the menu bar's chosen items as checked.**
+
 ## [1.10.0] - 2026-12-25
 
 ### Added
