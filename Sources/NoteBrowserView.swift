@@ -3542,7 +3542,7 @@ private struct NoteDetailView: View {
                     hiddenSpeakersRow
                     NoteTextView(
                         text: displayContent,
-                        bottomPadding: 36,
+                        bottomInset: Self.floatingToolbarClearance,
                         highlightedSourceQuote: highlightedSourceQuote,
                         focusRequest: transcriptFocusRequest,
                         onFocusChange: { isTranscriptEditorFocused = $0 }
@@ -5402,7 +5402,10 @@ private struct CancelCountdownFill: View {
 
 struct NoteTextView: NSViewRepresentable {
     let text: String
-    let bottomPadding: CGFloat
+    /// How much of the bottom a floating toolbar covers. The text runs on
+    /// behind it, and its end scrolls up to above it. It is room on screen,
+    /// not blank lines in the text, which could be deleted.
+    let bottomInset: CGFloat
     let highlightedSourceQuote: String?
     /// A new value puts the cursor in the text.
     let focusRequest: Int
@@ -5412,14 +5415,14 @@ struct NoteTextView: NSViewRepresentable {
 
     init(
         text: String,
-        bottomPadding: CGFloat = 0,
+        bottomInset: CGFloat = 0,
         highlightedSourceQuote: String? = nil,
         focusRequest: Int = 0,
         onFocusChange: ((Bool) -> Void)? = nil,
         onCommit: ((String) -> Void)? = nil
     ) {
         self.text = text
-        self.bottomPadding = bottomPadding
+        self.bottomInset = bottomInset
         self.highlightedSourceQuote = highlightedSourceQuote
         self.focusRequest = focusRequest
         self.onFocusChange = onFocusChange
@@ -5450,7 +5453,11 @@ struct NoteTextView: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.allowsUndo = true
-        textView.layoutManager?.allowsNonContiguousLayout = true
+        // Non-contiguous layout guesses the height of text it hasn't laid out,
+        // which for a long transcript of many lines stopped the scroller far
+        // before the end. Without it, the rest is laid out in the background
+        // right after opening (about 0.3 s for three hours of speech).
+        textView.layoutManager?.allowsNonContiguousLayout = false
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -5463,7 +5470,9 @@ struct NoteTextView: NSViewRepresentable {
         // SwiftUI lays this out below the note header; don't let AppKit add
         // the transparent title bar's height as an extra top inset.
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsetsZero
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: bottomInset, right: 0)
+        // The scroller still runs the whole height.
+        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: -bottomInset, right: 0)
 
         let textView = CursorDeferringTextView()
         configureForTranscriptDisplay(textView)
@@ -5481,7 +5490,7 @@ struct NoteTextView: NSViewRepresentable {
         textView.delegate = context.coordinator
 
         scrollView.documentView = textView
-        applyText(text, to: textView, bottomPadding: bottomPadding)
+        applyText(text, to: textView)
         context.coordinator.applyHighlight(
             highlightedSourceQuote,
             to: textView
@@ -5520,7 +5529,7 @@ struct NoteTextView: NSViewRepresentable {
            !context.coordinator.hasPendingEdit,
            !textView.hasMarkedText() {
             let selection = textView.selectedRange()
-            applyText(text, to: textView, bottomPadding: bottomPadding)
+            applyText(text, to: textView)
             // Earlier typing's undo steps point into the old text, and undoing
             // them in the new text could garble it. The editor has its own
             // undo manager, so the title's undo history stays.
@@ -5551,12 +5560,9 @@ struct NoteTextView: NSViewRepresentable {
         ]
     }
 
-    private func applyText(_ text: String, to textView: NSTextView, bottomPadding: CGFloat) {
+    private func applyText(_ text: String, to textView: NSTextView) {
         let attrs = Self.transcriptAttributes
-        let lineCount = bottomPadding > 0 ? max(1, Int(bottomPadding / 18)) : 0
-        let padding = String(repeating: "\n", count: lineCount)
-        let newText = text + padding
-        let attrStr = NSMutableAttributedString(string: newText, attributes: attrs)
+        let attrStr = NSAttributedString(string: text, attributes: attrs)
         textView.textStorage?.setAttributedString(attrStr)
         textView.typingAttributes = attrs
     }
@@ -5602,7 +5608,16 @@ struct NoteTextView: NSViewRepresentable {
                 range: nsRange
             )
             highlightedRange = nsRange
-            scrollHighlightIntoView(nsRange, in: textView)
+            guard textView.enclosingScrollView?.frame.isEmpty == true else {
+                scrollHighlightIntoView(nsRange, in: textView)
+                return
+            }
+            // An editor opened at a quote has no size yet, so its lines break
+            // elsewhere. Scroll once SwiftUI has laid it out.
+            RunLoop.main.perform { [weak self, weak textView] in
+                guard let self, let textView, self.highlightedRange == nsRange else { return }
+                self.scrollHighlightIntoView(nsRange, in: textView)
+            }
         }
 
         /// Scrolls the quote into view with room above it, so it never sits
