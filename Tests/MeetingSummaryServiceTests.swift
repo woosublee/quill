@@ -66,6 +66,8 @@ struct MeetingSummaryServiceTests {
         try await testMergeThatRepeatsItselfJoinsThePartialSummaries()
         try await testChunkThatRepeatsItselfIsSplitOnce()
         try await testLocalChunkWithAnUnusableReplyIsHalved()
+        try await testLocalReplyThatRepeatsItselfIsStopped()
+        try await testLocalReplyIsReadAsItIsWritten()
         try await testUnreadablePartsAreLeftOutAndMarked()
         try testCompleteItemsOfAnUnreadableReplyAreRead()
         try testLocalSummaryFailureDoesNotBlameAProvider()
@@ -2033,6 +2035,51 @@ struct MeetingSummaryServiceTests {
         try expect(harmless.extractions == 1 && harmless.merges == 0, "one repeat isn't a loop")
     }
 
+    /// A local model that only repeats itself is stopped there; its chunk then
+    /// goes the way of one that was cut off.
+    private static func testLocalReplyThatRepeatsItselfIsStopped() async throws {
+        let read = WrittenCounter()
+        let service = MeetingSummaryService(
+            backendExecutor: makeLocalExecutor(),
+            fallbackExecutor: nil,
+            transport: { _ in throw URLError(.unsupportedURL) },
+            streamingTransport: { request in
+                let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+                guard body?["stream"] as? Bool == true, body?["response_format"] != nil else { throw URLError(.badURL) }
+                let lines = ChatCompletionStream.Lines {
+                    let start = read.next() == 0 ? #"{\"overview\":{\"text\":\""# : ""
+                    return #"data: {"choices":[{"delta":{"content":""# + start + #"same words "}}]}"#
+                }
+                return (lines, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        )
+        do {
+            _ = try await service.generate(source: MeetingSummarySource(
+                transcript: summaryTranscript, calendar: nil, languageContext: summaryLanguage
+            ))
+            throw MeetingSummaryServiceTestFailure("a reply that only repeats itself makes no summary")
+        } catch MeetingSummaryError.invalidResponse(.outputTruncated, _) {}
+        try expect(read.value < 1_000, "it isn't read to its limit")
+    }
+
+    /// The same request, read as it is written.
+    private static func testLocalReplyIsReadAsItIsWritten() async throws {
+        let service = MeetingSummaryService(
+            backendExecutor: makeLocalExecutor(),
+            fallbackExecutor: nil,
+            transport: { _ in throw URLError(.unsupportedURL) },
+            streamingTransport: { request in
+                let text = Array(validJSON)
+                let pieces = stride(from: 0, to: text.count, by: 7).map { String(text[$0..<min($0 + 7, text.count)]) }
+                return writtenReply(request, pieces, finish: "stop")
+            }
+        )
+        let result = try await service.generate(source: MeetingSummarySource(
+            transcript: summaryTranscript, calendar: nil, languageContext: summaryLanguage
+        ))
+        try expect(result.draft.keyPoints.map(\.text) == ["Launch remains on schedule."], "the whole reply is read")
+    }
+
     /// A local model gives the same cut-off reply every time, so the chunk is
     /// halved, three times at most.
     private static func testLocalChunkWithAnUnusableReplyIsHalved() async throws {
@@ -3416,4 +3463,27 @@ private struct MeetingSummaryPartialTokenCounter: LocalAITokenCounting {
     func tokenCount(forRenderedChatPrompt prompt: String) async throws -> Int {
         prompt.components(separatedBy: #""sourceQuotes":["#).count > 3 ? 1_000 : 1
     }
+}
+
+/// A local server's reply as it writes it: `pieces`, then the reason it ended.
+/// Without one it goes on with the last piece for as long as someone reads.
+private func writtenReply(_ request: URLRequest, _ pieces: [String], finish: String?) -> (ChatCompletionStream.Lines, URLResponse) {
+    func line(_ choice: [String: Any]) -> String {
+        "data: " + String(decoding: try! JSONSerialization.data(withJSONObject: ["choices": [choice]]), as: UTF8.self)
+    }
+    let next = WrittenCounter()
+    let lines = ChatCompletionStream.Lines {
+        let index = next.next()
+        if index < pieces.count { return line(["delta": ["content": pieces[index]]]) }
+        guard let finish else { return line(["delta": ["content": pieces.last ?? ""]]) }
+        return index == pieces.count ? line(["delta": [String: Any](), "finish_reason": finish]) : nil
+    }
+    return (lines, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+}
+
+private final class WrittenCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func next() -> Int { lock.withLock { defer { count += 1 }; return count } }
 }

@@ -8,10 +8,9 @@ struct LocalASRTranscriptionClient: Sendable {
     static let maximumOutputTokens = 1_536
 
     /// Sends a request and gives its reply's lines as they are written.
-    typealias Send = @Sendable (URLRequest) async throws -> (AsyncThrowingStream<String, Error>, URLResponse)
-    let send: Send
+    let send: ChatCompletionStream.Transport
 
-    init(send: @escaping Send = { try await LLMAPITransport.shared.lines(for: $0) }) {
+    init(send: @escaping ChatCompletionStream.Transport = { try await LLMAPITransport.shared.lines(for: $0) }) {
         self.send = send
     }
 
@@ -124,7 +123,7 @@ struct LocalASRTranscriptionClient: Sendable {
     }
 
     static func readReply(
-        _ lines: AsyncThrowingStream<String, Error>,
+        _ lines: ChatCompletionStream.Lines,
         response: URLResponse,
         format: LocalASRRequestFormat = .chatCompletionsInputAudio,
         instruction: String? = nil
@@ -135,47 +134,23 @@ struct LocalASRTranscriptionClient: Sendable {
         guard http.statusCode == 200 else {
             throw CloudTranscriptionHTTPFailure(statusCode: http.statusCode)
         }
-        var text = ""
-        var reasoning = ""
-        var finishReason: String?
         var repetition = RepeatedTailDetector()
-        for try await line in lines {
-            // Lines without data only say that the server is alive.
-            guard line.hasPrefix("data:") else { continue }
-            let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            if data == "[DONE]" { break }
-            guard let event = try? JSONDecoder().decode(ChatEvent.self, from: Data(data.utf8)) else {
-                throw CloudTranscriptionInvalidResponseFailure()
+        let written: ChatCompletionStream.Reply
+        do {
+            written = try await ChatCompletionStream.read(lines) { repetition.append($0) }
+        } catch let failure as ChatCompletionFailure {
+            if case .http(let statusCode, _) = failure {
+                throw CloudTranscriptionHTTPFailure(statusCode: statusCode)
             }
-            // The server said 200 before it began; what went wrong comes here.
-            if let error = event.error {
-                throw CloudTranscriptionHTTPFailure(statusCode: error.code ?? 500)
-            }
-            guard let choice = event.choices?.first else { continue }
-            var repeats = false
-            if let piece = choice.delta?.content {
-                text += piece
-                repeats = repetition.append(piece)
-            }
-            if let piece = choice.delta?.reasoningContent {
-                reasoning += piece
-                repeats = repetition.append(piece) || repeats
-            }
-            finishReason = choice.finishReason ?? finishReason
-            if repeats {
-                finishReason = "length"
-                break
-            }
+            throw CloudTranscriptionInvalidResponseFailure()
         }
-        try Task.checkCancellation()
-        // The server went away in the middle.
-        guard let finishReason else { throw URLError(.networkConnectionLost) }
+        var text = written.content
         // The re-uploaded Qwen3-ASR GGUF's template reads "language <Name>"
         // as reasoning (#922); if its transcript lands there too, take it.
         if format == .qwen3ASRChatCompletions,
            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           reasoning.contains("<asr_text>") {
-            text = reasoning
+           written.reasoning.contains("<asr_text>") {
+            text = written.reasoning
         }
         if format == .qwen3ASRChatCompletions,
            let tag = text.range(of: "<asr_text>") {
@@ -183,36 +158,12 @@ struct LocalASRTranscriptionClient: Sendable {
         }
         let reply = TranscriptionPieceReply(
             text: text,
-            hitLimit: finishReason == "length",
+            hitLimit: written.isStopped || written.finishReason == "length",
             instruction: instruction
         )
         guard !reply.isIncomplete else {
             throw TranscriptionChunkTruncatedFailure(partialText: reply.text)
         }
         return reply.text
-    }
-
-    private struct ChatEvent: Decodable {
-        struct Choice: Decodable {
-            struct Delta: Decodable {
-                let content: String?
-                let reasoningContent: String?
-                enum CodingKeys: String, CodingKey {
-                    case content
-                    case reasoningContent = "reasoning_content"
-                }
-            }
-            let delta: Delta?
-            let finishReason: String?
-            enum CodingKeys: String, CodingKey {
-                case delta
-                case finishReason = "finish_reason"
-            }
-        }
-        struct Failure: Decodable {
-            let code: Int?
-        }
-        let choices: [Choice]?
-        let error: Failure?
     }
 }
