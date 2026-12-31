@@ -52,6 +52,45 @@ public struct LLMAPITransport: @unchecked Sendable {
         return try await data(for: normalizedRequest, using: requestSession)
     }
 
+    /// Sends a request whose reply is read line by line as it is written. The
+    /// request's timeout is for the whole reply. Leaving the sequence early
+    /// closes the connection.
+    public func lines(
+        for request: URLRequest
+    ) async throws -> (AsyncThrowingStream<String, Error>, URLResponse) {
+        let session = Self.makeEphemeralSession(
+            timeout: Self.timeout(for: request.timeoutInterval), protocolClasses: protocolClasses
+        )
+        defer { session.finishTasksAndInvalidate() }
+        let (bytes, response) = try await session.bytes(for: request)
+        let lines = AsyncThrowingStream<String, Error> { continuation in
+            let reading = Task {
+                do {
+                    // Not `bytes.lines`: it also ends a line at U+2028 and its
+                    // like, which a model may write inside a JSON string.
+                    var line: [UInt8] = []
+                    for try await byte in bytes {
+                        guard byte == UInt8(ascii: "\n") else {
+                            line.append(byte)
+                            continue
+                        }
+                        continuation.yield(String(decoding: line, as: UTF8.self))
+                        line.removeAll(keepingCapacity: true)
+                    }
+                    if !line.isEmpty { continuation.yield(String(decoding: line, as: UTF8.self)) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in
+                reading.cancel()
+                bytes.task.cancel()
+            }
+        }
+        return (lines, response)
+    }
+
     /// Sends a chat request, and once more without `temperature` when the
     /// provider rejects that parameter as unsupported. The outcome is
     /// remembered so later requests to the same endpoint and model skip it.
