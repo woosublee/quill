@@ -11,11 +11,40 @@ struct LLMAPITransportTests {
         try await testOtherErrorsLeaveTheCacheAlone()
         try testCacheKeysAndLifetime()
         try await testAPIKeyCheckSortsProviderReplies()
+        try await testLinesEndOnlyAtLineBreaks()
+        try await testLeavingLinesEarlyClosesTheConnection()
         print("LLMAPITransportTests passed")
     }
 
     private static let rejected = #"{"error":{"code":"unsupported_parameter","param":"temperature","message":"temperature is unsupported"}}"#
     private static let validCompletion = #"{"choices":[{"message":{"role":"assistant","content":"OK"}}]}"#
+
+    // A model may write U+2028 inside a JSON string; it ends no line.
+    private static func testLinesEndOnlyAtLineBreaks() async throws {
+        StubLLMURLProtocol.reset([(200, "data: a\u{2028}b\n\ndata: [DONE]")])
+        let (lines, response) = try await LLMAPITransport(protocolClasses: [StubLLMURLProtocol.self])
+            .lines(for: URLRequest(url: URL(string: "https://provider.invalid/v1")!))
+        var read: [String] = []
+        for try await line in lines { read.append(line) }
+        try expect((response as? HTTPURLResponse)?.statusCode == 200, "the response comes first")
+        try expect(read == ["data: a\u{2028}b", "", "data: [DONE]"], "each line whole, the last one too")
+    }
+
+    // llama-server stops writing a reply nobody reads.
+    private static func testLeavingLinesEarlyClosesTheConnection() async throws {
+        func readOne() async throws -> String? {
+            let (lines, _) = try await LLMAPITransport(protocolClasses: [EndlessURLProtocol.self])
+                .lines(for: URLRequest(url: URL(string: "https://provider.invalid/v1")!))
+            for try await line in lines { return line }
+            return nil
+        }
+        let first = try await readOne()
+        try expect(first == "data: more", "read as it is written")
+        for _ in 0..<200 where !EndlessURLProtocol.isStopped {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try expect(EndlessURLProtocol.isStopped, "leaving closes the connection")
+    }
 
     private static func testUnsupportedTemperatureRetriesOnceWithoutIt() async throws {
         let retry = try await perform([(400, rejected), (200, validCompletion)])
@@ -282,4 +311,28 @@ private final class StubLLMURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+/// Writes until it is told to stop.
+private final class EndlessURLProtocol: URLProtocol {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var stopped = false
+    static var isStopped: Bool { lock.withLock { stopped } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        nonisolated(unsafe) let writer = self
+        DispatchQueue.global().async {
+            while !Self.isStopped {
+                writer.client?.urlProtocol(writer, didLoad: Data("data: more\n".utf8))
+                Thread.sleep(forTimeInterval: 0.005)
+            }
+        }
+    }
+
+    override func stopLoading() { Self.lock.withLock { Self.stopped = true } }
 }

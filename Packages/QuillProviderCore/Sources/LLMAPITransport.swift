@@ -66,7 +66,18 @@ public struct LLMAPITransport: @unchecked Sendable {
         let lines = AsyncThrowingStream<String, Error> { continuation in
             let reading = Task {
                 do {
-                    for try await line in bytes.lines { continuation.yield(line) }
+                    // Not `bytes.lines`: it also ends a line at U+2028 and its
+                    // like, which a model may write inside a JSON string.
+                    var line: [UInt8] = []
+                    for try await byte in bytes {
+                        guard byte == UInt8(ascii: "\n") else {
+                            line.append(byte)
+                            continue
+                        }
+                        continuation.yield(String(decoding: line, as: UTF8.self))
+                        line.removeAll(keepingCapacity: true)
+                    }
+                    if !line.isEmpty { continuation.yield(String(decoding: line, as: UTF8.self)) }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
