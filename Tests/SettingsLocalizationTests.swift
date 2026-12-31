@@ -775,10 +775,10 @@ struct SettingsLocalizationTests {
             "What do you want to delete?": "무엇을 삭제할까요?",
             "Delete Summary Only": "요약만 삭제",
             "Delete Entire Note": "노트 전체 삭제",
-            "Deleting the entire note removes its recording, transcript, and summary, and cannot be undone.":
-                "노트 전체를 삭제하면 녹음, 전사문, 요약이 모두 지워지고 되돌릴 수 없어요.",
-            "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. You can restore it for 30 days.":
-                "노트 전체를 삭제하면 녹음, 전사문, 요약이 최근 삭제로 옮겨져요. 30일 동안 복구할 수 있어요.",
+            "Deleting the entire note removes its recording, transcript, and summary. Neither can be undone.":
+                "노트 전체를 지우면 녹음, 전사문, 요약이 모두 지워져요. 어느 쪽이든 되돌릴 수 없어요.",
+            "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. Deleting only the summary can't be undone.":
+                "노트 전체를 지우면 녹음, 전사문, 요약이 모두 최근 삭제로 가요. 요약만 지우면 되돌릴 수 없어요.",
             "Note deleted": "노트를 삭제했어요",
             "%lld notes deleted": "노트 %lld개를 삭제했어요",
             "You can restore it from Recently Deleted for 30 days.": "30일 동안 최근 삭제에서 복구할 수 있어요.",
