@@ -59,6 +59,7 @@ struct PostProcessingBackendTests {
         try await testCloudEmptyReplyForLongTranscriptIsReaskedWithSameModel()
         try await testRepeatedEmptyReplyKeepsEmptyOutputAfterOneReask()
         try await testLocalReplyThatRepeatsItselfIsStoppedAndReasked()
+        try await testLocalCleanupKeepsSpeechThatRepeats()
         try await testLocalCommandMayRepeatItself()
         try await testShortTranscriptEmptyReplyIsNotReasked()
         try await testProviderErrorForLongTranscriptIsNotReasked()
@@ -683,6 +684,18 @@ struct PostProcessingBackendTests {
         guard result.transcript == "We ship the new library app on Friday, after one more look.", requests.value == 2 else {
             throw PostProcessingBackendTestFailure("a repeating reply is stopped and asked for once more: \(requests.value)")
         }
+    }
+
+    /// A chant or a drill repeats, in the middle here, and so does a faithful
+    /// reply to it.
+    private static func testLocalCleanupKeepsSpeechThatRepeats() async throws {
+        let text = "We begin. " + String(repeating: "Row the boat. ", count: 50) + "That was all for today."
+        let service = makeLocalService(
+            transport: { request in try successResponse(request: request, content: text) },
+            streamingTransport: { _ in throw URLError(.badURL) }
+        )
+        let result = try await service.postProcess(transcript: text, context: testContext, customVocabulary: "")
+        guard result.transcript == text else { throw PostProcessingBackendTestFailure("the speech stays whole") }
     }
 
     /// Edit Mode can be asked for the same words many times over.

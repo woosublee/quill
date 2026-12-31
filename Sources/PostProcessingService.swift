@@ -745,7 +745,12 @@ Model: \(model)
             localCompletionCeiling: localCompletionCeiling
         )
 
-        return try await completionContent(for: request, endpoint: endpoint, stopsRepeats: true)
+        return try await completionContent(
+            for: request,
+            endpoint: endpoint,
+            // Speech that itself repeats may stay as it is.
+            stopsRepeats: !RepeatedTailDetector.finds(in: userMessage)
+        )
     }
 
     private func completionCeiling(

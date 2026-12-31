@@ -47,6 +47,18 @@ public struct RepeatedTailDetector: Sendable {
 
     public init() {}
 
+    /// Whether a text repeats itself anywhere, not only at its end: a faithful
+    /// reply to it would be stopped too.
+    public static func finds(in text: String) -> Bool {
+        var detector = RepeatedTailDetector()
+        var rest = text[...]
+        while !rest.isEmpty {
+            if detector.append(String(rest.prefix(16))) { return true }
+            rest = rest.dropFirst(16)
+        }
+        return false
+    }
+
     /// Adds text and returns true when the end holds nothing but repeats.
     public mutating func append(_ text: String) -> Bool {
         tail.append(contentsOf: text.utf8)
