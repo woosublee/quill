@@ -7,13 +7,11 @@ import QuillProviderCore
 struct LocalASRTranscriptionClient: Sendable {
     static let maximumOutputTokens = 1_536
 
-    let send: @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    /// Sends a request and gives its reply's lines as they are written.
+    typealias Send = @Sendable (URLRequest) async throws -> (AsyncThrowingStream<String, Error>, URLResponse)
+    let send: Send
 
-    init(
-        send: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
-            try await LLMAPITransport.shared.data(for: request)
-        }
-    ) {
+    init(send: @escaping Send = { try await LLMAPITransport.shared.lines(for: $0) }) {
         self.send = send
     }
 
@@ -32,9 +30,9 @@ struct LocalASRTranscriptionClient: Sendable {
             languageCode: languageCode,
             timeoutSeconds: timeoutSeconds
         )
-        let (data, response) = try await send(request)
-        return try Self.parseResponse(
-            data: data,
+        let (lines, response) = try await send(request)
+        return try await Self.readReply(
+            lines,
             response: response,
             format: format,
             instruction: format == .chatCompletionsInputAudio ? Self.instruction(languageCode: languageCode) : nil
@@ -101,7 +99,9 @@ struct LocalASRTranscriptionClient: Sendable {
             "model": "local",
             "temperature": 0,
             "max_tokens": maximumOutputTokens,
-            "stream": false,
+            // Read as it is written, so a reply that only repeats itself is
+            // stopped there instead of at the token limit.
+            "stream": true,
             "messages": messages
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -123,28 +123,57 @@ struct LocalASRTranscriptionClient: Sendable {
         return Locale(identifier: "en").localizedString(forLanguageCode: languageCode)
     }
 
-    static func parseResponse(
-        data: Data,
+    static func readReply(
+        _ lines: AsyncThrowingStream<String, Error>,
         response: URLResponse,
         format: LocalASRRequestFormat = .chatCompletionsInputAudio,
         instruction: String? = nil
-    ) throws -> String {
+    ) async throws -> String {
         guard let http = response as? HTTPURLResponse else {
             throw CloudTranscriptionInvalidResponseFailure()
         }
         guard http.statusCode == 200 else {
             throw CloudTranscriptionHTTPFailure(statusCode: http.statusCode)
         }
-        guard let decoded = try? JSONDecoder().decode(ChatResponse.self, from: data),
-              let choice = decoded.choices.first else {
-            throw CloudTranscriptionInvalidResponseFailure()
+        var text = ""
+        var reasoning = ""
+        var finishReason: String?
+        var repetition = RepeatedTailDetector()
+        for try await line in lines {
+            // Lines without data only say that the server is alive.
+            guard line.hasPrefix("data:") else { continue }
+            let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            if data == "[DONE]" { break }
+            guard let event = try? JSONDecoder().decode(ChatEvent.self, from: Data(data.utf8)) else {
+                throw CloudTranscriptionInvalidResponseFailure()
+            }
+            // The server said 200 before it began; what went wrong comes here.
+            if let error = event.error {
+                throw CloudTranscriptionHTTPFailure(statusCode: error.code ?? 500)
+            }
+            guard let choice = event.choices?.first else { continue }
+            var repeats = false
+            if let piece = choice.delta?.content {
+                text += piece
+                repeats = repetition.append(piece)
+            }
+            if let piece = choice.delta?.reasoningContent {
+                reasoning += piece
+                repeats = repetition.append(piece) || repeats
+            }
+            finishReason = choice.finishReason ?? finishReason
+            if repeats {
+                finishReason = "length"
+                break
+            }
         }
-        var text = choice.message.content ?? ""
+        try Task.checkCancellation()
+        // The server went away in the middle.
+        guard let finishReason else { throw URLError(.networkConnectionLost) }
         // The re-uploaded Qwen3-ASR GGUF's template reads "language <Name>"
         // as reasoning (#922); if its transcript lands there too, take it.
         if format == .qwen3ASRChatCompletions,
            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           let reasoning = choice.message.reasoningContent,
            reasoning.contains("<asr_text>") {
             text = reasoning
         }
@@ -154,7 +183,7 @@ struct LocalASRTranscriptionClient: Sendable {
         }
         let reply = TranscriptionPieceReply(
             text: text,
-            hitLimit: choice.finishReason == "length",
+            hitLimit: finishReason == "length",
             instruction: instruction
         )
         guard !reply.isIncomplete else {
@@ -163,9 +192,9 @@ struct LocalASRTranscriptionClient: Sendable {
         return reply.text
     }
 
-    private struct ChatResponse: Decodable {
+    private struct ChatEvent: Decodable {
         struct Choice: Decodable {
-            struct Message: Decodable {
+            struct Delta: Decodable {
                 let content: String?
                 let reasoningContent: String?
                 enum CodingKeys: String, CodingKey {
@@ -173,13 +202,17 @@ struct LocalASRTranscriptionClient: Sendable {
                     case reasoningContent = "reasoning_content"
                 }
             }
-            let message: Message
+            let delta: Delta?
             let finishReason: String?
             enum CodingKeys: String, CodingKey {
-                case message
+                case delta
                 case finishReason = "finish_reason"
             }
         }
-        let choices: [Choice]
+        struct Failure: Decodable {
+            let code: Int?
+        }
+        let choices: [Choice]?
+        let error: Failure?
     }
 }
