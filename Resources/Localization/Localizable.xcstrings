@@ -16564,18 +16564,18 @@
         }
       }
     },
-    "Deleting the entire note removes its recording, transcript, and summary, and cannot be undone.": {
+    "Deleting the entire note removes its recording, transcript, and summary. Neither can be undone.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deleting the entire note removes its recording, transcript, and summary, and cannot be undone."
+            "value": "Deleting the entire note removes its recording, transcript, and summary. Neither can be undone."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "노트 전체를 삭제하면 녹음, 전사문, 요약이 모두 지워지고 되돌릴 수 없어요."
+            "value": "노트 전체를 지우면 녹음, 전사문, 요약이 모두 지워져요. 어느 쪽이든 되돌릴 수 없어요."
           }
         }
       }
@@ -20196,18 +20196,18 @@
         }
       }
     },
-    "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. You can restore it for 30 days.": {
+    "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. Deleting only the summary can't be undone.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. You can restore it for 30 days."
+            "value": "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. Deleting only the summary can't be undone."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "노트 전체를 삭제하면 녹음, 전사문, 요약이 최근 삭제로 옮겨져요. 30일 동안 복구할 수 있어요."
+            "value": "노트 전체를 지우면 녹음, 전사문, 요약이 모두 최근 삭제로 가요. 요약만 지우면 되돌릴 수 없어요."
           }
         }
       }

@@ -854,17 +854,6 @@ struct NoteBrowserView: View {
                     WindowDragArea()
                         .frame(height: 16)
                 }
-                .onChange(of: appState.pendingSummaryDeletion?.id) { _ in
-                    guard appState.pendingSummaryDeletion != nil else { return }
-                    NSAccessibility.post(
-                        element: NSApplication.shared,
-                        notification: .announcementRequested,
-                        userInfo: [
-                            .announcement: localizedCatalogString("Summary deleted"),
-                            .priority: NSAccessibilityPriorityLevel.medium.rawValue
-                        ]
-                    )
-                }
         }
         .onAppear {
             let ids = Set(appState.pipelineHistory.map(\.id))
@@ -1451,25 +1440,13 @@ struct NoteBrowserView: View {
     @State private var deletionCapsuleHeight: CGFloat = 36
 
     private var isShowingDeletionCapsule: Bool {
-        appState.pendingSummaryDeletion != nil
-            || deletionNotice != nil
+        deletionNotice != nil
     }
 
     @ViewBuilder
     private var deletionCapsule: some View {
         Group {
-            if let pending = appState.pendingSummaryDeletion {
-                NoteDeletionCapsule(
-                    message: localizedCatalogString("Summary deleted"),
-                    cancel: { appState.cancelPendingSummaryDeletion() },
-                    countdown: (
-                        startedUptime: pending.startedUptime,
-                        duration: AppState.summaryDeletionCancelWindow
-                    )
-                )
-                // A new deletion restarts the countdown.
-                .id(pending.id)
-            } else if let deletionNotice {
+            if let deletionNotice {
                 NoteDeletionCapsule(message: deletionNotice)
             }
         }
@@ -1481,7 +1458,6 @@ struct NoteBrowserView: View {
             }
         )
         .transition(.move(edge: .bottom).combined(with: .opacity))
-        .animation(QuillCurve.reveal.animation, value: appState.pendingSummaryDeletion?.id)
     }
 
     private var sidebarPanel: some View {
@@ -3245,9 +3221,9 @@ private struct NoteDetailView: View {
                 .keyboardShortcut(.defaultAction)
         } message: {
             if appState.canMoveHistoryEntryToRecentlyDeleted(id: item.id) {
-                Text("Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. You can restore it for 30 days.")
+                Text("Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. Deleting only the summary can't be undone.")
             } else {
-                Text("Deleting the entire note removes its recording, transcript, and summary, and cannot be undone.")
+                Text("Deleting the entire note removes its recording, transcript, and summary. Neither can be undone.")
             }
         }
     }
@@ -4855,6 +4831,14 @@ private struct NoteDetailView: View {
             appState.forgetSummaryNoticeDismissals(noteID: item.id)
             summaryIssue = nil
             isSummaryIssueBannerDismissed = false
+            NSAccessibility.post(
+                element: NSApplication.shared,
+                notification: .announcementRequested,
+                userInfo: [
+                    .announcement: localizedCatalogString("Summary deleted"),
+                    .priority: NSAccessibilityPriorityLevel.medium.rawValue
+                ]
+            )
         } catch {
             showToast(localizedCatalogString("Could not delete summary."))
         }
@@ -5265,80 +5249,44 @@ private struct NoteBrowserToastView: View {
 }
 
 /// A deletion notice at the bottom of the note list, in the same glass
-/// capsule as the note toolbar. With `cancel`, a small Cancel button whose
-/// fill drains over the Cancel window shows the time left (#434, #440).
+/// capsule as the note toolbar (#440).
 private struct NoteDeletionCapsule: View {
     let message: String
-    var cancel: (() -> Void)?
-    var countdown: (startedUptime: TimeInterval, duration: TimeInterval)?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        HStack(spacing: 10) {
-            // Notices like "Wait for … then delete the note" wrap instead of
-            // being cut off in the narrow sidebar.
-            Text(message)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.primary)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-            if let cancel {
-                Button(action: cancel) {
-                    Text("Cancel")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .lineLimit(1)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background {
-                            ZStack(alignment: .leading) {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(Color.primary.opacity(0.08))
-                                if let countdown {
-                                    CancelCountdownFill(
-                                        startedUptime: countdown.startedUptime,
-                                        duration: countdown.duration
-                                    )
-                                }
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .overrideCursor(.pointingHand)
-            }
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, cancel == nil ? 14 : 6)
-        .padding(.vertical, 8)
-        .frame(minHeight: 36)
-        .background {
-            // Opaque under Reduce Transparency, like the note toolbar.
-            if reduceTransparency {
-                shape.fill(QuillTransparency.opaqueBackgroundColor)
-            } else {
-                #if compiler(>=6.2)
-                if #available(macOS 26.0, *) {
-                    Color.clear.glassEffect(.regular, in: shape)
+        // Notices like "Wait for … then delete the note" wrap instead of
+        // being cut off in the narrow sidebar.
+        Text(message)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.primary)
+            .lineLimit(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 36)
+            .background {
+                // Opaque under Reduce Transparency, like the note toolbar.
+                if reduceTransparency {
+                    shape.fill(QuillTransparency.opaqueBackgroundColor)
                 } else {
+                    #if compiler(>=6.2)
+                    if #available(macOS 26.0, *) {
+                        Color.clear.glassEffect(.regular, in: shape)
+                    } else {
+                        shape.fill(.ultraThinMaterial)
+                    }
+                    #else
                     shape.fill(.ultraThinMaterial)
+                    #endif
                 }
-                #else
-                shape.fill(.ultraThinMaterial)
-                #endif
             }
-        }
-        .overlay(shape.strokeBorder(strokeColor, lineWidth: 0.6))
-        .compositingGroup()
-        .quillShadow(.glass)
-        .accessibilityElement(children: .contain)
+            .overlay(shape.strokeBorder(strokeColor, lineWidth: 0.6))
+            .compositingGroup()
+            .quillShadow(.glass)
+            .accessibilityElement(children: .contain)
     }
 
     /// A capsule on one line; a longer notice keeps the rounded ends.
@@ -5348,53 +5296,6 @@ private struct NoteDeletionCapsule: View {
 
     private var strokeColor: Color {
         QuillColor.strokeGlass.color(for: colorScheme)
-    }
-}
-
-/// The part of the Cancel button still filled, from full at `startedUptime`
-/// to empty after `duration`. With Reduce Motion it steps once per second.
-/// Elapsed time is system awake time, the clock that ends the Cancel window.
-private struct CancelCountdownFill: View {
-    let startedUptime: TimeInterval
-    let duration: TimeInterval
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Group {
-            if reduceMotion {
-                // Checks a few times a second; the fill itself changes only
-                // on whole seconds of the countdown, even after the Mac sleeps.
-                TimelineView(.animation(minimumInterval: 0.25)) { _ in
-                    fill(remaining: ToastCountdown.steppedRemainingFraction(
-                        elapsed: elapsed,
-                        duration: duration
-                    ))
-                }
-            } else {
-                TimelineView(.animation) { _ in
-                    fill(remaining: ToastCountdown.remainingFraction(
-                        elapsed: elapsed,
-                        duration: duration
-                    ))
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private var elapsed: TimeInterval {
-        ToastCountdown.elapsed(
-            sinceUptime: startedUptime,
-            now: ProcessInfo.processInfo.systemUptime
-        )
-    }
-
-    private func fill(remaining: Double) -> some View {
-        GeometryReader { geometry in
-            Rectangle()
-                .fill(Color.primary.opacity(0.12))
-                .frame(width: geometry.size.width * remaining)
-        }
     }
 }
 
