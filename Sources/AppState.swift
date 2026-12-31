@@ -3485,15 +3485,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// opened later starts on the newest note anyway. An MCP start doesn't
     /// set it (#549).
     @Published private(set) var ownRecordingNoteToOpen: UUID?
-    /// How long a deleted summary can be put back (#440).
-    static let summaryDeletionCancelWindow: TimeInterval = 5
-    /// Runs the end of the summary deletion Cancel window. Tests replace it
-    /// to skip waiting.
-    var scheduleSummaryDeletionFinalization: (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, work in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            MainActor.assumeIsolated { work() }
-        }
-    }
     @Published private(set) var meetingSummaryGeneratingNoteIDs: Set<UUID> = []
     /// New transcripts from a retry, waiting to be compared (#457).
     @Published private(set) var transcriptionCandidates: [UUID: String] = [:]
@@ -3512,11 +3503,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// What the summary workflow last reported as unchanged, so only a new
     /// one is saved.
     private var workflowUnchangedMeetingSummaries: [UUID: Date] = [:]
-    /// A summary deleted in the last few seconds, kept so Cancel can put it
-    /// back (#440). Only one waits at a time, and
-    /// `finalizePendingSummaryDeletion()` (any deletion, clear, import, or
-    /// quit) ends its window.
-    @Published private(set) var pendingSummaryDeletion: PendingSummaryDeletion?
     private let meetingSummaryWorkflow: MeetingSummaryWorkflow
     private let transcriptionRetryWorkflow: TranscriptionRetryWorkflow
     private let nativeWhisperWorkflow: NativeWhisperModelWorkflow
@@ -7666,7 +7652,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @discardableResult
     func importHistoryRecoverySnapshot(id: UUID) -> Bool {
         guard requireAvailableHistoryForMutation() else { return false }
-        finalizePendingSummaryDeletion()
         return historyWorkflow.requestImport(
             snapshotID: id,
             context: historyWorkflowAdmissionContext(),
@@ -9583,7 +9568,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         postAction: HistoryArchivePostAction = .startFresh
     ) -> Bool {
         synchronizeHistoryPersistenceState()
-        finalizePendingSummaryDeletion()
         let result = historyWorkflow.requestArchive(
             context: historyWorkflowAdmissionContext(),
             currentStore: pipelineHistoryStore,
@@ -9609,7 +9593,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             )
             return
         }
-        finalizePendingSummaryDeletion()
         let historyIDs = pipelineHistory.map(\.id)
         let unrecoveredRecordingIDs = pipelineHistory
             .filter { $0.unrecoveredRecordingContext != nil }
@@ -9663,12 +9646,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @MainActor
     func deleteHistoryEntry(id: UUID) {
         // A note being recovered again, or the note of the recording in
-        // progress, can't be deleted yet. Refuse before ending an earlier
-        // summary deletion's Cancel window.
+        // progress, can't be deleted yet.
         guard !recoveringRecordingIDs.contains(id), !isRecordingInProgress(noteID: id) else { return }
-        // An earlier summary deletion's Cancel window ends here, like any
-        // new deletion.
-        finalizePendingSummaryDeletion()
         // Mark the pieces first: if the app quits or stops before they are
         // removed, the next launch removes them instead of bringing the
         // note back.
@@ -9699,8 +9678,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @discardableResult
     func moveHistoryEntriesToRecentlyDeleted(ids: [UUID]) -> NoteBulkDeletionResult {
         var result = NoteBulkDeletionResult()
-        // A new deletion ends an earlier summary deletion's Cancel window.
-        finalizePendingSummaryDeletion()
         for id in ids {
             guard pipelineHistory.contains(where: { $0.id == id }) else { continue }
             guard canMoveHistoryEntryToRecentlyDeleted(id: id) else {
@@ -9738,8 +9715,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 immediate.deletedIDs.append(id)
             }
         }
-        // With none, an earlier summary deletion's Cancel window is left
-        // alone.
         let settledIDs = ids.filter { !unrecoveredIDs.contains($0) }
         var result = settledIDs.isEmpty
             ? NoteBulkDeletionResult()
@@ -9766,12 +9741,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         guard item.unrecoveredRecordingContext == nil else { return false }
         return transcriptStatus(for: item, retrying: retryingItemIDs, stoppedCloud: stoppedCloudTranscriptionIDs)
             .joinsSelection(isMakingSummary: meetingSummaryGeneratingNoteIDs.contains(id))
-    }
-
-    /// Ends the Cancel window of a deleted summary. Safe to call at any time.
-    @MainActor
-    func finalizePendingSummaryDeletion() {
-        pendingSummaryDeletion = nil
     }
 
     /// The note is being recorded, or saved after a record-only stop. Its
@@ -10487,6 +10456,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         pipelineHistory[noteIndex] = updated
     }
 
+    /// Deletes the note's summary for good: the dialog said so first, as on
+    /// the iPhone.
     @MainActor
     func deleteMeetingSummary(noteID: UUID) throws {
         guard requireAvailableHistoryForMutation(),
@@ -10518,47 +10489,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         pipelineHistory[noteIndex] = updated
         invalidateMeetingSummaryWork(noteID: noteID)
-        // A new deletion ends any earlier Cancel window, then this summary
-        // can be put back for a few seconds.
-        finalizePendingSummaryDeletion()
-        let pending = PendingSummaryDeletion(
-            noteID: noteID,
-            summary: existing.meetingSummary,
-            attempt: existing.meetingSummaryAttempt
-        )
-        pendingSummaryDeletion = pending
-        scheduleSummaryDeletionFinalization(Self.summaryDeletionCancelWindow) { [weak self] in
-            guard let self, self.pendingSummaryDeletion?.id == pending.id else { return }
-            self.pendingSummaryDeletion = nil
-        }
-    }
-
-    /// Puts back the summary deleted in the current Cancel window, unless
-    /// the note is gone or has a summary or attempt of its own again.
-    @MainActor
-    func cancelPendingSummaryDeletion() {
-        guard let pending = pendingSummaryDeletion else { return }
-        pendingSummaryDeletion = nil
-        guard requireAvailableHistoryForMutation(),
-              let index = pipelineHistory.firstIndex(where: { $0.id == pending.noteID }) else {
-            return
-        }
-        let current = pipelineHistory[index]
-        // A summary being made again wins over the deleted one.
-        guard current.meetingSummaryJSON == nil,
-              current.meetingSummaryAttempt == nil,
-              !meetingSummaryGeneratingNoteIDs.contains(pending.noteID) else { return }
-        let restored = current
-            .withMeetingSummary(pending.summary)
-            .withMeetingSummaryAttempt(pending.attempt)
-        do {
-            try pipelineHistoryStore.update(restored, requiresDurableStore: true)
-        } catch {
-            errorMessage = QuillUserIssueRecord(code: .historyPersistenceUnavailable)
-                .presentation().compactMessage
-            return
-        }
-        pipelineHistory[index] = restored
     }
 
     @MainActor
@@ -18412,32 +18342,5 @@ private extension ShortcutBinding {
         case .modifierKey:
             return pressedModifierKeyCodes.contains(keyCode)
         }
-    }
-}
-
-/// A deleted meeting summary, kept for its Cancel window (#440).
-struct PendingSummaryDeletion: Identifiable {
-    let id: UUID
-    let noteID: UUID
-    let summary: MeetingSummaryEnvelope?
-    let attempt: MeetingSummaryAttempt?
-    /// When the Cancel window started, in system awake time; the toast's
-    /// countdown runs from here, so reopening the Note Browser doesn't restart
-    /// it. Like the timer that ends the window, it pauses while the Mac sleeps,
-    /// so the countdown still matches the time left after waking (#436).
-    let startedUptime: TimeInterval
-
-    init(
-        id: UUID = UUID(),
-        noteID: UUID,
-        summary: MeetingSummaryEnvelope?,
-        attempt: MeetingSummaryAttempt?,
-        startedUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
-    ) {
-        self.id = id
-        self.noteID = noteID
-        self.summary = summary
-        self.attempt = attempt
-        self.startedUptime = startedUptime
     }
 }

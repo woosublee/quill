@@ -44,42 +44,28 @@ struct NoteBrowserMultiSelectionSourceTests {
         precondition(!historyChange.contains("selection.focus("), "history changes don't open notes around the search")
         precondition(source.contains("if !isFocused && searchText.isEmpty && !isMovingOpenNoteForSearch {"))
         precondition(source.contains("DispatchQueue.main.async {\n            isSearchFieldFocused = true"))
-        // #434: the summary delete-cancel toast shows the time left from when
-        // the deletion started.
         let appStateSource = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
-        precondition(source.contains("startedUptime: pending.startedUptime,\n                        duration: AppState.summaryDeletionCancelWindow"))
-        precondition(!source.contains("@State private var startedAt = Date()"), "the countdown runs from the deletion, not from when the toast appears")
-        precondition(source.contains("CancelCountdownFill(\n                                        startedUptime: countdown.startedUptime,"))
-        // #436: the countdown uses system awake time, like the timer that ends
-        // the Cancel window, so it still matches after the Mac sleeps.
-        precondition(appStateSource.contains("startedUptime: TimeInterval = ProcessInfo.processInfo.systemUptime"))
-        let countdownFill = try body(of: "private struct CancelCountdownFill: View", in: source)
-        precondition(countdownFill.contains("now: ProcessInfo.processInfo.systemUptime"))
-        precondition(!countdownFill.contains("context.date.timeIntervalSince"), "the countdown doesn't measure wall-clock time")
         // #440: deletion notices sit at the bottom of the note list in the
-        // toolbar's glass capsule, never over the note detail, and a deleted
-        // summary gets the same Cancel.
+        // toolbar's glass capsule, never over the note detail.
         let sidebar = try body(of: "private var sidebarPanel: some View", in: source)
         precondition(sidebar.contains("deletionCapsule"))
         let detailOverlay = try body(of: "var body: some View", in: source)
         precondition(!detailOverlay.contains("NoteBrowserToastView(\n                            message: noteDeletionToastMessage"))
         let capsule = try body(of: "private var deletionCapsule: some View", in: source)
-        // #581: a deleted note goes to Recently Deleted, so only a deleted
-        // summary offers Cancel.
+        // #581: a deleted note goes to Recently Deleted. A deleted summary is
+        // gone at once, as on the iPhone: the dialog says so, and nothing
+        // offers Cancel afterwards.
         precondition(!source.contains("pendingNoteDeletion"))
         precondition(!appStateSource.contains("PendingNoteDeletion"))
-        precondition(capsule.contains("cancel: { appState.cancelPendingSummaryDeletion() }"))
-        precondition(capsule.contains("localizedCatalogString(\"Summary deleted\")"))
+        precondition(!capsule.contains("cancel"))
+        precondition(!appStateSource.contains("pendingSummaryDeletion"))
+        precondition(source.contains("Deleting only the summary can't be undone."))
         let capsuleView = try body(of: "private struct NoteDeletionCapsule: View", in: source)
         precondition(capsuleView.contains("glassEffect(.regular, in: shape)"))
         precondition(capsuleView.contains(".lineLimit(3)"), "long notices wrap in the narrow sidebar")
         precondition(capsuleView.contains("QuillTransparency.opaqueBackgroundColor"))
         // The list keeps its last rows clear of the capsule.
         precondition(source.contains("+ (isShowingDeletionCapsule ? deletionCapsuleHeight + 10 : 0))"))
-        let appStateSource2 = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
-        precondition(appStateSource2.contains("!meetingSummaryGeneratingNoteIDs.contains(pending.noteID) else { return }"))
-        precondition(source.contains("TimelineView(.animation(minimumInterval: 0.25))"))
-        precondition(!source.contains("steppingStart"), "Reduce Motion steps don't anchor to wall-clock time")
 
         // #437: the recording's own note has no toolbar while it records
         // (#690); while its transcript is made, the toolbar shows with Delete
