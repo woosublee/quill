@@ -53,11 +53,45 @@ public struct ChatCompletionClient: Sendable {
         } catch let error as URLError where error.code == .timedOut {
             throw ChatCompletionFailure.timedOut
         }
+        try check(response, errorBody: data)
+        return try content(in: data)
+    }
+
+    /// The same, read as it is written and left as soon as `shouldStop`, given
+    /// each new piece of text, says so: nil then. For a local server, which
+    /// stops writing when nobody reads.
+    public func streamedContent(
+        for request: URLRequest,
+        through send: ChatCompletionStream.Transport,
+        shouldStop: (String) -> Bool
+    ) async throws -> String? {
+        let reply: ChatCompletionStream.Reply
+        do {
+            let (lines, response) = try await send(ChatCompletionStream.streaming(request))
+            if let http = response as? HTTPURLResponse, !accepts.contains(http.statusCode) {
+                var error: [String] = []
+                for try await line in lines { error.append(line) }
+                try check(response, errorBody: Data(error.joined(separator: "\n").utf8))
+            }
+            try check(response, errorBody: Data())
+            reply = try await ChatCompletionStream.read(lines, shouldStop: shouldStop)
+        } catch let error as URLError where error.code == .timedOut {
+            throw ChatCompletionFailure.timedOut
+        }
+        if reply.isStopped { return nil }
+        if reportsLengthLimit, reply.finishReason == "length" {
+            throw ChatCompletionFailure.lengthLimited
+        }
+        return reply.content
+    }
+
+    /// Throws for a reply whose status isn't accepted.
+    private func check(_ response: URLResponse, errorBody: Data) throws {
         guard let http = response as? HTTPURLResponse else {
             throw ChatCompletionFailure.invalidReply(.notHTTP)
         }
         guard accepts.contains(http.statusCode) else {
-            let providerCode = errorCode.code(in: data)
+            let providerCode = errorCode.code(in: errorBody)
             guard http.statusCode == 429 else {
                 throw ChatCompletionFailure.http(
                     statusCode: http.statusCode,
@@ -71,7 +105,6 @@ public struct ChatCompletionClient: Sendable {
                 providerCode: providerCode
             )
         }
-        return try content(in: data)
     }
 
     private func content(in data: Data) throws -> String {

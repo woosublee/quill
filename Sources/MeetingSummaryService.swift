@@ -64,14 +64,18 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     /// for its own backend.
     private let injectedTokenBudgeter: LocalAITokenBudgeter?
     private let transport: Transport
+    /// How a local model's reply is read; nil reads it whole.
+    private let streamingTransport: ChatCompletionStream.Transport?
 
     init(
         backendExecutor: AIProcessingBackendExecutor,
         fallbackExecutor: AIProcessingBackendExecutor?,
         chunker: MeetingSummaryTextChunker = MeetingSummaryTextChunker(),
         tokenBudgeter: LocalAITokenBudgeter? = nil,
-        transport: @escaping Transport = MeetingSummaryService.defaultTransport
+        transport injectedTransport: Transport? = nil,
+        streamingTransport: ChatCompletionStream.Transport? = nil
     ) {
+        let transport = injectedTransport ?? Self.defaultTransport
         self.backendExecutor = backendExecutor
         self.fallbackExecutor = fallbackExecutor
         self.chunker = chunker
@@ -90,6 +94,9 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                 : Self.cloudCompletionCeiling
         )
         self.transport = transport
+        // A test's own transport stands for every request.
+        self.streamingTransport = streamingTransport
+            ?? (injectedTransport == nil ? { try await LLMAPITransport.shared.lines(for: $0) } : nil)
     }
 
     func generate(
@@ -120,7 +127,8 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                     fallbackExecutor: nil,
                     chunker: chunker,
                     tokenBudgeter: injectedTokenBudgeter,
-                    transport: transport
+                    transport: transport,
+                    streamingTransport: streamingTransport
                 ).generateWithPrimary(source: source)
             } catch let fallbackError {
                 // When both fail, report the model the person chose.
@@ -198,14 +206,22 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                 localResponseFormat: localResponseFormat
             )
             let modelID = endpoint.selectedModelID
-            let content: String
+            let client = ChatCompletionClient(
+                accepts: .success,
+                errorCode: .code(allowed: { ProviderDiagnosticCode.normalized($0) }),
+                reportsLengthLimit: true,
+                transport: transport
+            )
+            let content: String?
             do {
-                content = try await ChatCompletionClient(
-                    accepts: .success,
-                    errorCode: .code(allowed: { ProviderDiagnosticCode.normalized($0) }),
-                    reportsLengthLimit: true,
-                    transport: transport
-                ).content(for: request)
+                if endpoint.kind == .local, let streamingTransport {
+                    var repetition = RepeatedTailDetector()
+                    content = try await client.streamedContent(
+                        for: request, through: streamingTransport, shouldStop: { repetition.append($0) }
+                    )
+                } else {
+                    content = try await client.content(for: request)
+                }
             } catch let failure as ChatCompletionFailure {
                 switch failure {
                 case .timedOut:
@@ -252,6 +268,11 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                     providerCode: nil,
                     modelID: modelID
                 )
+            }
+            // A local model that only repeats itself is stopped there, as if it
+            // had reached its limit.
+            guard let content else {
+                throw MeetingSummaryError.invalidResponse(.outputTruncated, modelID: modelID)
             }
             let config = ModelConfiguration.config(for: endpoint.selectedModelID)
             let cleaned = config.shouldStripThinkTags

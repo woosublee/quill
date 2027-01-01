@@ -97,6 +97,13 @@ struct PostProcessingOutputValidatorTests {
             }
         }
         guard stopped > 200 else { throw Mismatch("only \(stopped) replies were stopped") }
+        // A repeat in the middle is found wherever it begins and ends.
+        for lead in 0..<70 {
+            let text = String(repeating: "a", count: lead) + String(repeating: "Row the boat. ", count: 30) + "That was all for today."
+            try expect(RepeatedTailDetector.finds(in: text), true, "a repeat after \(lead) letters")
+        }
+        try expect(RepeatedTailDetector.finds(in: String(repeating: "Row the boat. ", count: 6)), false, "said a few times")
+        try expect(RepeatedTailDetector.finds(in: ""), false, "empty")
     }
 
     private static func testTranscriptionPieceReply() throws {

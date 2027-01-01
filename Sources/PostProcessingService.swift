@@ -108,6 +108,8 @@ Behavior:
     private let fallbackExecutor: AIProcessingBackendExecutor?
     private let instructionExecutionGuardEnabled: Bool
     private let transport: Transport
+    /// How a local model's cleanup is read; nil reads it whole.
+    private let streamingTransport: ChatCompletionStream.Transport?
     private let defaultModel = AppState.defaultPostProcessingModel
     private let defaultModelReasoningEffort = "low"
     private let postProcessingMaxCompletionTokens = 4096
@@ -146,9 +148,8 @@ Behavior:
         backendExecutor: AIProcessingBackendExecutor,
         fallbackExecutor: AIProcessingBackendExecutor?,
         instructionExecutionGuardEnabled: Bool = true,
-        transport: @escaping Transport = { request in
-            try await LLMAPITransport.shared.data(for: request)
-        }
+        transport: Transport? = nil,
+        streamingTransport: ChatCompletionStream.Transport? = nil
     ) {
         self.backendExecutor = backendExecutor
         self.fallbackExecutor = fallbackExecutor.flatMap { executor in
@@ -160,8 +161,14 @@ Behavior:
             return executor
         }
         self.instructionExecutionGuardEnabled = instructionExecutionGuardEnabled
-        self.transport = transport
+        self.transport = transport ?? { try await LLMAPITransport.shared.data(for: $0) }
+        // A test's own transport stands for every request.
+        self.streamingTransport = streamingTransport
+            ?? (transport == nil ? { try await LLMAPITransport.shared.lines(for: $0) } : nil)
     }
+
+    /// Whether a local model that only repeats itself can be stopped.
+    var readsLocalRepliesAsWritten: Bool { streamingTransport != nil }
 
     private func postProcessingTimeoutSeconds(
         for endpoint: AIProcessingEndpoint
@@ -176,20 +183,33 @@ Behavior:
 
     /// Sends a cleanup or Edit Mode request and returns the reply with
     /// reasoning tags removed. A rate-limited cloud model rests; a connection
-    /// failure other than a timeout is thrown as it came.
+    /// failure other than a timeout is thrown as it came. With `stopsRepeats`
+    /// a local model that only repeats itself is stopped there, instead of at
+    /// its response limit, and counts as an empty reply, as the output checks
+    /// would call it.
     private func completionContent(
         for request: URLRequest,
-        endpoint: AIProcessingEndpoint
+        endpoint: AIProcessingEndpoint,
+        stopsRepeats: Bool
     ) async throws -> String {
         let model = endpoint.selectedModelID
+        let client = ChatCompletionClient(
+            accepts: .ok,
+            errorCode: .codeOrType,
+            reportsLengthLimit: false,
+            transport: transport
+        )
         let content: String
         do {
-            content = try await ChatCompletionClient(
-                accepts: .ok,
-                errorCode: .codeOrType,
-                reportsLengthLimit: false,
-                transport: transport
-            ).content(for: request)
+            if stopsRepeats, endpoint.kind == .local, let streamingTransport {
+                var repetition = RepeatedTailDetector()
+                guard let written = try await client.streamedContent(
+                    for: request, through: streamingTransport, shouldStop: { repetition.append($0) }
+                ) else { throw PostProcessingError.emptyOutput }
+                content = written
+            } else {
+                content = try await client.content(for: request)
+            }
         } catch let failure as ChatCompletionFailure {
             switch failure {
             case .timedOut:
@@ -728,7 +748,12 @@ Model: \(model)
             localCompletionCeiling: localCompletionCeiling
         )
 
-        return try await completionContent(for: request, endpoint: endpoint)
+        return try await completionContent(
+            for: request,
+            endpoint: endpoint,
+            // Speech that itself repeats may stay as it is.
+            stopsRepeats: !RepeatedTailDetector.finds(in: userMessage)
+        )
     }
 
     private func completionCeiling(
@@ -864,7 +889,8 @@ Model: \(model)
             localCompletionCeiling: localCompletionCeiling
         )
 
-        let content = try await completionContent(for: request, endpoint: endpoint)
+        // Someone may ask for the same words many times over.
+        let content = try await completionContent(for: request, endpoint: endpoint, stopsRepeats: false)
         guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PostProcessingError.emptyOutput
         }

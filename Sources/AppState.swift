@@ -402,9 +402,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         () -> CloudTranscriptionDependencies = {
             .live
         }
-    static var postProcessingTransport: PostProcessingService.Transport = { request in
-        try await LLMAPITransport.shared.data(for: request)
-    }
+    /// A test's stand-in for every cleanup request; nil in the app, where a
+    /// local model's reply is read as it is written.
+    static var postProcessingTransport: PostProcessingService.Transport?
 
     /// Nil when no token is saved; throws when the Keychain can't be read
     /// right now, which isn't a reason to reconnect (#1021).

@@ -14,6 +14,7 @@ struct ChatCompletionClientTests {
         try await testUnreadableReplies()
         try await testLengthLimitIsReportedOnlyWhenAsked()
         try await testTransportFailures()
+        try await testStreamedReplies()
         print("ChatCompletionClientTests passed")
     }
 
@@ -143,6 +144,57 @@ struct ChatCompletionClientTests {
         }
         let cancelled = await outcome { _ in throw CancellationError() }
         try expect(cancelled == .other("CancellationError"), "a cancellation is thrown as it came")
+    }
+
+    private static func testStreamedReplies() async throws {
+        func streamed(
+            _ lines: [String], status: Int = 200, stop: @escaping (String) -> Bool = { _ in false }
+        ) async -> String {
+            let client = ChatCompletionClient(
+                accepts: .success, errorCode: allowListed, reportsLengthLimit: true,
+                transport: { _ in throw URLError(.badURL) }
+            )
+            do {
+                return try await client.streamedContent(for: request, through: { sent in
+                    try expect(
+                        String(decoding: sent.httpBody ?? Data(), as: UTF8.self) == #"{"model":"fixture","stream":true}"#,
+                        "asks for a stream and changes nothing else"
+                    )
+                    return (
+                        ChatCompletionStream.Lines { continuation in
+                            lines.forEach { continuation.yield($0) }
+                            continuation.finish()
+                        },
+                        HTTPURLResponse(url: sent.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                    )
+                }, shouldStop: stop) ?? "stopped"
+            } catch let error as URLError {
+                return "URLError \(error.code.rawValue)"
+            } catch {
+                return "\(error)"
+            }
+        }
+        func piece(_ text: String, _ finish: String? = nil) -> String {
+            #"data: {"choices":[{"delta":{"content":"\#(text)"}"# + (finish.map { #","finish_reason":"\#($0)""# } ?? "") + "}]}"
+        }
+        let whole = await streamed([#"data: {"choices":[{"delta":{"role":"assistant","content":null}}]}"#, ": alive", piece("one "), piece("two", "stop"), "data: [DONE]"])
+        try expect(whole == "one two", "the pieces joined: \(whole)")
+        // How llama-server sends an empty reply: it has no piece of text at all.
+        let nothing = await streamed([#"data: {"choices":[{"delta":{"role":"assistant","content":null}}]}"#, #"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#, "data: [DONE]"])
+        try expect(nothing.isEmpty, "an empty reply isn't a broken one: \(nothing)")
+        let left = await streamed([piece("one "), piece("two"), "data: broken"], stop: { $0 == "two" })
+        try expect(left == "stopped", "nothing after the stop is read: \(left)")
+        let cut = await streamed([piece("one", "length")])
+        try expect(cut == "\(ChatCompletionFailure.lengthLimited)", "a cut-off reply is reported: \(cut)")
+        let lost = await streamed([piece("one")])
+        try expect(lost == "URLError \(URLError.Code.networkConnectionLost.rawValue)", "one that never ended: \(lost)")
+        let broken = await streamed(["data: broken"])
+        try expect(broken == "\(ChatCompletionFailure.invalidReply(.notJSON))", "one that can't be read: \(broken)")
+        let inside = await streamed([#"data: {"error":{"code":500,"message":"synthetic provider text"}}"#])
+        try expect(inside == "\(ChatCompletionFailure.http(statusCode: 500, providerCode: nil))", "an error inside the reply: \(inside)")
+        let refused = await streamed([#"{"error":{"code":"server_error","message":"synthetic provider text"}}"#], status: 503)
+        try expect(refused.contains("503") && refused.contains("server_error"), "a refused request keeps its code: \(refused)")
+        try expect(!refused.contains("synthetic provider text") && !inside.contains("synthetic provider text"), "never the message")
     }
 
     // MARK: - Helpers

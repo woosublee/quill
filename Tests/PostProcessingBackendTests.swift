@@ -58,6 +58,9 @@ struct PostProcessingBackendTests {
         try await testLocalEmptyReplyForLongTranscriptIsReaskedOnceWithReminder()
         try await testCloudEmptyReplyForLongTranscriptIsReaskedWithSameModel()
         try await testRepeatedEmptyReplyKeepsEmptyOutputAfterOneReask()
+        try await testLocalReplyThatRepeatsItselfIsStoppedAndReasked()
+        try await testLocalCleanupKeepsSpeechThatRepeats()
+        try await testLocalCommandMayRepeatItself()
         try await testShortTranscriptEmptyReplyIsNotReasked()
         try await testProviderErrorForLongTranscriptIsNotReasked()
         try await testMalformedCleanupResponseUsesInvalidResponseIssue()
@@ -657,6 +660,55 @@ struct PostProcessingBackendTests {
             ),
             "cleanup request uses the shared app-owned instruction"
         )
+    }
+
+    /// A small model can write the same words up to its limit. It is stopped
+    /// there, and the piece is asked for once more, as an empty reply is.
+    private static func testLocalReplyThatRepeatsItselfIsStoppedAndReasked() async throws {
+        let requests = WrittenCounter()
+        let service = makeLocalService(
+            transport: { _ in throw URLError(.unsupportedURL) },
+            streamingTransport: { request in
+                let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+                guard body?["stream"] as? Bool == true, body?["max_tokens"] != nil else { throw URLError(.badURL) }
+                return requests.next() == 0
+                    ? writtenReply(request, ["Same words. "], finish: nil)
+                    : writtenReply(request, ["We ship the new library app on Friday, ", "after one more look."], finish: "stop")
+            }
+        )
+        let result = try await service.postProcess(
+            transcript: "um we ship the new library app on friday uh after one more look",
+            context: testContext,
+            customVocabulary: ""
+        )
+        guard result.transcript == "We ship the new library app on Friday, after one more look.", requests.value == 2 else {
+            throw PostProcessingBackendTestFailure("a repeating reply is stopped and asked for once more: \(requests.value)")
+        }
+    }
+
+    /// A chant or a drill repeats, in the middle here, and so does a faithful
+    /// reply to it.
+    private static func testLocalCleanupKeepsSpeechThatRepeats() async throws {
+        let text = "We begin. " + String(repeating: "Row the boat. ", count: 50) + "That was all for today."
+        let service = makeLocalService(
+            transport: { request in try successResponse(request: request, content: text) },
+            streamingTransport: { _ in throw URLError(.badURL) }
+        )
+        let result = try await service.postProcess(transcript: text, context: testContext, customVocabulary: "")
+        guard result.transcript == text else { throw PostProcessingBackendTestFailure("the speech stays whole") }
+    }
+
+    /// Edit Mode can be asked for the same words many times over.
+    private static func testLocalCommandMayRepeatItself() async throws {
+        let text = String(repeating: "Same words. ", count: 60)
+        let service = makeLocalService(
+            transport: { request in try successResponse(request: request, content: text) },
+            streamingTransport: { _ in throw URLError(.badURL) }
+        )
+        let result = try await service.commandTransform(
+            selectedText: "Same words.", voiceCommand: "Write it sixty times", context: testContext, customVocabulary: ""
+        )
+        guard result.transcript == text.trimmingCharacters(in: .whitespacesAndNewlines) else { throw PostProcessingBackendTestFailure("the text is kept") }
     }
 
     private static func testLocalFailureDoesNotInvokeCloudFallbackOrSetCooldown() async throws {
@@ -2400,7 +2452,8 @@ struct PostProcessingBackendTests {
         cloudBaseURL: String = "https://api.example.com/openai/v1",
         localAIAvailability: LocalAIProcessingAvailability = supportedLocalAIAvailability,
         fallbackExecutor: AIProcessingBackendExecutor? = nil,
-        transport: @escaping PostProcessingService.Transport
+        transport: @escaping PostProcessingService.Transport,
+        streamingTransport: ChatCompletionStream.Transport? = nil
     ) -> PostProcessingService {
         PostProcessingService(
             backendExecutor: makeLocalExecutor(
@@ -2409,7 +2462,8 @@ struct PostProcessingBackendTests {
             ),
             fallbackExecutor: fallbackExecutor,
             instructionExecutionGuardEnabled: false,
-            transport: transport
+            transport: transport,
+            streamingTransport: streamingTransport
         )
     }
 
@@ -2747,4 +2801,27 @@ private struct PostProcessingBackendTestFailure: Error, CustomStringConvertible 
     init(_ description: String) {
         self.description = description
     }
+}
+
+/// A local server's reply as it writes it: `pieces`, then the reason it ended.
+/// Without one it goes on with the last piece for as long as someone reads.
+private func writtenReply(_ request: URLRequest, _ pieces: [String], finish: String?) -> (ChatCompletionStream.Lines, URLResponse) {
+    func line(_ choice: [String: Any]) -> String {
+        "data: " + String(decoding: try! JSONSerialization.data(withJSONObject: ["choices": [choice]]), as: UTF8.self)
+    }
+    let next = WrittenCounter()
+    let lines = ChatCompletionStream.Lines {
+        let index = next.next()
+        if index < pieces.count { return line(["delta": ["content": pieces[index]]]) }
+        guard let finish else { return line(["delta": ["content": pieces.last ?? ""]]) }
+        return index == pieces.count ? line(["delta": [String: Any](), "finish_reason": finish]) : nil
+    }
+    return (lines, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+}
+
+private final class WrittenCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func next() -> Int { lock.withLock { defer { count += 1 }; return count } }
 }
