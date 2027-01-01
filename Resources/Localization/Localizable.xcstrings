@@ -25443,6 +25443,102 @@
           }
         }
       }
+    },
+    "Choose a model to turn this on.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a model to turn this on."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쓸 모델을 고르면 켜져요."
+          }
+        }
+      }
+    },
+    "Can't be changed while recording or transcribing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't be changed while recording or transcribing."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음하거나 전사하는 동안에는 바꿀 수 없어요."
+          }
+        }
+      }
+    },
+    "Model Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model Settings"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델 설정"
+          }
+        }
+      }
+    },
+    "Choose or download a model that turns recordings into text.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose or download a model that turns recordings into text."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음을 글로 바꿀 모델을 고르거나 받아요."
+          }
+        }
+      }
+    },
+    "Cleanup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "후처리"
+          }
+        }
+      }
+    },
+    "Listens to a recording and labels who said what.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listens to a recording and labels who said what."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음을 듣고 누가 말했는지 나눠요."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

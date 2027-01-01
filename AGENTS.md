@@ -63,6 +63,11 @@ otherwise.
   for the smallest window; it asks for no permission.
   Quit the open scene (`pkill -x "Quill Shots"`) before launching the next:
   every scene uses the same temporary folder and empties it at launch and quit.
+- `Sources/ModelPopoverView.swift`: the panel under the Note Browser's model
+  button: transcription, cleanup, summaries, and speakers, each with its
+  switch and models, on the settings Settings › Models edits. Its tabs and
+  words are `QuillProviderCore`'s `ModelFeatureTab`, which the iPhone's model
+  sheet uses too; picking and downloading are in `AppState` (Model popover).
 - `Sources/DevelopmentModelSharing.swift`: Quill Dev uses the models the
   released Quill downloaded on the same Mac (#972). At launch it hard-links
   each Native Whisper model, whole Local AI model, and whole speaker model
@@ -211,6 +216,7 @@ otherwise.
   `Sources/MeetingSummaryService.swift`, which plugs into the generator as
   its draft requester.
 - `Packages/QuillProviderCore/`: model rules shared with the iPhone app: the
+  quick model panel's tabs and their copy keys (`ModelFeatureTab`), the
   cloud and local model lists and capabilities, rate-limit cooldowns, the
   temperature capability cache, the request transport, provider URL checks,
   the API key check, the cloud transcription failure categories and retry
