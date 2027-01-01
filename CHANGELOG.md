@@ -8,6 +8,17 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.10.2] - 2027-01-01
+
+### Changed
+
+- **Deleting a summary says first that it can't be undone.** It is then deleted at once, without a Cancel button afterwards.
+
+### Fixed
+
+- **A model on your Mac stops as soon as it only repeats itself.** Transcription, cleanup, and summaries used to wait for the whole repeated reply.
+- **A long transcript scrolls to its end.** The last lines no longer hide behind the toolbar.
+
 ## [1.10.1] - 2026-12-29
 
 ### Changed
