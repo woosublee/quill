@@ -105,7 +105,7 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         // Fixed-width source and model controls, Select All (or Deselect All)
         // under Done, and a header that is always translucent so fast scrolls
         // never show through.
-        precondition(header.contains("inputPickerMenu\n                    transcriptionModelMenu"))
+        precondition(header.contains("inputPickerMenu\n                    modelButton"))
         precondition(header.contains("if isSearchOpen && !selection.showsSelectionUI {\n                    searchField"))
         precondition(header.contains("} else if selection.showsSelectionUI {\n                    Text(verbatim: selectedCountText)"))
         precondition(header.contains("Button(localizedCatalogString(selectAllAction.titleKey))"))
@@ -339,15 +339,15 @@ struct RecoveredRecordingNoteBrowserSourceTests {
         precondition(catcher.contains("menuAccessibilityValue = configuration.accessibilityValue"))
     }
 
-    /// The source and model pills open their menus from the keyboard and
-    /// VoiceOver too, not only on a click.
+    /// The source pill opens its menu from the keyboard and VoiceOver too, not
+    /// only on a click. The model pill is a plain button, which has both.
     private static func testMenuPillsAreKeyboardAndVoiceOverAccessible(
         _ source: String
     ) {
         let base = block(
             source,
             from: "class MenuButtonCatcherView: NSView {",
-            to: "/// Transparent click target over the whole model pill"
+            to: "/// Transparent click target that pops up a native NSMenu of audio inputs."
         )
         for expected in [
             "override var acceptsFirstResponder: Bool { isMenuEnabled }",
@@ -362,8 +362,14 @@ struct RecoveredRecordingNoteBrowserSourceTests {
             precondition(base.contains(expected), "Missing menu pill accessibility: \(expected)")
         }
         precondition(source.contains("accessibilityLabel: localizedCatalogString(\"Audio Source\")"))
-        precondition(source.contains("accessibilityLabel: localizedCatalogString(\"Transcription Method\")"))
-        precondition(source.contains("accessibilityValue: transcriptionSelectionDetailLabel"))
+        let model = block(
+            source,
+            from: "private var modelButton: some View {",
+            to: "/// \"3 selected\", shown beside Select All in selection mode."
+        )
+        precondition(model.contains("Button { showsModelPopover.toggle() } label: {"))
+        precondition(model.contains(".accessibilityLabel(Text(\"Models\"))"))
+        precondition(model.contains(".accessibilityValue(Text(verbatim: transcriptionSelectionDetailLabel))"))
         precondition(source.contains("accessibilityValue: audioInputSummary"))
     }
 

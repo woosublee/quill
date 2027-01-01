@@ -54,7 +54,9 @@ struct SystemAudioAppStateRoutingTests {
         precondition(accessibleSelectionBody.contains("startRequestID: startRequestID"))
         precondition(accessibleSelectionBody.contains("selection == currentRecordingAudioSelection()"))
 
-        precondition(noteBrowserSource.contains("sections: [\"Cloud\", \"On This Mac\"].map"))
+        // The model popover lists them by section, and has no legacy one.
+        let modelPopoverSource = try String(contentsOfFile: "Sources/ModelPopoverView.swift", encoding: .utf8)
+        precondition(modelPopoverSource.contains("ForEach([\"Cloud\", \"On This Mac\"], id: \\.self) { section in"))
         precondition(!noteBrowserSource.contains("transcriptionChoiceDisplays(in: \"Legacy mlx-whisper\")"))
         precondition(noteBrowserSource.contains(".disabled(!display.isAvailable)"))
         precondition(source.contains("private struct PendingRecordingPermissionContext"))

@@ -356,6 +356,7 @@ struct NoteBrowserView: View {
     /// Shown once the import sheet closes, so the sheet doesn't hide it.
     @State private var audioDropSkippedNotice: String?
     @State private var isSearchOpen = false
+    @State private var showsModelPopover = false
     @FocusState private var isSearchFieldFocused: Bool
     @State private var noteListTopOffset: CGFloat = 0
     @State private var sidebarHeaderHeight: CGFloat = 0
@@ -763,6 +764,7 @@ struct NoteBrowserView: View {
             isSearchOpen = true
             searchText = query
         }
+        if state.showsModels { showsModelPopover = true }
     }
     #endif
 
@@ -817,10 +819,6 @@ struct NoteBrowserView: View {
         appState.transcriptionEnabled
             ? appState.noteBrowserTranscriptionChoiceDetailLabel
             : localizedCatalogString("Off")
-    }
-
-    private func transcriptionChoiceDisplays(in section: String) -> [TranscriptionChoiceDisplay] {
-        appState.noteBrowserTranscriptionChoiceDisplays.filter { $0.section == section }
     }
 
     var body: some View {
@@ -1167,79 +1165,44 @@ struct NoteBrowserView: View {
         }
     }
 
-    /// The transcription model control. It fills the space beside the source
-    /// control, so its size never changes with the selected model. Like the
-    /// source control, the whole pill opens the menu, not only its label.
-    private var transcriptionModelMenu: some View {
-        let isEnabled = !appState.isRecording && !appState.isTranscribing
-        return HStack(spacing: 6) {
-            Image(systemName: "waveform")
-            Text(transcriptionSelectionLabel)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(.secondary)
+    /// The model button. It fills the space beside the source control, so its
+    /// size never changes with the selected model, and names the transcription
+    /// model. It opens the model popover, also while recording: cleanup and
+    /// summaries can change then, and the popover locks transcription.
+    private var modelButton: some View {
+        Button { showsModelPopover.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "waveform")
+                Text(transcriptionSelectionLabel)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 8)
+            .frame(height: 26)
+            .frame(maxWidth: .infinity)
+            .background(
+                Color.primary.opacity(QuillContrast.fillOpacity(0.06, increased: increasesContrast)),
+                in: RoundedRectangle(cornerRadius: 7)
+            )
+            .contentShape(Rectangle())
         }
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 8)
-        .frame(height: 26)
-        .frame(maxWidth: .infinity)
-        .background(
-            Color.primary.opacity(QuillContrast.fillOpacity(0.06, increased: increasesContrast)),
-            in: RoundedRectangle(cornerRadius: 7)
-        )
-        .opacity(isEnabled ? 1 : 0.45)
-        .contentShape(Rectangle())
-        // The overlay below is the control VoiceOver reads.
-        .accessibilityHidden(true)
-        .overlay {
-            TranscriptionMenuCatcher(configuration: TranscriptionMenuConfiguration(
-                off: TranscriptionMenuOption(
-                    id: Self.transcriptionOffMenuID,
-                    title: localizedCatalogString("Off"),
-                    isSelected: !appState.transcriptionEnabled,
-                    isEnabled: true
-                ),
-                sections: ["Cloud", "On This Mac"].map { section in
-                    TranscriptionMenuSection(
-                        title: localizedCatalogString(section),
-                        options: transcriptionChoiceDisplays(in: section)
-                            .map(transcriptionMenuOption)
-                    )
-                },
-                isEnabled: isEnabled,
-                accessibilityLabel: localizedCatalogString("Transcription Method"),
-                accessibilityValue: transcriptionSelectionDetailLabel,
-                onSelect: selectTranscriptionMenuOption
-            ))
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Models"))
+        .accessibilityValue(Text(verbatim: transcriptionSelectionDetailLabel))
         .help(Text(verbatim: transcriptionSelectionDetailLabel))
         .overrideCursor(.arrow)
-    }
-
-    private static let transcriptionOffMenuID = "transcription-off"
-
-    private func transcriptionMenuOption(
-        _ display: TranscriptionChoiceDisplay
-    ) -> TranscriptionMenuOption {
-        TranscriptionMenuOption(
-            id: display.choice.id,
-            title: display.localizedCompactLabel(),
-            isSelected: appState.transcriptionEnabled
-                && appState.currentNoteBrowserTranscriptionChoice == display.choice,
-            isEnabled: appState.isNoteBrowserTranscriptionChoiceReady(display.choice)
-        )
-    }
-
-    private func selectTranscriptionMenuOption(_ id: String) {
-        if id == Self.transcriptionOffMenuID {
-            appState.setNoteBrowserTranscriptionSelection(nil)
-        } else if let display = appState.noteBrowserTranscriptionChoiceDisplays
-            .first(where: { $0.choice.id == id }) {
-            appState.setNoteBrowserTranscriptionSelection(display.choice)
+        .dropdownPanel(isPresented: $showsModelPopover, label: localizedCatalogString("Models")) {
+            ModelPopoverView(speakers: appState.speakerLabels) {
+                showsModelPopover = false
+                appState.openProviderSettings()
+            }
+            .environmentObject(appState)
         }
     }
 
@@ -1358,7 +1321,7 @@ struct NoteBrowserView: View {
                         .overrideCursor(.arrow)
                 } else {
                     inputPickerMenu
-                    transcriptionModelMenu
+                    modelButton
                 }
             }
             .frame(height: 26)
@@ -5631,27 +5594,6 @@ private struct AudioInputMenuConfiguration {
     let onSelectMicrophone: (String) -> Void
 }
 
-private struct TranscriptionMenuOption {
-    let id: String
-    let title: String
-    let isSelected: Bool
-    let isEnabled: Bool
-}
-
-private struct TranscriptionMenuSection {
-    let title: String
-    let options: [TranscriptionMenuOption]
-}
-
-private struct TranscriptionMenuConfiguration {
-    let off: TranscriptionMenuOption
-    let sections: [TranscriptionMenuSection]
-    let isEnabled: Bool
-    let accessibilityLabel: String
-    let accessibilityValue: String
-    let onSelect: (String) -> Void
-}
-
 /// A transparent control over a custom pill that opens a native menu. The
 /// pill is drawn in SwiftUI; this view makes the whole pill clickable and
 /// gives it what a pop-up button has: a Tab stop when keyboard navigation
@@ -5713,67 +5655,6 @@ class MenuButtonCatcherView: NSView {
     override func accessibilityPerformShowMenu() -> Bool {
         showMenu()
         return true
-    }
-}
-
-/// Transparent click target over the whole model pill that pops up a native
-/// NSMenu of transcription choices, matching the source control beside it.
-private struct TranscriptionMenuCatcher: NSViewRepresentable {
-    let configuration: TranscriptionMenuConfiguration
-
-    func makeNSView(context: Context) -> CatcherView {
-        let view = CatcherView()
-        view.configuration = configuration
-        return view
-    }
-
-    func updateNSView(_ nsView: CatcherView, context: Context) {
-        nsView.configuration = configuration
-    }
-
-    final class CatcherView: MenuButtonCatcherView {
-        var configuration: TranscriptionMenuConfiguration? {
-            didSet {
-                isMenuEnabled = configuration?.isEnabled ?? false
-                menuAccessibilityLabel = configuration?.accessibilityLabel ?? ""
-                menuAccessibilityValue = configuration?.accessibilityValue ?? ""
-            }
-        }
-
-        override func makeMenu() -> NSMenu? {
-            guard let configuration, configuration.isEnabled else { return nil }
-            let menu = NSMenu()
-            menu.autoenablesItems = false
-            menu.addItem(makeItem(configuration.off))
-            for section in configuration.sections where !section.options.isEmpty {
-                menu.addItem(.separator())
-                let header = NSMenuItem(title: section.title, action: nil, keyEquivalent: "")
-                header.isEnabled = false
-                menu.addItem(header)
-                for option in section.options {
-                    menu.addItem(makeItem(option))
-                }
-            }
-            return menu
-        }
-
-        private func makeItem(_ option: TranscriptionMenuOption) -> NSMenuItem {
-            let item = NSMenuItem(
-                title: option.title,
-                action: #selector(pick(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = option.id
-            item.state = option.isSelected ? .on : .off
-            item.isEnabled = option.isEnabled
-            return item
-        }
-
-        @objc private func pick(_ sender: NSMenuItem) {
-            guard let id = sender.representedObject as? String else { return }
-            configuration?.onSelect(id)
-        }
     }
 }
 

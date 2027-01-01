@@ -5,6 +5,7 @@ import QuillAITextCore
 import QuillAudioFormatCore
 import QuillNoteCore
 import QuillNoteSyncCore
+import QuillProviderCore
 import QuillSummaryFormatCore
 import QuillUserIssueCore
 
@@ -51,6 +52,8 @@ enum DesignSceneFixture {
         /// One step of setup (#1029): `-QuillDesignSetupStep <name>`, a
         /// `SetupPicture` case, and `-QuillDesignAppearance dark`.
         case setup
+        /// The model popover, on the tab `-QuillDesignModelTab` names.
+        case models
 
         var showsSpeakers: Bool { rawValue.hasPrefix("speakers") }
     }
@@ -58,12 +61,16 @@ enum DesignSceneFixture {
     struct BrowserState {
         var clearsSelection = false
         var searchQuery: String?
+        var showsModels = false
     }
 
     static let active: Scene? = {
         guard Bundle.main.bundleIdentifier == bundleIdentifier else { return nil }
         return argument("-QuillDesignScene").flatMap(Scene.init(rawValue:))
     }()
+
+    static let modelTab = active == .models
+        ? argument("-QuillDesignModelTab").flatMap(ModelFeatureTab.init(rawValue:)) : nil
 
     private static func argument(_ name: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -136,9 +143,10 @@ enum DesignSceneFixture {
                 switch scene {
                 case .noSelection: state.clearsSelection = true
                 case .noSearchResults: state.searchQuery = "출장 정산"
+                case .models: state.showsModels = true
                 default: break
                 }
-                if state.clearsSelection || state.searchQuery != nil {
+                if state.clearsSelection || state.searchQuery != nil || state.showsModels {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         pendingBrowserState = state
                         NotificationCenter.default.post(name: browserStateNotification, object: state)
@@ -419,6 +427,8 @@ enum DesignSceneFixture {
             return
         case .noSelection, .noSearchResults:
             notes.append(note(title: "주간 제품 회의", transcript: weeklyTranscript, minutesAgo: 25, hasAudio: true))
+        case .models:
+            focused = note(title: "주간 제품 회의", transcript: weeklyTranscript, minutesAgo: 25, hasAudio: true)
         case .emptyTranscript:
             focused = note(title: "짧은 메모", transcript: "", minutesAgo: 10, hasAudio: true)
         case .nothingToCleanUp:

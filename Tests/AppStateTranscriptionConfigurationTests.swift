@@ -194,7 +194,7 @@ struct AppStateTranscriptionConfigurationTests {
         try testAppStateCreatedTranscriptionServicesPassLegacyMlxWhisperToggle()
         try testRetryRequestGatesStoredContextByCurrentToggleAndUsability()
         try testAppStateCapturesNativeWhisperExecutionBeforeImportAndRetryTasks()
-        try testNoteBrowserTranscriptionMenuUsesFlatNativeCheckedItems()
+        try testNoteBrowserModelButtonOpensTheModelPopover()
         await testAudioImportConfigurationUsesChoiceDerivedBackend()
         try testInitialAudioImportUsesChoiceConfiguration()
         try testAudioImportSheetUsesChoiceDisplayRows()
@@ -2472,41 +2472,22 @@ struct AppStateTranscriptionConfigurationTests {
         )
     }
 
-    private static func testNoteBrowserTranscriptionMenuUsesFlatNativeCheckedItems() throws {
+    private static func testNoteBrowserModelButtonOpensTheModelPopover() throws {
         let source = try String(contentsOfFile: "Sources/NoteBrowserView.swift", encoding: .utf8)
-        let menu = sourceBlock(
+        let button = sourceBlock(
             in: source,
-            from: "private var transcriptionModelMenu: some View {",
+            from: "private var modelButton: some View {",
             to: "/// \"3 selected\", shown beside Select All in selection mode."
         )
-        let catcher = sourceBlock(
-            in: source,
-            from: "private struct TranscriptionMenuCatcher: NSViewRepresentable {",
-            to: "/// Transparent click target that pops up a native NSMenu of audio inputs."
-        )
-
-        // Cloud and On This Mac sections, no legacy section.
-        precondition(menu.contains("sections: [\"Cloud\", \"On This Mac\"].map"))
-        precondition(menu.contains("transcriptionChoiceDisplays(in: section)"))
-        precondition(!source.contains("transcriptionChoiceDisplays(in: \"Legacy mlx-whisper\")"))
-        // A choice is checked only while transcription is on, and enabled
-        // only when it is ready to run.
-        precondition(menu.contains("appState.transcriptionEnabled\n                && appState.currentNoteBrowserTranscriptionChoice == display.choice"))
-        precondition(menu.contains("isEnabled: appState.isNoteBrowserTranscriptionChoiceReady(display.choice)"))
-        precondition(!menu.contains("isEnabled: display.isAvailable"))
-        precondition(menu.contains("appState.setNoteBrowserTranscriptionSelection(display.choice)"))
-        precondition(menu.contains("appState.setNoteBrowserTranscriptionSelection(nil)"))
-        precondition(menu.contains("title: localizedCatalogString(\"Off\")"))
-        // The whole pill opens the menu, with native checkmarks, and it does
-        // nothing while recording or transcribing.
-        precondition(menu.contains(".overlay {\n            TranscriptionMenuCatcher("))
-        precondition(menu.contains("let isEnabled = !appState.isRecording && !appState.isTranscribing"))
-        precondition(catcher.contains("guard let configuration, configuration.isEnabled else { return nil }"))
-        precondition(catcher.contains("isMenuEnabled = configuration?.isEnabled ?? false"))
-        precondition(catcher.contains("item.state = option.isSelected ? .on : .off"))
-        precondition(catcher.contains("item.isEnabled = option.isEnabled"))
-        precondition(catcher.contains("menu.autoenablesItems = false"))
-        precondition(!menu.contains("Menu {"))
+        // It opens while recording too; the popover locks transcription only.
+        precondition(button.contains(".dropdownPanel(isPresented: $showsModelPopover"))
+        precondition(button.contains("ModelPopoverView(speakers: appState.speakerLabels)"))
+        precondition(!button.contains(".disabled("))
+        let popover = try String(contentsOfFile: "Sources/ModelPopoverView.swift", encoding: .utf8)
+        precondition(popover.contains("tab == .transcription && appState.isTranscriptionModelPickLocked"))
+        // The tabs and their words are the iPhone's too.
+        precondition(popover.contains("ModelFeatureTab.available(supportsSpeakers: speakers.isSupported)"))
+        precondition(popover.contains("tab.noteKey("))
     }
 
     private static func testAudioImportConfigurationUsesChoiceDerivedBackend() async {

@@ -683,6 +683,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     @Published var transcriptionEnabled: Bool {
         didSet {
+            if !transcriptionEnabled, oldValue { modelPopoverTurnOnWhenReady[.transcription] = nil }
             UserDefaults.standard.set(
                 transcriptionEnabled,
                 forKey: transcriptionEnabledStorageKey
@@ -1317,6 +1318,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published var disablePostProcessing: Bool {
         didSet {
             UserDefaults.standard.set(disablePostProcessing, forKey: disablePostProcessingStorageKey)
+            if disablePostProcessing, !oldValue { modelPopoverTurnOnWhenReady[.postProcessing] = nil }
             noteWorkSettingChanged()
         }
     }
@@ -1334,6 +1336,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 disableMeetingSummary,
                 forKey: disableMeetingSummaryStorageKey
             )
+            if disableMeetingSummary, !oldValue { modelPopoverTurnOnWhenReady[.meetingSummary] = nil }
         }
     }
 
@@ -1792,6 +1795,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @MainActor
     func cancelNativeWhisperInstall() {
         pendingNativeWhisperAutoSelectionModelID = nil
+        dropModelPopoverTurnOn(modelID: NativeWhisperModelCatalog.recommended.id)
         nativeWhisperWorkflow.cancelInstall()
     }
 
@@ -1822,10 +1826,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     setNoteBrowserTranscriptionChoice(
                         .nativeWhisper(modelID: NativeWhisperModelCatalog.recommended.id)
                     )
+                    if takeModelPopoverTurnOn(.transcription, modelID: NativeWhisperModelCatalog.recommended.id) {
+                        transcriptionEnabled = true
+                    }
                 }
                 pendingNativeWhisperAutoSelectionModelID = nil
             case .cancelled, .failed:
                 pendingNativeWhisperAutoSelectionModelID = nil
+                dropModelPopoverTurnOn(modelID: NativeWhisperModelCatalog.recommended.id)
             }
         }
     }
@@ -1935,6 +1943,290 @@ final class AppState: ObservableObject, @unchecked Sendable {
         cancelNativeWhisperAutoSelection()
         setNoteBrowserTranscriptionChoice(choice)
         transcriptionEnabled = true
+    }
+
+    // MARK: Model popover
+
+    /// The model whose download turns its feature on when it finishes:
+    /// pressing Download in the model popover asks for the feature too. Turning
+    /// the feature off anywhere, Settings included, drops it.
+    private var modelPopoverTurnOnWhenReady: [ModelFeatureTab: String] = [:]
+
+    /// The transcription model stays as it is while it may be in use.
+    var isTranscriptionModelPickLocked: Bool { isRecording || isTranscribing }
+
+    @MainActor
+    func isModelPopoverFeatureOn(_ tab: ModelFeatureTab) -> Bool {
+        switch tab {
+        case .transcription: return transcriptionEnabled
+        case .postProcessing: return !disablePostProcessing
+        case .meetingSummary: return !disableMeetingSummary
+        case .speakers: return !disableSpeakerLabels
+        }
+    }
+
+    /// False when it can't turn on because its chosen model can't run yet.
+    @MainActor
+    @discardableResult
+    func setModelPopoverFeature(_ tab: ModelFeatureTab, isOn: Bool) -> Bool {
+        if tab == .transcription, isTranscriptionModelPickLocked { return true }
+        if !isOn {
+            // Off also means a download that finishes later doesn't turn it
+            // back on or change its model.
+            modelPopoverTurnOnWhenReady[tab] = nil
+            switch tab {
+            case .transcription:
+                cancelLocalAITranscriptionAutoSelection()
+                cancelNativeWhisperAutoSelection()
+                transcriptionEnabled = false
+            case .postProcessing:
+                discardPendingLocalAISelection(for: .postProcessing)
+                disablePostProcessing = true
+            case .meetingSummary:
+                discardPendingLocalAISelection(for: .meetingSummary)
+                disableMeetingSummary = true
+            case .speakers:
+                disableSpeakerLabels = true
+                speakerLabels.cancelWaiting()
+            }
+            return true
+        }
+        switch tab {
+        case .transcription:
+            guard isNoteBrowserTranscriptionChoiceReady(currentNoteBrowserTranscriptionChoice) else { return false }
+            transcriptionEnabled = true
+        case .postProcessing:
+            return turnOnWithCurrentChoice(.postProcessing)
+        case .meetingSummary:
+            return turnOnWithCurrentChoice(.meetingSummary)
+        case .speakers:
+            // The speaker button asks for the model when it's missing.
+            disableSpeakerLabels = false
+        }
+        return true
+    }
+
+    @MainActor
+    private func turnOnWithCurrentChoice(_ feature: AIProcessingFeature) -> Bool {
+        guard isAIProcessingChoiceReady(currentAIProcessingChoice(for: feature), for: feature) else { return false }
+        setAIProcessingFeatureEnabled(true, for: feature)
+        return true
+    }
+
+    @MainActor
+    func modelPopoverRows(for tab: ModelFeatureTab) -> [ModelPopoverRow] {
+        switch tab {
+        case .transcription:
+            return noteBrowserTranscriptionChoiceDisplays.map { display in
+                let download: (state: ModelPopoverRowState?, issue: QuillUserIssueRecord?)
+                switch display.choice {
+                case .nativeWhisper: download = nativeWhisperPopoverDownload
+                case .localAI(let modelID): download = localAIPopoverDownload(modelID)
+                case .apiStandard, .apiRealtime, .legacyMlxWhisper, .appleLive: download = (nil, nil)
+                }
+                let isReady = isNoteBrowserTranscriptionChoiceReady(display.choice)
+                return ModelPopoverRow(
+                    id: display.choice.id,
+                    title: display.localizedCompactLabel(),
+                    section: display.section,
+                    isSelected: transcriptionEnabled && currentNoteBrowserTranscriptionChoice == display.choice,
+                    state: download.state ?? (isReady ? .ready : .unavailable(
+                        reason: display.choice.usesCloudAPI && !hasTranscriptionAPIKey
+                            ? localizedCatalogString("API key required")
+                            : display.localizedUnavailableReason())),
+                    issue: download.issue
+                )
+            }
+        case .postProcessing: return aiProcessingPopoverRows(for: .postProcessing)
+        case .meetingSummary: return aiProcessingPopoverRows(for: .meetingSummary)
+        case .speakers:
+            let state: ModelPopoverRowState
+            switch speakerLabels.model {
+            case .installed: state = .ready
+            case .downloading(let bytes):
+                state = .downloading(LocalAIDownloadProgress(
+                    downloadedBytes: bytes, totalBytes: SpeakerLabelModel.totalBytes))
+            case .notInstalled: state = .needsDownload(bytes: SpeakerLabelModel.totalBytes)
+            }
+            return [ModelPopoverRow(
+                id: "speakers",
+                title: SpeakerLabelModel.displayName,
+                section: "On This Mac",
+                isSelected: !disableSpeakerLabels && state == .ready,
+                state: state,
+                errorMessage: speakerLabels.modelError.map(SpeakerLabelSettingsSection.message)
+            )]
+        }
+    }
+
+    @MainActor
+    private func aiProcessingPopoverRows(for feature: AIProcessingFeature) -> [ModelPopoverRow] {
+        let isOn = feature == .postProcessing ? !disablePostProcessing : !disableMeetingSummary
+        return aiProcessingChoiceDisplays(for: feature).map { display in
+            var download: (state: ModelPopoverRowState?, issue: QuillUserIssueRecord?) = (nil, nil)
+            if display.isAvailable, case .localAI(let modelID) = display.choice {
+                download = localAIPopoverDownload(modelID)
+            }
+            let isReady = display.isAvailable && isAIProcessingChoiceReady(display.choice, for: feature)
+            let reason = display.choice.isLocal
+                ? display.unavailableReason
+                : localizedCatalogString("API key required")
+            return ModelPopoverRow(
+                id: display.choice.id,
+                title: display.title,
+                section: display.section,
+                isSelected: isOn && currentAIProcessingChoice(for: feature) == display.choice,
+                state: download.state ?? (isReady ? .ready : .unavailable(reason: reason)),
+                issue: download.issue
+            )
+        }
+    }
+
+    /// A Local AI model's download, or no state when it needs none or can't
+    /// be offered. Before the launch check ends, nothing offers a download.
+    @MainActor
+    private func localAIPopoverDownload(
+        _ modelID: String
+    ) -> (state: ModelPopoverRowState?, issue: QuillUserIssueRecord?) {
+        guard let model = LocalAIModelCatalog.model(id: modelID), isLocalAIModelAvailable(model) else {
+            return (nil, nil)
+        }
+        let install = localAIInstallState(for: model)
+        // An update keeps the earlier files working (#913), so it still picks.
+        guard !install.status.isUsable else { return (nil, nil) }
+        if install.isInstalling { return (.downloading(install.progress), nil) }
+        guard localAIWorkflow.state.hasCompletedInitialStatusRefresh,
+              !localAIWorkflow.isDeletionRequested(modelID) else {
+            return (nil, nil)
+        }
+        return (.needsDownload(bytes: model.approximateBytes), install.issue)
+    }
+
+    @MainActor
+    private var nativeWhisperPopoverDownload: (state: ModelPopoverRowState?, issue: QuillUserIssueRecord?) {
+        if isInstallingNativeWhisper {
+            let progress = nativeWhisperInstallProgress
+            return (.downloading(LocalAIDownloadProgress(
+                downloadedBytes: progress.downloadedBytes,
+                totalBytes: progress.totalBytes,
+                isCancelled: progress.isCancelled
+            )), nil)
+        }
+        guard !hasNativeLocalWhisperModel else { return (nil, nil) }
+        return (
+            .needsDownload(bytes: NativeWhisperModelCatalog.recommended.approximateBytes),
+            nativeWhisperInstallIssue
+        )
+    }
+
+    /// Picking a model that can run also turns its feature on.
+    @MainActor
+    func pickModelPopoverRow(_ rowID: String, for tab: ModelFeatureTab) {
+        guard modelPopoverRows(for: tab).first(where: { $0.id == rowID })?.state == .ready else { return }
+        switch tab {
+        case .transcription:
+            guard !isTranscriptionModelPickLocked,
+                  let display = noteBrowserTranscriptionChoiceDisplays.first(where: { $0.choice.id == rowID }) else {
+                return
+            }
+            modelPopoverTurnOnWhenReady[tab] = nil
+            setNoteBrowserTranscriptionSelection(display.choice)
+        case .postProcessing: pickAIProcessingPopoverRow(rowID, for: .postProcessing, tab: tab)
+        case .meetingSummary: pickAIProcessingPopoverRow(rowID, for: .meetingSummary, tab: tab)
+        case .speakers: disableSpeakerLabels = false
+        }
+    }
+
+    @MainActor
+    private func pickAIProcessingPopoverRow(
+        _ rowID: String,
+        for feature: AIProcessingFeature,
+        tab: ModelFeatureTab
+    ) {
+        guard let display = aiProcessingChoiceDisplays(for: feature).first(where: { $0.choice.id == rowID }) else {
+            return
+        }
+        modelPopoverTurnOnWhenReady[tab] = nil
+        selectAIProcessingBackendChoice(display.choice, for: feature)
+        guard currentAIProcessingChoice(for: feature) == display.choice else { return }
+        setAIProcessingFeatureEnabled(true, for: feature)
+    }
+
+    /// Downloads a model and, once it's ready, uses it and turns its feature
+    /// on. Until then the feature keeps its model and its switch.
+    @MainActor
+    func downloadModelPopoverRow(_ rowID: String, for tab: ModelFeatureTab) {
+        guard let row = modelPopoverRows(for: tab).first(where: { $0.id == rowID }),
+              case .needsDownload = row.state else { return }
+        switch tab {
+        case .transcription:
+            guard !isTranscriptionModelPickLocked,
+                  let choice = noteBrowserTranscriptionChoiceDisplays.first(where: { $0.choice.id == rowID })?.choice else {
+                return
+            }
+            // The last model asked for wins over one still downloading.
+            cancelLocalAITranscriptionAutoSelection()
+            cancelNativeWhisperAutoSelection()
+            switch choice {
+            case .nativeWhisper:
+                modelPopoverTurnOnWhenReady[tab] = NativeWhisperModelCatalog.recommended.id
+                installNativeWhisperModel()
+            case .localAI(let modelID):
+                modelPopoverTurnOnWhenReady[tab] = modelID
+                selectLocalAITranscriptionModel(modelID)
+            case .apiStandard, .apiRealtime, .legacyMlxWhisper, .appleLive:
+                break
+            }
+        case .postProcessing, .meetingSummary:
+            let feature: AIProcessingFeature = tab == .postProcessing ? .postProcessing : .meetingSummary
+            guard case .localAI(let modelID)? = aiProcessingChoiceDisplays(for: feature)
+                    .first(where: { $0.choice.id == rowID })?.choice,
+                  let model = LocalAIModelCatalog.model(id: modelID) else { return }
+            // A replaced model downloads its replacement (#917).
+            modelPopoverTurnOnWhenReady[tab] = LocalAIModelCatalog.replacement(for: model)?.id ?? modelID
+            installLocalAIModel(model, autoSelectFor: feature)
+        case .speakers:
+            disableSpeakerLabels = false
+            speakerLabels.installModel()
+        }
+    }
+
+    @MainActor
+    func cancelModelPopoverDownload(_ rowID: String, for tab: ModelFeatureTab) {
+        let localModelID: String?
+        switch tab {
+        case .transcription:
+            switch noteBrowserTranscriptionChoiceDisplays.first(where: { $0.choice.id == rowID })?.choice {
+            case .nativeWhisper?:
+                cancelNativeWhisperInstall()
+                return
+            case .localAI(let modelID)?: localModelID = modelID
+            default: localModelID = nil
+            }
+        case .postProcessing, .meetingSummary:
+            let feature: AIProcessingFeature = tab == .postProcessing ? .postProcessing : .meetingSummary
+            let choice = aiProcessingChoiceDisplays(for: feature).first { $0.choice.id == rowID }?.choice
+            if case .localAI(let modelID)? = choice { localModelID = modelID } else { localModelID = nil }
+        case .speakers:
+            speakerLabels.cancelModelInstall()
+            return
+        }
+        guard let model = localModelID.flatMap(LocalAIModelCatalog.model(id:)) else { return }
+        cancelLocalAIInstall(model)
+    }
+
+    /// Its download was cancelled or failed: a later one, which Settings may
+    /// start, leaves the switch as it is.
+    private func dropModelPopoverTurnOn(modelID: String) {
+        modelPopoverTurnOnWhenReady = modelPopoverTurnOnWhenReady.filter { $0.value != modelID }
+    }
+
+    /// Whether the model popover's Download asked for the feature too.
+    @MainActor
+    private func takeModelPopoverTurnOn(_ tab: ModelFeatureTab, modelID: String) -> Bool {
+        guard modelPopoverTurnOnWhenReady[tab] == modelID else { return false }
+        modelPopoverTurnOnWhenReady[tab] = nil
+        return true
     }
 
     @MainActor
@@ -5105,6 +5397,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     @MainActor
     private func clearPendingLocalAISelections(forModelID modelID: String) {
+        dropModelPopoverTurnOn(modelID: modelID)
         if pendingLocalAITranscriptionModelID == modelID {
             pendingLocalAITranscriptionModelID = nil
         }
@@ -5970,8 +6263,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
         if pendingLocalAITranscriptionModelID == model.id {
             // Like Native Whisper auto-selection, apply the model but leave
             // the transcription on/off setting as the user last set it.
+            // Download in the model popover asked for it on.
             pendingLocalAITranscriptionModelID = nil
             setNoteBrowserTranscriptionChoice(.localAI(modelID: model.id))
+            if takeModelPopoverTurnOn(.transcription, modelID: model.id) {
+                transcriptionEnabled = true
+            }
         }
         let choice = AIProcessingBackendChoice.localAI(modelID: model.id)
         for feature in waitingFeatures(for: model) {
@@ -5984,6 +6281,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 continue
             }
             applyAIProcessingChoice(choice, for: feature)
+            let tab: ModelFeatureTab? = switch feature {
+            case .postProcessing: .postProcessing
+            case .meetingSummary: .meetingSummary
+            case .context: nil
+            }
+            if let tab, takeModelPopoverTurnOn(tab, modelID: model.id) {
+                setAIProcessingFeatureEnabled(true, for: feature)
+            }
         }
     }
 
