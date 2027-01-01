@@ -779,6 +779,13 @@ struct AppStateAIProcessingBackendTests {
         )
         precondition(result.transcript == "Cloud result.")
         precondition(recorder.count == 1, "with consent the cloud fallback runs once")
+
+        // The app itself sets no transport, so a local model that only repeats
+        // itself is stopped; a test's transport stands for every request.
+        precondition(!service(consentFor: nil).readsLocalRepliesAsWritten)
+        precondition(originalTransport == nil)
+        AppState.postProcessingTransport = nil
+        precondition(service(consentFor: nil).readsLocalRepliesAsWritten)
     }
 
     /// Consent given for post-processing doesn't carry to an uninitialized

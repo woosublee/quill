@@ -50,13 +50,17 @@ public struct RepeatedTailDetector: Sendable {
     /// Whether a text repeats itself anywhere, not only at its end: a faithful
     /// reply to it would be stopped too.
     public static func finds(in text: String) -> Bool {
-        var detector = RepeatedTailDetector()
-        var rest = text[...]
-        while !rest.isEmpty {
-            if detector.append(String(rest.prefix(16))) { return true }
-            rest = rest.dropFirst(16)
+        let bytes = Array(text.utf8)
+        return (1...RepeatedText.longestUnit).contains { unit in
+            let length = max(unit * RepeatedText.minimumRepeats, RepeatedText.minimumBytes)
+            guard bytes.count >= length else { return false }
+            var matched = 0
+            for index in unit..<bytes.count {
+                matched = bytes[index] == bytes[index - unit] ? matched + 1 : 0
+                if matched >= length - unit { return true }
+            }
+            return false
         }
-        return false
     }
 
     /// Adds text and returns true when the end holds nothing but repeats.

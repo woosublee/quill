@@ -179,6 +179,9 @@ struct ChatCompletionClientTests {
         }
         let whole = await streamed([#"data: {"choices":[{"delta":{"role":"assistant","content":null}}]}"#, ": alive", piece("one "), piece("two", "stop"), "data: [DONE]"])
         try expect(whole == "one two", "the pieces joined: \(whole)")
+        // How llama-server sends an empty reply: it has no piece of text at all.
+        let nothing = await streamed([#"data: {"choices":[{"delta":{"role":"assistant","content":null}}]}"#, #"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#, "data: [DONE]"])
+        try expect(nothing.isEmpty, "an empty reply isn't a broken one: \(nothing)")
         let left = await streamed([piece("one "), piece("two"), "data: broken"], stop: { $0 == "two" })
         try expect(left == "stopped", "nothing after the stop is read: \(left)")
         let cut = await streamed([piece("one", "length")])

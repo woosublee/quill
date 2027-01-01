@@ -167,6 +167,9 @@ Behavior:
             ?? (transport == nil ? { try await LLMAPITransport.shared.lines(for: $0) } : nil)
     }
 
+    /// Whether a local model that only repeats itself can be stopped.
+    var readsLocalRepliesAsWritten: Bool { streamingTransport != nil }
+
     private func postProcessingTimeoutSeconds(
         for endpoint: AIProcessingEndpoint
     ) -> TimeInterval {

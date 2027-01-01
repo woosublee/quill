@@ -708,7 +708,7 @@ struct PostProcessingBackendTests {
         let result = try await service.commandTransform(
             selectedText: "Same words.", voiceCommand: "Write it sixty times", context: testContext, customVocabulary: ""
         )
-        guard result.transcript.contains("Same words. Same words.") else { throw PostProcessingBackendTestFailure("the text is kept") }
+        guard result.transcript == text.trimmingCharacters(in: .whitespacesAndNewlines) else { throw PostProcessingBackendTestFailure("the text is kept") }
     }
 
     private static func testLocalFailureDoesNotInvokeCloudFallbackOrSetCooldown() async throws {
