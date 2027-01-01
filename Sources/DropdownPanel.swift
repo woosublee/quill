@@ -117,7 +117,7 @@ private final class DropdownPanelController {
         place()
         window.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
-        watch(panel, parent: window)
+        watch(parent: window)
     }
 
     func close() {
@@ -141,23 +141,24 @@ private final class DropdownPanelController {
         onClose()
     }
 
-    private func watch(_ panel: NSPanel, parent: NSWindow) {
+    private func watch(parent: NSWindow) {
         mouseMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] event in
             MainActor.assumeIsolated {
                 // The control itself toggles the panel with its own click.
-                if let self, event.window !== self.panel, !self.isMouseOverAnchor { self.dismiss() }
+                if let self, !self.isInPanel(event.window), !self.isMouseOverAnchor { self.dismiss() }
             }
             return event
         }
         let center = NotificationCenter.default
         // Another window or app came forward without a click in this one.
         observers.append(center.addObserver(
-            forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
-        ) { [weak self] _ in
+            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            let window = notification.object as? NSWindow
             MainActor.assumeIsolated {
-                guard let self, !self.isMouseOverAnchor else { return }
+                guard let self, !self.isInPanel(window), !self.isMouseOverAnchor else { return }
                 self.dismiss()
             }
         })
@@ -167,6 +168,16 @@ private final class DropdownPanelController {
         observers.append(center.addObserver(
             forName: NSWindow.didResizeNotification, object: parent, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.place() } })
+    }
+
+    /// The panel, or a window it opened, such as an issue's details popover.
+    private func isInPanel(_ window: NSWindow?) -> Bool {
+        var window = window
+        while let current = window {
+            if current === panel { return true }
+            window = current.parent
+        }
+        return false
     }
 
     private var anchorFrame: NSRect? {

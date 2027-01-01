@@ -44,6 +44,12 @@ struct ModelPopoverView: View {
         preferredLocalizedStringLanguage() == "ko" ? 360 : 420
     }
 
+    /// The screen's height less the tabs, the switch, and a margin.
+    private static var listHeightLimit: CGFloat {
+        let screen = NSApp.keyWindow?.screen ?? NSScreen.main
+        return max(160, (screen?.visibleFrame.height ?? 800) - 180)
+    }
+
     /// Speakers need macOS 14 on Apple silicon, so other Macs get no tab.
     private var tabs: [ModelFeatureTab] {
         ModelFeatureTab.available(supportsSpeakers: speakers.isSupported)
@@ -60,7 +66,14 @@ struct ModelPopoverView: View {
             header
             switchRow
             Divider()
-            modelList
+            // Scrolls only when the list is taller than the screen leaves room
+            // for, with the tabs and the switch in place.
+            CappedHeight(limit: Self.listHeightLimit) {
+                ViewThatFits(in: .vertical) {
+                    modelList
+                    ScrollView { modelList }
+                }
+            }
         }
         .frame(width: width)
         .clearsInitialFocus()
@@ -178,6 +191,21 @@ struct ModelPopoverView: View {
     private func download(_ row: ModelPopoverRow) {
         needsModelChoice = nil
         appState.downloadModelPopoverRow(row.id, for: tab)
+    }
+}
+
+/// Its one child at its own height, up to a limit.
+private struct CappedHeight: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let size = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: size.width, height: min(size.height, limit))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
