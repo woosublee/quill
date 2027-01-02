@@ -2017,7 +2017,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     func modelPopoverRows(for tab: ModelFeatureTab) -> [ModelPopoverRow] {
         switch tab {
         case .transcription:
-            return noteBrowserTranscriptionChoiceDisplays.map { display in
+            let displays = noteBrowserTranscriptionChoiceDisplays
+            return ModelListSection.inOrder.flatMap(displays.inListOrder).map { display in
                 let download: (state: ModelPopoverRowState?, issue: QuillUserIssueRecord?)
                 switch display.choice {
                 case .nativeWhisper: download = nativeWhisperPopoverDownload
@@ -2062,7 +2063,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @MainActor
     private func aiProcessingPopoverRows(for feature: AIProcessingFeature) -> [ModelPopoverRow] {
         let isOn = feature == .postProcessing ? !disablePostProcessing : !disableMeetingSummary
-        return aiProcessingChoiceDisplays(for: feature).map { display in
+        let displays = aiProcessingChoiceDisplays(for: feature)
+        return ModelListSection.inOrder.flatMap(displays.inListOrder).map { display in
             var download: (state: ModelPopoverRowState?, issue: QuillUserIssueRecord?) = (nil, nil)
             if display.isAvailable, case .localAI(let modelID) = display.choice {
                 download = localAIPopoverDownload(modelID)

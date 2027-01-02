@@ -48,6 +48,7 @@ struct AppStateAIProcessingBackendTests {
         await testOnlyTheShownPrimaryIsTheModelAbove()
         await testModelNeedsDownloadBeforeAndAfterACancel()
         await testModelPopoverPicksAndSwitches()
+        await testModelListsPutTheSmallestDownloadFirst()
         await testModelPopoverDownloadTurnsItsFeatureOn()
         await testModelPopoverOffForgetsARunningDownload()
         await testModelPopoverTranscriptionDownloadTurnsItOn()
@@ -1248,6 +1249,30 @@ struct AppStateAIProcessingBackendTests {
         dependencies.localAI.installStatus = { status.status(for: $0) }
         dependencies.localAI.startInstall = installs.start
         return (await makeRefreshedAppState(dependencies: dependencies), status, installs)
+    }
+
+    private static func testModelListsPutTheSmallestDownloadFirst() async {
+        let (appState, _, _) = await popoverAppState(ready: [])
+        await MainActor.run {
+            let transcription = appState.modelPopoverRows(for: .transcription)
+            precondition(transcription.filter { $0.section == "On This Mac" }.map(\.id) == [
+                TranscriptionBackendChoice.appleLive,
+                .localAI(modelID: "cohere-transcribe-2.0-nano"),
+                .localAI(modelID: "qwen3-asr-0.6b"),
+                .nativeWhisper(modelID: NativeWhisperModelCatalog.recommended.id),
+                .localAI(modelID: "qwen3-asr-1.7b"),
+                .localAI(modelID: "gemma-4-e4b-it")
+            ].map(\.id))
+            for tab in [ModelFeatureTab.transcription, .postProcessing, .meetingSummary] {
+                let sections = appState.modelPopoverRows(for: tab).map(\.section)
+                let onThisMac = sections.filter { $0 == "On This Mac" }.count
+                precondition(onThisMac > 0 && sections.count > onThisMac)
+                precondition(sections.prefix(onThisMac).allSatisfy { $0 == "On This Mac" }, "the cloud comes last")
+            }
+            let cleanup = appState.modelPopoverRows(for: .postProcessing).filter { $0.section == "On This Mac" }
+            precondition(cleanup.map(\.title) == ["Qwen3.5 4B", "Gemma 4 E4B"])
+        }
+        resetAIProcessingDefaults()
     }
 
     private static func testModelPopoverPicksAndSwitches() async {

@@ -157,7 +157,7 @@ struct ModelPopoverView: View {
     private var modelList: some View {
         let rows = appState.modelPopoverRows(for: tab)
         return VStack(alignment: .leading, spacing: 0) {
-            ForEach(["Cloud", "On This Mac"], id: \.self) { section in
+            ForEach(ModelListSection.inOrder, id: \.self) { section in
                 let sectionRows = rows.filter { $0.section == section }
                 if !sectionRows.isEmpty {
                     Text(verbatim: localizedCatalogString(section))

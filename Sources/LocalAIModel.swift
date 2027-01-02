@@ -280,7 +280,7 @@ struct LocalAIModelCatalog {
     static let cohereTranscribeNano = LocalAIModel(
         id: "cohere-transcribe-2.0-nano",
         displayName: "Cohere Transcribe 2 Nano",
-        description: "Small, fast, and accurate in 14 languages, including Korean.",
+        description: "Small, fast, and accurate.",
         artifacts: [
             LocalAIModelArtifact(
                 downloadURL: URL(string: "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8/cohere-transcribe-2.0-nano-Q8_0.gguf")!,
