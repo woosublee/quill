@@ -1,6 +1,7 @@
 import SwiftUI
 import QuillDesignTokens
 import QuillNoteSyncCore
+import QuillProviderCore
 
 // What each setup step shows under its title.
 
@@ -21,13 +22,8 @@ struct SetupTranscriptionChoices: View {
             row("Apple Speech", detail: localizedCatalogString("Starts right away, nothing to download"),
                 location: .onThisMac, model: .appleSpeech)
             divider
-            row(verbatim: NativeWhisperModelCatalog.recommended.displayName,
-                detail: NativeWhisperModelCatalog.recommended.localizedDescription(),
-                location: .onThisMac, model: .nativeWhisper)
-            divider
-            ForEach(localModels, id: \.id) { model in
-                row(verbatim: model.displayName, detail: Self.detail(of: model),
-                    location: .onThisMac, model: .localAIModel(id: model.id))
+            ForEach(downloadableModels, id: \.name) { model in
+                row(verbatim: model.name, detail: model.detail, location: .onThisMac, model: model.preset)
                 divider
             }
             row("My API key", detail: localizedCatalogString("Sends audio to a service like Groq to transcribe"),
@@ -42,13 +38,27 @@ struct SetupTranscriptionChoices: View {
         .animation(reduceMotion ? nil : QuillCurve.setupChoice.animation, value: controller.processingLocation)
     }
 
-    /// The ones this Mac has the memory for, the smallest download first.
-    private var localModels: [LocalAIModel] {
-        appState.localAITranscriptionChoices.compactMap { choice -> LocalAIModel? in
-            guard case .localAI(let id) = choice else { return nil }
-            return LocalAIModelCatalog.model(id: id)
+    private struct DownloadableModel {
+        let name: String
+        let detail: String
+        let bytes: Int64
+        let preset: SetupFlow.LocalModel
+    }
+
+    /// Whisper and the ones this Mac has the memory for, in the order every
+    /// model list uses.
+    private var downloadableModels: [DownloadableModel] {
+        let whisper = NativeWhisperModelCatalog.recommended
+        let local = appState.localAITranscriptionChoices.compactMap { choice -> DownloadableModel? in
+            guard case .localAI(let id) = choice, let model = LocalAIModelCatalog.model(id: id) else { return nil }
+            return DownloadableModel(
+                name: model.displayName, detail: Self.detail(of: model),
+                bytes: model.approximateBytes, preset: .localAIModel(id: id))
         }
-        .sorted { $0.approximateBytes < $1.approximateBytes }
+        return ModelListOrder.lightestFirst([DownloadableModel(
+            name: whisper.displayName, detail: whisper.localizedDescription(),
+            bytes: whisper.approximateBytes, preset: .nativeWhisper
+        )] + local) { $0.bytes }
     }
 
     /// Shorter than in Settings where a line there talks about more than

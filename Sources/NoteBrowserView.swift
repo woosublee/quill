@@ -150,11 +150,11 @@ struct TranscriptionChoiceSheet: View {
     }
 
     private var cloudRows: [TranscriptionChoiceDisplay] {
-        options.displayRows.filter { $0.choice.usesCloudAPI }
+        options.displayRows.inListOrder(section: "Cloud")
     }
 
     private var onThisMacRows: [TranscriptionChoiceDisplay] {
-        options.displayRows.filter { !$0.choice.usesCloudAPI }
+        options.displayRows.inListOrder(section: "On This Mac")
     }
 
     var body: some View {
@@ -208,11 +208,11 @@ struct TranscriptionChoiceSheet: View {
                 Text("Transcription Method")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
-                if !cloudRows.isEmpty {
-                    section("Cloud", rows: cloudRows)
-                }
                 if !onThisMacRows.isEmpty {
                     section("On This Mac", rows: onThisMacRows)
+                }
+                if !cloudRows.isEmpty {
+                    section("Cloud", rows: cloudRows)
                 }
             }
 

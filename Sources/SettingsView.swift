@@ -2539,8 +2539,8 @@ struct ModelsSettingsView: View {
     private var transcriptionChoicePickerControl: some View {
         if #available(macOS 14.0, *) {
             Picker("Model", selection: transcriptionChoice) {
-                ForEach(["Cloud", "On This Mac"], id: \.self) { section in
-                    let displays = transcriptionChoiceDisplays.filter { $0.section == section }
+                ForEach(ModelListSection.inOrder, id: \.self) { section in
+                    let displays = transcriptionChoiceDisplays.inListOrder(section: section)
                     if !displays.isEmpty {
                         Section(localizedCatalogString(section)) {
                             ForEach(displays) { display in
@@ -2556,8 +2556,8 @@ struct ModelsSettingsView: View {
             .pickerStyle(.menu)
         } else {
             Menu {
-                ForEach(["Cloud", "On This Mac"], id: \.self) { section in
-                    let displays = transcriptionChoiceDisplays.filter { $0.section == section }
+                ForEach(ModelListSection.inOrder, id: \.self) { section in
+                    let displays = transcriptionChoiceDisplays.inListOrder(section: section)
                     if !displays.isEmpty {
                         Section(localizedCatalogString(section)) {
                             ForEach(displays) { display in
@@ -2851,8 +2851,8 @@ struct ModelsSettingsView: View {
 
             if #available(macOS 14.0, *) {
                 Picker("Model", selection: binding) {
-                    ForEach(["Cloud", "On This Mac"], id: \.self) { section in
-                        let sectionDisplays = displays.filter { $0.section == section }
+                    ForEach(ModelListSection.inOrder, id: \.self) { section in
+                        let sectionDisplays = displays.inListOrder(section: section)
                         if !sectionDisplays.isEmpty {
                             Section(localizedCatalogString(section)) {
                                 ForEach(sectionDisplays) { display in
@@ -2868,8 +2868,8 @@ struct ModelsSettingsView: View {
                 .pickerStyle(.menu)
             } else {
                 Menu {
-                    ForEach(["Cloud", "On This Mac"], id: \.self) { section in
-                        let sectionDisplays = displays.filter { $0.section == section }
+                    ForEach(ModelListSection.inOrder, id: \.self) { section in
+                        let sectionDisplays = displays.inListOrder(section: section)
                         if !sectionDisplays.isEmpty {
                             Section(localizedCatalogString(section)) {
                                 ForEach(sectionDisplays) { display in
@@ -3494,8 +3494,8 @@ struct ModelsSettingsView: View {
                 if #available(macOS 14.0, *) {
                     Picker(accessibilityTitle, selection: selection) {
                         Text("No Fallback Model").tag(AIProcessingFallbackChoice.none)
-                        ForEach(["Cloud", "On This Mac"], id: \.self) { section in
-                            let sectionDisplays = displays.filter { $0.section == section }
+                        ForEach(ModelListSection.inOrder, id: \.self) { section in
+                            let sectionDisplays = displays.inListOrder(section: section)
                             if !sectionDisplays.isEmpty {
                                 Section(localizedCatalogString(section)) {
                                     ForEach(sectionDisplays) { display in
@@ -3517,8 +3517,8 @@ struct ModelsSettingsView: View {
                             isAvailable: true,
                             selection: selection
                         )
-                        ForEach(["Cloud", "On This Mac"], id: \.self) { section in
-                            let sectionDisplays = displays.filter { $0.section == section }
+                        ForEach(ModelListSection.inOrder, id: \.self) { section in
+                            let sectionDisplays = displays.inListOrder(section: section)
                             if !sectionDisplays.isEmpty {
                                 Section(localizedCatalogString(section)) {
                                     ForEach(sectionDisplays) { display in

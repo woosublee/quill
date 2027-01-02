@@ -2544,10 +2544,10 @@ struct AppStateTranscriptionConfigurationTests {
             to: "private struct NoteListTopOffsetKey: PreferenceKey"
         )
 
-        // Import and retry share one picker, grouped like the Note Browser
-        // menu (Cloud / On This Mac) and labeled by model name.
-        precondition(sheetBody.contains("options.displayRows.filter { $0.choice.usesCloudAPI }"))
-        precondition(sheetBody.contains("options.displayRows.filter { !$0.choice.usesCloudAPI }"))
+        // Import and retry share one picker, grouped like the model
+        // panel (On This Mac, then Cloud) and labeled by model name.
+        precondition(sheetBody.contains("options.displayRows.inListOrder(section: \"Cloud\")"))
+        precondition(sheetBody.contains("options.displayRows.inListOrder(section: \"On This Mac\")"))
         precondition(sheetBody.contains("section(\"Cloud\", rows: cloudRows)"))
         precondition(sheetBody.contains("section(\"On This Mac\", rows: onThisMacRows)"))
         precondition(sheetBody.contains("@State private var selectedChoice: TranscriptionBackendChoice"))

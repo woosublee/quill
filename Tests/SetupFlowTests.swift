@@ -194,8 +194,10 @@ struct SetupFlowTests {
         let choices = try choicesSource()
 
         assert(choices.contains("row(\"Apple Speech\""))
-        assert(choices.contains("model: .nativeWhisper)"))
-        assert(choices.contains("model: .localAIModel(id: model.id))"))
+        assert(choices.contains("preset: .nativeWhisper"))
+        assert(choices.contains("preset: .localAIModel(id: id))"))
+        // Whisper among them, in the order every model list uses.
+        assert(choices.contains("ModelListOrder.lightestFirst(["))
         assert(choices.contains("row(\"My API key\""))
         assert(choices.contains("row(\"Record only\""))
         assert(choices.contains("location: .recordOnly"))
