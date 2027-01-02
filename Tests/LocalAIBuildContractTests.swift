@@ -20,7 +20,7 @@ struct LocalAIBuildContractTests {
         try expect(buildScript.contains("-DGGML_METAL=ON"), "build explicitly enables Metal")
         try expect(buildScript.contains("-DGGML_METAL_EMBED_LIBRARY=ON"), "build explicitly embeds Metal kernels")
         try expect(buildScript.contains("-DGGML_NATIVE=OFF"), "build disables host-native CPU tuning for distribution")
-        try expect(makefile.contains("LLAMA_CPP_VERSION ?= v1.1.1"), "llama.cpp is pinned to the v1.1.1 stable release (#915)")
+        try expect(makefile.contains("LLAMA_CPP_VERSION ?= v1.3.0"), "llama.cpp is pinned to the v1.3.0 stable release (#918)")
         try expect(buildScript.contains("-DLLAMA_OPENSSL=OFF"), "build does not link OpenSSL from the build machine")
         // #867: llama.cpp downloads its web UI's assets at build time, and a
         // failed download broke every build. Quill never serves that UI.
@@ -58,7 +58,6 @@ struct LocalAIBuildContractTests {
             "lipo -archs",
             "otool -arch",
             "Metal.framework",
-            "MetalKit.framework",
             "lib(llama|ggml)",
             "nm -arch",
             "ggml_metallib(_[a-z0-9_]+)?_start",
@@ -157,8 +156,8 @@ struct LocalAIBuildContractTests {
         )
 
         try expect(
-            makefile.contains("LLAMA_CPP_COMMIT ?= 1579b02545274244eb159d204218d8dfab37baf0"),
-            "llama.cpp v1.1.1 is pinned to its commit (#919)"
+            makefile.contains("LLAMA_CPP_COMMIT ?= f1abd29bce8675f9c57a8d970e8a520b37f87b2a"),
+            "llama.cpp v1.3.0 is pinned to its commit (#919)"
         )
         try expect(
             makefile.contains(#""$(LLAMA_CPP_VERSION)" "$(LLAMA_CPP_DIR)" "$(ARCH)" "$(LLAMA_CPP_COMMIT)""#),

@@ -94,6 +94,13 @@ public enum AIModelCapabilityCatalog {
         recommendedContextWindow: 4_096
     )
 
+    /// Speech recognition only, like Qwen3-ASR; its requests are 30 s or less.
+    public static let cohereTranscribeCapabilities = AIModelCapabilities(
+        features: [.transcription],
+        modalities: [.audio],
+        recommendedContextWindow: 4_096
+    )
+
     public static let qwenCloudVisionCapabilities = AIModelCapabilities(
         features: [.postProcessing, .contextCapture, .meetingSummary],
         modalities: [.text, .image],

@@ -8,6 +8,7 @@ struct LocalASRTranscriptionClientTests {
             try requestCarriesAudioAndInstruction()
             try qwen3ASRRequestSendsAudioOnly()
             try qwen3ASRRequestForcesChosenLanguage()
+        try cohereRequestNamesTheLanguageInItsSystemTurn()
             try await qwen3ASRResponseDropsLanguageTag()
             try await qwen3ASRResponseReadsTranscriptFromReasoning()
             try await gemmaResponseKeepsTagLikeText()
@@ -102,6 +103,34 @@ struct LocalASRTranscriptionClientTests {
         try expectEqual(try messages(nil).count, 1, "Auto lets the model detect")
         try expectEqual(try messages("auto").count, 1, "auto code lets the model detect")
         try expectEqual(try messages("sw").count, 1, "unconfirmed languages are not forced")
+    }
+
+    private static func cohereRequestNamesTheLanguageInItsSystemTurn() throws {
+        func messages(_ code: String?) throws -> [[String: Any]] {
+            let request = try LocalASRTranscriptionClient.makeRequest(
+                baseURL: baseURL,
+                audioData: Data([1, 2]),
+                format: .cohereTranscribeChatCompletions,
+                languageCode: code,
+                timeoutSeconds: 120
+            )
+            let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+            return body?["messages"] as? [[String: Any]] ?? []
+        }
+        let korean = try messages("ko")
+        try expectEqual(korean.map { $0["role"] as? String }, ["system", "user"], "system turn, then audio")
+        try expectEqual(korean.first?["content"] as? String, "<|verbatim|><|ko|>", "Korean tag")
+        let content = korean.last?["content"] as? [[String: Any]]
+        try expectEqual(content?.map { $0["type"] as? String }, ["input_audio"], "audio only")
+        for code in [nil, "auto", "sw"] {
+            try expectEqual(try messages(code).first?["content"] as? String, "<|verbatim|><|unklang|>", "detected")
+        }
+        // One request takes 30 s; the other models' pieces stay at 60 s.
+        try expectEqual(LocalASRRequestFormat.cohereTranscribeChatCompletions.maximumChunkFrameCount, 30 * 16_000, "30 s")
+        for format in [LocalASRRequestFormat.chatCompletionsInputAudio, .qwen3ASRChatCompletions] {
+            try expectEqual(format.maximumChunkFrameCount, 60 * 16_000, "60 s")
+            try expectEqual(format.silenceSearchFrameCount, 20 * 16_000, "20 s search")
+        }
     }
 
     private static func qwen3ASRResponseDropsLanguageTag() async throws {

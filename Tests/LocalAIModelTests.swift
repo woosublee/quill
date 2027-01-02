@@ -15,6 +15,7 @@ struct LocalAIModelTests {
         try testCatalogListsQwenThenGemma()
         try testQwen3ASRModelMetadata()
         try testQwen3ASR17BModelMetadata()
+        try testCohereTranscribeNanoModelMetadata()
         try testCatalogDownloadsFromPinnedRevisions()
         try testPreviousVersionsKeepFileNames()
         try testRetiredModelDoesNotHaveProductStorageMetadata()
@@ -159,6 +160,28 @@ struct LocalAIModelTests {
         assert(model.minimumPhysicalMemoryBytes == 16 * 1024 * 1024 * 1024)
     }
 
+    private static func testCohereTranscribeNanoModelMetadata() throws {
+        let model = LocalAIModelCatalog.cohereTranscribeNano
+        assert(model.id == "cohere-transcribe-2.0-nano")
+        let revision = "b136349f147af4160b079e667e00601eda37a4a8"
+        for artifact in model.artifacts {
+            assert(artifact.downloadURL.absoluteString.hasPrefix("https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/\(revision)/"))
+        }
+        assert(model.artifacts.map(\.approximateBytes) == [89_564_544, 383_457_888])
+        assert(model.artifacts.map(\.checksumSHA256) == [
+            "f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7",
+            "8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c"
+        ])
+        assert(model.runtime == .visionChat(projectorArtifactFileName: model.artifacts[1].expectedFileName))
+        // Transcription only, on 8 GB Macs too, one request at a time.
+        assert(model.supportsTranscription && !model.capabilities.supports(.postProcessing))
+        assert(!model.capabilities.supports(.meetingSummary) && !model.capabilities.supportsContextCapture)
+        assert(model.transcriptionRequestFormat == .cohereTranscribeChatCompletions)
+        assert(model.minimumPhysicalMemoryBytes == 8 * 1024 * 1024 * 1024)
+        assert(model.approximateResidentRAMBytes > model.approximateBytes)
+        assert(model.serverSlotCount(physicalMemory: 64 * 1024 * 1024 * 1024) == 1)
+    }
+
     // One download serves post-processing, meeting summaries, and screen context.
     private static func testQwen3ASRModelMetadata() throws {
         let model = LocalAIModelCatalog.qwen3ASR06B
@@ -265,7 +288,7 @@ struct LocalAIModelTests {
         assert(qwen.transcriptionRequestFormat == nil)
         assert(!qwen.supportsTranscription)
 
-        assert(LocalAIModelCatalog.transcriptionModels.map(\.id) == ["gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+        assert(LocalAIModelCatalog.transcriptionModels.map(\.id) == ["gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b", "cohere-transcribe-2.0-nano"])
     }
 
     private static func testCapabilityLookupUsesStoredModelDescriptors() throws {
@@ -287,7 +310,7 @@ struct LocalAIModelTests {
     }
 
     private static func testCatalogListsQwenThenGemma() throws {
-        assert(LocalAIModelCatalog.all.map(\.id) == ["qwen3.5-4b", "qwen2.5-7b-instruct", "gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+        assert(LocalAIModelCatalog.all.map(\.id) == ["qwen3.5-4b", "qwen2.5-7b-instruct", "gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b", "cohere-transcribe-2.0-nano"])
         assert(LocalAIModelCatalog.model(id: "qwen3-asr-1.7b") == LocalAIModelCatalog.qwen3ASR17B)
         assert(LocalAIModelCatalog.model(id: "qwen3.5-4b") == LocalAIModelCatalog.quality)
         assert(LocalAIModelCatalog.model(id: "qwen3-asr-0.6b") == LocalAIModelCatalog.qwen3ASR06B)

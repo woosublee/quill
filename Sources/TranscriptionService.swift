@@ -477,7 +477,9 @@ class TranscriptionService {
             let plan = try CloudTranscriptionChunkPlanner().planLocal(
                 fileURL: sourceURL,
                 source: source,
-                wavLayout: layout
+                wavLayout: layout,
+                maximumFrameCount: execution.requestFormat.maximumChunkFrameCount,
+                silenceSearchFrameCount: execution.requestFormat.silenceSearchFrameCount
             )
             let identity = CloudTranscriptionJobIdentity(
                 providerID: execution.providerID,
@@ -522,6 +524,8 @@ class TranscriptionService {
                     // Every Local AI model can make up text for a chunk with
                     // no sound, or loop until the whole note fails (#959).
                     if try CanonicalPCM16WAV.isSilent(at: chunkURL) { return "" }
+                    if try CanonicalPCM16WAV.validateFile(at: chunkURL).frameCount
+                        < execution.requestFormat.minimumChunkFrameCount { return "" }
                     return try await execution.transcribeChunk(chunkURL, requestLanguage, timeout)
                 },
                 progress: cloudExecutionContext?.progress ?? { _ in }

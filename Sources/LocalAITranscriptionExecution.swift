@@ -32,9 +32,9 @@ struct LocalAITranscriptionExecutionSnapshot: Sendable {
             language: language,
             responseFormat: requestFormat.rawValue,
             ceilingBytes: (try? TranscriptionChunkSizing.rawWAV.encodedByteCount(
-                frameCount: LocalTranscriptionChunkLimits.maximumFrameCount
+                frameCount: requestFormat.maximumChunkFrameCount
             )) ?? 0,
-            silenceSearchFrameCount: LocalTranscriptionChunkLimits.silenceSearchFrameCount
+            silenceSearchFrameCount: requestFormat.silenceSearchFrameCount
         )
     }
 }

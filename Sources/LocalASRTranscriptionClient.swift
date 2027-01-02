@@ -85,6 +85,11 @@ struct LocalASRTranscriptionClient: Sendable {
                     "content": "language \(name)<asr_text>"
                 ])
             }
+        case .cohereTranscribeChatCompletions:
+            messages = [
+                ["role": "system", "content": CohereTranscribeRequest.systemText(languageCode: languageCode)],
+                ["role": "user", "content": [audioPart]]
+            ]
         }
         var request = URLRequest(
             url: baseURL

@@ -722,7 +722,7 @@ struct AppStateTranscriptionConfigurationTests {
                 return nil
             }
             precondition(
-                ids == ["gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"],
+                ids == ["gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b", "cohere-transcribe-2.0-nano"],
                 "transcription models listed, Qwen2.5 not: \(ids)"
             )
         }
@@ -771,8 +771,10 @@ struct AppStateTranscriptionConfigurationTests {
         await appState.waitForLocalAIInstallStateRefresh()
         await MainActor.run {
             precondition(
-                appState.localAITranscriptionChoices == [.localAI(modelID: "qwen3-asr-0.6b")],
-                "8 GB Macs get Qwen3-ASR 0.6B but not Gemma: \(appState.localAITranscriptionChoices)"
+                appState.localAITranscriptionChoices == [
+                    .localAI(modelID: "qwen3-asr-0.6b"), .localAI(modelID: "cohere-transcribe-2.0-nano")
+                ],
+                "8 GB Macs get Qwen3-ASR 0.6B and Nano but not Gemma: \(appState.localAITranscriptionChoices)"
             )
         }
     }

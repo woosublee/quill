@@ -54,9 +54,11 @@ struct AIProcessingBackendTests {
         )
         assert(belowThreshold.isSupported)
         assert(!belowThreshold.isModelSupported(LocalAIModelCatalog.quality))
-        // Only the 8 GB transcription model fits, and it is never recommended
+        // Only the 8 GB transcription models fit, and they are never recommended
         // for AI processing.
-        assert(belowThreshold.availableModels == [LocalAIModelCatalog.qwen3ASR06B])
+        assert(belowThreshold.availableModels == [
+            LocalAIModelCatalog.qwen3ASR06B, LocalAIModelCatalog.cohereTranscribeNano
+        ])
         assert(belowThreshold.recommendedModel == nil)
 
         let atThreshold = LocalAIProcessingAvailability(
@@ -71,7 +73,8 @@ struct AIProcessingBackendTests {
             LocalAIModelCatalog.qwen25_7B,
             LocalAIModelCatalog.gemma4E4B,
             LocalAIModelCatalog.qwen3ASR06B,
-            LocalAIModelCatalog.qwen3ASR17B
+            LocalAIModelCatalog.qwen3ASR17B,
+            LocalAIModelCatalog.cohereTranscribeNano
         ])
         // Gemma is an additional choice. Qwen3.5 4B replaced Qwen2.5 7B as
         // the recommended model (#917).

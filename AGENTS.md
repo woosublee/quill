@@ -217,6 +217,8 @@ otherwise.
   its draft requester.
 - `Packages/QuillProviderCore/`: model rules shared with the iPhone app: the
   quick model panel's tabs and their copy keys (`ModelFeatureTab`), the
+  request Cohere Transcribe takes on the device, with its languages and
+  longest clip (`CohereTranscribeRequest`), the
   cloud and local model lists and capabilities, rate-limit cooldowns, the
   temperature capability cache, the request transport, provider URL checks,
   the API key check, the cloud transcription failure categories and retry
