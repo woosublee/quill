@@ -242,10 +242,7 @@ struct CloudTranscriptionChunkPlan: Codable, Equatable, Sendable {
 struct CloudTranscriptionChunkPlanner {
     static let uploadFileName = "chunk.wav"
 
-    private static let silenceWindowFrameCount: UInt64 = 320
-    private static let minimumQuietWindowCount = 10
     private static let defaultSilenceSearchFrameCount: UInt64 = 48_000
-    private static let quietRMSThreshold: Int64 = 128
 
     func plan(
         fileURL: URL,
@@ -329,7 +326,7 @@ struct CloudTranscriptionChunkPlanner {
             if nominalEndFrame == source.frameCount {
                 endFrame = nominalEndFrame
             } else {
-                endFrame = try silenceBoundary(
+                endFrame = try lastPause(
                     handle: handle,
                     wavLayout: wavLayout,
                     startFrame: startFrame,
@@ -376,97 +373,21 @@ struct CloudTranscriptionChunkPlanner {
         return plan
     }
 
-    private func silenceBoundary(
+    private func lastPause(
         handle: FileHandle,
         wavLayout: CanonicalPCM16WAVLayout,
         startFrame: UInt64,
         nominalEndFrame: UInt64,
         searchFrameCount: UInt64
     ) throws -> UInt64? {
-        let searchStartFrame = max(
-            startFrame,
-            nominalEndFrame > searchFrameCount
-                ? nominalEndFrame - searchFrameCount
-                : 0
-        )
-        let searchableFrameCount = nominalEndFrame - searchStartFrame
-        let completeWindowCount = searchableFrameCount / Self.silenceWindowFrameCount
-        guard completeWindowCount >= UInt64(Self.minimumQuietWindowCount) else {
-            return nil
+        do {
+            return try CanonicalPCM16WAV.lastPause(
+                in: handle, layout: wavLayout, startFrame: startFrame,
+                nominalEndFrame: nominalEndFrame, searchFrameCount: searchFrameCount
+            )
+        } catch CanonicalPCM16WAVError.truncatedPayload {
+            throw CloudTranscriptionChunkingError.shortSourceRead
         }
-
-        try handle.seek(
-            toOffset: wavLayout.dataOffset
-                + searchStartFrame * UInt64(CanonicalPCM16WAV.bytesPerFrame)
-        )
-        let windowByteCount = Int(
-            Self.silenceWindowFrameCount * UInt64(CanonicalPCM16WAV.bytesPerFrame)
-        )
-        var quietRunStartFrame: UInt64?
-        var quietRunWindowCount = 0
-        var nearestBoundary: UInt64?
-
-        for windowIndex in 0..<completeWindowCount {
-            try Task.checkCancellation()
-            guard let data = try handle.read(upToCount: windowByteCount),
-                  data.count == windowByteCount else {
-                throw CloudTranscriptionChunkingError.shortSourceRead
-            }
-            let windowStartFrame = searchStartFrame
-                + windowIndex * Self.silenceWindowFrameCount
-            if isQuietWindow(data) {
-                if quietRunStartFrame == nil {
-                    quietRunStartFrame = windowStartFrame
-                }
-                quietRunWindowCount += 1
-            } else {
-                recordQuietRunBoundary(
-                    startFrame: quietRunStartFrame,
-                    windowCount: quietRunWindowCount,
-                    chunkStartFrame: startFrame,
-                    nearestBoundary: &nearestBoundary
-                )
-                quietRunStartFrame = nil
-                quietRunWindowCount = 0
-            }
-        }
-        recordQuietRunBoundary(
-            startFrame: quietRunStartFrame,
-            windowCount: quietRunWindowCount,
-            chunkStartFrame: startFrame,
-            nearestBoundary: &nearestBoundary
-        )
-        return nearestBoundary
-    }
-
-    private func isQuietWindow(_ data: Data) -> Bool {
-        var squareSum: Int64 = 0
-        var offset = 0
-        while offset < data.count {
-            let bits = UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
-            let sample = Int64(Int16(bitPattern: bits))
-            squareSum += sample * sample
-            offset += Int(CanonicalPCM16WAV.bytesPerFrame)
-        }
-        let sampleCount = Int64(data.count / Int(CanonicalPCM16WAV.bytesPerFrame))
-        let thresholdSquare = Self.quietRMSThreshold * Self.quietRMSThreshold
-        return squareSum <= thresholdSquare * sampleCount
-    }
-
-    private func recordQuietRunBoundary(
-        startFrame: UInt64?,
-        windowCount: Int,
-        chunkStartFrame: UInt64,
-        nearestBoundary: inout UInt64?
-    ) {
-        guard let startFrame,
-              windowCount >= Self.minimumQuietWindowCount else {
-            return
-        }
-        let runFrameCount = UInt64(windowCount) * Self.silenceWindowFrameCount
-        let midpoint = startFrame + runFrameCount / 2
-        guard midpoint > chunkStartFrame else { return }
-        nearestBoundary = midpoint
     }
 
     private func makePlanID(
