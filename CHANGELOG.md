@@ -8,6 +8,18 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.11.0] - 2027-01-02
+
+### Added
+
+- **Set every model from the note window.** The model button opens a panel for transcription, cleanup, summaries, and speakers: turn each on or off, pick its model, or download one.
+- **Cohere Transcribe 2 Nano transcribes on your Mac.** It is a 473 MB download that is small, fast, and accurate in 14 languages, including Korean and English.
+
+### Changed
+
+- **Model lists start with the smallest download.** Models on your Mac come first, and cloud models are at the bottom.
+- **With transcription off, the model button says "Record only".**
+
 ## [1.10.2] - 2027-01-01
 
 ### Changed
