@@ -2856,8 +2856,8 @@ private struct NoteDetailView: View {
             }
             : nil
         switch notice {
-        case .singleSpeaker, .speakersFailed:
-            let isFailure = notice == .speakersFailed
+        case .singleSpeaker, .speakersFailed, .speakersInterrupted:
+            let isFailure = notice != .singleSpeaker
             QuillStatusBanner(
                 systemImage: notice.systemImage ?? "info.circle",
                 tint: isFailure ? QuillStatusBanner.warningTint : .secondary,
@@ -3002,6 +3002,7 @@ private struct NoteDetailView: View {
         // New speakers end the undo steps of the earlier ones.
         .onChange(of: speakerLabels.runs[item.id]) { _ in endSpeakerUndo() }
         .modifier(SpeakerConfirmations(
+            isSyncing: appState.noteSyncController?.isEnabled == true,
             asksToRedo: $asksToRedoSpeakers, asksToDelete: $asksToDeleteSpeakers,
             onRedo: requestSpeakerLabels,
             onDelete: {
@@ -3678,6 +3679,7 @@ private struct NoteDetailView: View {
         switch speakerLabels.notices[item.id] {
         case .singleSpeaker: return .singleSpeaker
         case .failed, .modelDownloadFailed: return .speakersFailed
+        case .interrupted: return .speakersInterrupted
         case nil: return nil
         }
     }

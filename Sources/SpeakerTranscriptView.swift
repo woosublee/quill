@@ -209,6 +209,7 @@ struct SpeakerTranscriptView: View {
                     noteID: noteID,
                     navigator: navigator,
                     text: row.text,
+                    label: localizedCatalogFormat("%@, Transcript", name(row.turn.speaker)),
                     highlight: row.highlight,
                     isEditable: !isSelecting,
                     otherSpeakers: labels.speakers.filter { $0.id != row.turn.speaker },
@@ -270,6 +271,7 @@ struct SpeakerTranscriptView: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        .accessibilityLabel(Text(verbatim: localizedCatalogFormat("%@, change the speaker", name(turn.speaker))))
         .help("Change the speaker")
         .popover(isPresented: Binding(
             get: { renamedOnTurn == turn.id },
@@ -394,6 +396,8 @@ private struct SpeakerTurnText: NSViewRepresentable {
     let noteID: UUID
     let navigator: SpeakerTurnNavigator
     let text: String
+    /// What VoiceOver calls it: who spoke.
+    let label: String
     let highlight: NSRange?
     let isEditable: Bool
     let otherSpeakers: [NoteSpeakerLabels.Speaker]
@@ -420,7 +424,6 @@ private struct SpeakerTurnText: NSViewRepresentable {
         view.textContainer?.widthTracksTextView = true
         view.isVerticallyResizable = false
         view.isHorizontallyResizable = false
-        view.setAccessibilityLabel(localizedCatalogString("Transcript"))
         view.delegate = context.coordinator
         context.coordinator.view = view
         view.onFocusChange = { [weak coordinator = context.coordinator] focused in
@@ -434,6 +437,7 @@ private struct SpeakerTurnText: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         view.isEditable = isEditable
+        view.setAccessibilityLabel(label)
         view.turn = (navigator, id)
         // Typed text waiting to be saved, or a character being composed, is
         // never replaced.
@@ -549,18 +553,11 @@ private struct SpeakerTurnText: NSViewRepresentable {
 
         func addSplitItems(to menu: NSMenu) {
             guard let view, let parent, view.isEditable else { return }
-            // Before the word the cursor is in, never through it.
-            let cursor = view.selectedRange().location
-            let word = view.selectionRange(
-                forProposedRange: NSRange(location: cursor, length: 0), granularity: .selectByWord)
-            let offset = word.location < cursor && cursor < NSMaxRange(word) ? word.location : cursor
-            let text = view.string as NSString
-            let hasTextOnBothSides = [text.substring(to: offset), text.substring(from: offset)]
-                .allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let offset = NoteSpeakerLabels.splitOffset(in: view.string, cursor: view.selectedRange().location)
             let item = NSMenuItem(
                 title: localizedCatalogString("Different Speaker from Here"), action: nil, keyEquivalent: "")
-            item.isEnabled = hasTextOnBothSides
-            if hasTextOnBothSides {
+            item.isEnabled = offset != nil
+            if let offset {
                 let speakers = NSMenu()
                 for speaker in parent.otherSpeakers {
                     speakers.addItem(splitItem(

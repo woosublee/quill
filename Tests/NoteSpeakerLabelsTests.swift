@@ -169,6 +169,14 @@ struct NoteSpeakerLabelsTests {
         precondition(!labels.split(labels.turns[0].id, at: labels.turns[0].length, to: .newSpeaker))
         precondition(!labels.split(UUID(), at: 2, to: .newSpeaker))
         precondition(labels == unchanged, "a split that can't happen changes nothing")
+
+        func cut(_ text: String, _ cursor: Int) -> Int? { NoteSpeakerLabels.splitOffset(in: text, cursor: cursor) }
+        precondition(cut("hello there world", 8) == 6, "never through a word")
+        precondition(cut("hello there world", 6) == 6 && cut("hello there world", 5) == 5)
+        precondition(cut("네 저는 할게요", 3) == 2 && cut("첫 줄\n둘째 줄", 5) == 4)
+        precondition(cut("hello there", 0) == nil && cut("hello there", 2) == nil && cut("hello there", 11) == nil)
+        precondition(cut("hello ...", 6) == nil, "punctuation alone isn't someone speaking")
+        precondition(cut("hello", 9) == nil && cut("", 0) == nil)
     }
 
     static func testFittingAnEdit() {
@@ -418,6 +426,8 @@ struct NoteSpeakerLabelsTests {
         precondition(reason() == nil && reason(false, false) == .device && reason(true, false, true) == .noTranscript)
         precondition(reason(true, true, true) == .workRunning && reason(true, true, false, false) == .language)
         precondition(reason(true, true, false, true, false) == .noRecording)
+        precondition(NoteSpeakerConfirmation.delete.messageKey(isSyncing: true).contains("all your devices"))
+        precondition(!NoteSpeakerConfirmation.delete.messageKey(isSyncing: false).contains("all your devices"))
     }
 
     static func testNameSuggestions() {
