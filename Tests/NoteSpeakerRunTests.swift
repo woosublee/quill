@@ -276,7 +276,7 @@ struct NoteSpeakerRunTests {
         app.run.start("a")
         try await wait("start") { app.analysis.passed == 1 }
         app.run.interrupt("a")
-        precondition(!app.run.isBusy("a") && app.run.notices["a"] == .failed)
+        precondition(!app.run.isBusy("a") && app.run.notices["a"] == .interrupted)
         app.analysis.isOpen = true
         try await wait("end") { app.log.last == "ended a late" }
         precondition(app.saved.isEmpty)

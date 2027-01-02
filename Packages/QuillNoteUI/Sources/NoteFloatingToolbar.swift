@@ -110,6 +110,10 @@ public struct NoteToolbarActions {
     public var save: () -> Void
     public var createSummary: () -> Void
     public var labelSpeakers: () -> Void
+    /// Says why the speakers can't be found, when a dimmed speaker button is
+    /// tapped: a finger has no help tag. Nil leaves it off; the Mac has the
+    /// help tag.
+    public var explainSpeakersUnavailable: (() -> Void)?
     /// The menu of a note with speakers, in groups with a line between them.
     public var speakerMenu: [[NoteToolbarMenuItem]]
     public var delete: () -> Void
@@ -120,6 +124,7 @@ public struct NoteToolbarActions {
         save: @escaping () -> Void,
         createSummary: @escaping () -> Void,
         labelSpeakers: @escaping () -> Void = {},
+        explainSpeakersUnavailable: (() -> Void)? = nil,
         speakerMenu: [[NoteToolbarMenuItem]] = [],
         delete: @escaping () -> Void
     ) {
@@ -128,6 +133,7 @@ public struct NoteToolbarActions {
         self.save = save
         self.createSummary = createSummary
         self.labelSpeakers = labelSpeakers
+        self.explainSpeakersUnavailable = explainSpeakersUnavailable
         self.speakerMenu = speakerMenu
         self.delete = delete
     }
@@ -241,7 +247,8 @@ public struct NoteFloatingToolbar: View {
                     isEnabled: isEnabled,
                     label: labels.labelSpeakers,
                     hint: isEnabled ? nil : labels.labelSpeakersUnavailable,
-                    help: isEnabled ? nil : labels.labelSpeakersUnavailable
+                    help: isEnabled ? nil : labels.labelSpeakersUnavailable,
+                    onUnavailable: actions.explainSpeakersUnavailable
                 ) {
                     icon("person.2", color: isEnabled ? .primary : .secondary)
                 }
@@ -326,12 +333,14 @@ struct NoteToolbarIconButton<Label: View>: View {
     var hint: String?
     /// The Mac help tag, when it isn't the label.
     var help: String?
+    /// What a tap does while the button is off, where there is no help tag.
+    var onUnavailable: (() -> Void)?
     @ViewBuilder let content: () -> Label
 
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: action) {
+        Button { isEnabled ? action() : onUnavailable?() } label: {
             content()
                 #if os(macOS)
                 .frame(width: NoteFloatingToolbar.buttonSize, height: NoteFloatingToolbar.buttonSize)
@@ -343,7 +352,7 @@ struct NoteToolbarIconButton<Label: View>: View {
         }
         // A button turned off under the pointer drops its hover look.
         .buttonStyle(NoteToolbarButtonStyle(isHovered: isHovered && isEnabled))
-        .disabled(!isEnabled)
+        .disabled(!isEnabled && onUnavailable == nil)
         #if os(macOS)
         .help(help ?? label)
         #endif

@@ -76,7 +76,9 @@ struct NoteTranscriptNoticesTests {
         precondition(NoteTranscriptNotice.singleSpeaker.titleKey == "Only one voice was found")
         precondition(NoteTranscriptNotice.speakersFailed.systemImage == "exclamationmark.triangle.fill")
         precondition(NoteTranscriptNotice.speakersFailed.titleKey == "Couldn't find the speakers")
-        precondition(NoteTranscriptNotice.allCopyKeys.count == 9)
+        precondition(NoteTranscriptNotice.speakersInterrupted.systemImage == "exclamationmark.triangle.fill")
+        precondition(NoteTranscriptNotice.speakersInterrupted.titleKey == "Finding the speakers stopped")
+        precondition(NoteTranscriptNotice.allCopyKeys.count == 11)
 
         // quill-universal-private#429: a failed retranscription shows after the
         // same-result notice and before the post-processing one, folds like

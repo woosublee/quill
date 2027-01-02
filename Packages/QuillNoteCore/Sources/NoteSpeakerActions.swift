@@ -65,9 +65,13 @@ public enum NoteSpeakerConfirmation: String, CaseIterable, Sendable {
         }
     }
 
-    public var messageKey: String {
+    /// Speakers sync, so deleting them while sync is on deletes them
+    /// everywhere.
+    public func messageKey(isSyncing: Bool) -> String {
         switch self {
         case .findAgain: return "The names and corrections you made are replaced. The transcript stays the same."
+        case .delete where isSyncing:
+            return "The names and corrections you made are deleted on all your devices. The transcript stays the same, and you can find the speakers again."
         case .delete: return "The names and corrections you made are deleted. The transcript stays the same, and you can find the speakers again."
         }
     }
@@ -120,7 +124,9 @@ public enum NoteSpeakerCopy {
             + [true, false].compactMap {
                 NoteSpeakerCommand.editUnavailableKey(isHidden: $0, hasLabelsShown: false, isFitting: false)
             }
-            + NoteSpeakerConfirmation.allCases.flatMap { [$0.titleKey, $0.messageKey, $0.confirmKey] }
+            + NoteSpeakerConfirmation.allCases.flatMap {
+                [$0.titleKey, $0.messageKey(isSyncing: false), $0.messageKey(isSyncing: true), $0.confirmKey]
+            }
             + NoteSpeakersUnavailable.allCases.compactMap(\.reasonKey)
     }
 }

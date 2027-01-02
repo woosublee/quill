@@ -320,6 +320,7 @@ private struct SpeakerDivideView: View {
 
 /// The confirmations of the speaker button's menu.
 struct SpeakerConfirmations: ViewModifier {
+    let isSyncing: Bool
     @Binding var asksToRedo: Bool
     @Binding var asksToDelete: Bool
     let onRedo: () -> Void
@@ -341,7 +342,7 @@ struct SpeakerConfirmations: ViewModifier {
             Button(localizedCatalogString(confirmation.confirmKey), role: .destructive, action: onConfirm)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(verbatim: localizedCatalogString(confirmation.messageKey))
+            Text(verbatim: localizedCatalogString(confirmation.messageKey(isSyncing: isSyncing)))
         }
     }
 }

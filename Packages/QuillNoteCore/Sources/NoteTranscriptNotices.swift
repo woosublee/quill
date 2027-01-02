@@ -12,6 +12,9 @@ public enum NoteTranscriptNotice: String, CaseIterable, Equatable, Sendable {
     /// The speakers couldn't be found. The app may know a closer detail,
     /// such as why the model's download failed.
     case speakersFailed
+    /// Finding the speakers stopped because the person left the app, which
+    /// the system allows only for a while (the iPhone).
+    case speakersInterrupted
     /// A retranscription gave the same text as the current transcript.
     case sameAsCurrent
     /// Cleanup had nothing to change, so the original transcript shows.
@@ -34,7 +37,7 @@ public enum NoteTranscriptNotice: String, CaseIterable, Equatable, Sendable {
     public var systemImage: String? {
         switch self {
         case .sameAsCurrent, .nothingToCleanUp, .singleSpeaker: return "info.circle"
-        case .speakersFailed: return "exclamationmark.triangle.fill"
+        case .speakersFailed, .speakersInterrupted: return "exclamationmark.triangle.fill"
         case .warning, .retranscriptionFailed: return nil
         }
     }
@@ -49,6 +52,7 @@ public enum NoteTranscriptNotice: String, CaseIterable, Equatable, Sendable {
         case .retranscriptionFailed: return NoteRetranscriptionFailure.titleKey
         case .singleSpeaker: return "Only one voice was found"
         case .speakersFailed: return "Couldn't find the speakers"
+        case .speakersInterrupted: return "Finding the speakers stopped"
         }
     }
 
@@ -61,6 +65,7 @@ public enum NoteTranscriptNotice: String, CaseIterable, Equatable, Sendable {
         case .retranscriptionFailed: return NoteRetranscriptionFailure.unchangedKey
         case .singleSpeaker: return "The transcript has no speaker labels."
         case .speakersFailed: return "The transcript hasn't changed."
+        case .speakersInterrupted: return "It stopped because you left Quill. Keep Quill open and try again."
         }
     }
 

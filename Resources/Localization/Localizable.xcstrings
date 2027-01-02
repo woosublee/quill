@@ -22228,6 +22228,86 @@
         }
       }
     },
+    "%@, change the speaker": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, change the speaker"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, 화자 바꾸기"
+          }
+        }
+      }
+    },
+    "%@, Transcript": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, Transcript"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, 전사문"
+          }
+        }
+      }
+    },
+    "The names and corrections you made are deleted on all your devices. The transcript stays the same, and you can find the speakers again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The names and corrections you made are deleted on all your devices. The transcript stays the same, and you can find the speakers again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "붙인 이름과 고친 내용이 모든 기기에서 삭제돼요. 전사문은 그대로 남고, 화자는 다시 나눌 수 있어요."
+          }
+        }
+      }
+    },
+    "Finding the speakers stopped": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finding the speakers stopped"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화자 나누기가 멈췄어요"
+          }
+        }
+      }
+    },
+    "It stopped because you left Quill. Keep Quill open and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It stopped because you left Quill. Keep Quill open and try again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill을 나가서 멈췄어요. Quill을 연 채로 다시 시도해 주세요."
+          }
+        }
+      }
+    },
     "The names and corrections you made are deleted. The transcript stays the same, and you can find the speakers again.": {
       "localizations": {
         "en": {

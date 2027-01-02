@@ -330,6 +330,23 @@ public struct NoteSpeakerLabels: Codable, Equatable, Sendable {
         return speaker
     }
 
+    /// Where "Different Speaker from Here" cuts text with the cursor at
+    /// `cursor` (UTF-16): before the word the cursor is in, never through it.
+    /// Nil when one side would have no text.
+    public static func splitOffset(in text: String, cursor: Int) -> Int? {
+        let whole = text as NSString
+        guard cursor >= 0, cursor <= whole.length else { return nil }
+        var offset = cursor
+        // Words hold no line breaks, so the cursor's line is enough.
+        let line = whole.lineRange(for: NSRange(location: cursor, length: 0))
+        whole.enumerateSubstrings(in: line, options: [.byWords, .substringNotRequired]) { _, word, _, stop in
+            if word.location < cursor, cursor < NSMaxRange(word) { offset = word.location }
+            if word.location >= cursor { stop.pointee = true }
+        }
+        guard hasText(whole.substring(to: offset)), hasText(whole.substring(from: offset)) else { return nil }
+        return offset
+    }
+
     /// Cuts a turn at a UTF-16 offset of its text and gives the rest to
     /// another speaker. False when a side would have no text.
     @discardableResult

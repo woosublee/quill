@@ -4,6 +4,8 @@ import Foundation
 /// What a note says above its transcript after its speakers were looked for.
 public enum NoteSpeakerRunNotice: Equatable, Sendable {
     case failed
+    /// The system stopped the run after the person left the app.
+    case interrupted
     case singleSpeaker
     case modelDownloadFailed(SpeakerLabelModelInstallError)
 }
@@ -182,11 +184,11 @@ public final class NoteSpeakerRun<NoteID: Hashable & Sendable>: ObservableObject
     }
 
     /// The system gives the note's run no more time: it stops, and the note
-    /// says it failed. Labels already being saved are saved.
+    /// says it was stopped. Labels already being saved are saved.
     public func interrupt(_ id: NoteID) {
         guard !saving.contains(id), work[id] != nil, tasks[id] != nil else { return }
         cancel(id)
-        notices[id] = .failed
+        notices[id] = .interrupted
     }
 
     /// The app quits: nothing keeps running or starts again, and what was
