@@ -93,6 +93,7 @@ public enum MeetingSummaryRecordBuilder {
             backendKind: result.backendKind,
             languageContext: languageContext,
             evidenceVerification: result.evidenceVerification == .unverified ? .unverified : nil,
+            isIncomplete: result.isIncomplete ? true : nil,
             content: result.draft.materialized()
         ).preservingCompletion(from: previous)
     }

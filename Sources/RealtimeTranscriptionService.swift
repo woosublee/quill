@@ -1,5 +1,6 @@
 import Foundation
 import QuillProviderCore
+import QuillUserIssueCore
 import os.log
 
 private let realtimeLog = OSLog(subsystem: "com.woosublee.quill", category: "RealtimeTranscription")
@@ -262,7 +263,8 @@ final class RealtimeTranscriptionService {
             let errObj = json["error"] as? [String: Any]
             let code = errObj?["code"] as? String ?? "unknown"
             let message = errObj?["message"] as? String ?? "unknown realtime error"
-            os_log(.error, log: realtimeLog, "server error [%{public}@]: %{public}@", code, message)
+            // The provider's message can hold what was sent, so only its code is logged.
+            os_log(.error, log: realtimeLog, "server error [%{public}@]", ProviderDiagnosticCode.normalized(code) ?? "unknown")
             let error = RealtimeTranscriptionError.serverError(code: code, message: message)
             stateQueue.sync {
                 terminalError = error

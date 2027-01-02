@@ -107,8 +107,6 @@ struct UpdateManagerSafetyTests {
         assertContains(source, "if userInitiated, hasPendingInstall {\n            installReadyUpdateNow()")
         // The after-transcription reminder also covers a waiting update.
         assertContains(source, "updateStatus == .idle || updateStatus == .readyToInstall")
-        let appState = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
-        assertContains(appState, "if UpdateManager.shared.hasPendingInstall {\n                // Already downloaded and verified: restart to install it.\n                UpdateManager.shared.installReadyUpdateNow()")
         // A found update also counts as a check, so "Last checked" moves on.
         assertContains(source, "applyAvailableUpdate(item)\n        lastCheckDate = Date()")
 
@@ -218,7 +216,7 @@ struct UpdateManagerSafetyTests {
         let setupView = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
         let settingsView = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
 
-        let setupWelcomeStep = extract(setupView, from: "var welcomeStep: some View", to: "var processingStep: some View")
+        let setupWelcomeStep = extract(setupView, from: "case .welcome:\n            page(", to: "case .transcribe:")
         let settingsHeader = extract(
             settingsView,
             from: "Image(nsImage: NSApp.applicationIconImage)",

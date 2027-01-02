@@ -24,17 +24,22 @@ public struct PostProcessingSourceData: Codable, Equatable, Sendable {
     public let contextSummary: String
     public let vocabulary: [String]
     public var corrections: [VocabularyCorrection]? = nil
+    /// What an earlier cleanup of this transcript left out. Only a chunk
+    /// asked about again has it.
+    public var missingItems: [String]? = nil
 
     public init(
         transcript: String,
         contextSummary: String,
         vocabulary: [String],
-        corrections: [VocabularyCorrection]? = nil
+        corrections: [VocabularyCorrection]? = nil,
+        missingItems: [String]? = nil
     ) {
         self.transcript = transcript
         self.contextSummary = contextSummary
         self.vocabulary = vocabulary
         self.corrections = corrections
+        self.missingItems = missingItems
     }
 }
 

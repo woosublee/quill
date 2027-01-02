@@ -1226,6 +1226,9 @@ public struct QuillCurve: Sendable, Equatable {
     /// `motion-setup-choice`: the setup screen's processing choice
     /// changing.
     public static let setupChoice = QuillCurve(.spring(dampingFraction: 1, blendDuration: 0), duration: 0.35)
+    /// `motion-setup-rise`: a setup step's picture, title, and content
+    /// rising into place one after another (#1029).
+    public static let setupRise = QuillCurve(.timingCurve(0.2, 0.8, 0.2, 1), duration: 0.7)
     /// `motion-note-tab`: the pill sliding to a note's other tab.
     public static let noteTab = QuillCurve(.spring(dampingFraction: 0.8, blendDuration: 0), duration: 0.32)
     /// `motion-comparison-push`: a Keep/Use choice pushing the other side
@@ -1259,6 +1262,7 @@ public struct QuillCurve: Sendable, Equatable {
         ("motion-initializing-dots", initializingDots),
         ("motion-meeting-reminder", meetingReminder),
         ("motion-setup-choice", setupChoice),
+        ("motion-setup-rise", setupRise),
         ("motion-note-tab", noteTab),
         ("motion-comparison-push", comparisonPush),
         ("motion-comparison-fold", comparisonFold),

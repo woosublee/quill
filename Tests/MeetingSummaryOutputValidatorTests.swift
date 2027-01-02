@@ -27,6 +27,7 @@ struct MeetingSummaryOutputValidatorTests {
         testEvidenceRepairMapsLowercaseExpansionToOriginalSourceSubstring()
         testEvidenceRepairMarksUnresolvedCitationUnverified()
         testEvidenceRepairSanitizesUngroundedActionMetadata()
+        testEvidenceRepairFindsKoreanUnitsWrittenWithASpace()
         print("MeetingSummaryOutputValidatorTests passed")
     }
 
@@ -241,6 +242,78 @@ struct MeetingSummaryOutputValidatorTests {
 
         precondition(repaired.verification == .verified)
         precondition(repaired.draft.overview.sourceQuotes == [sourceQuote])
+    }
+
+    /// #1055: the transcript's own spelling wins, either way.
+    private static func testEvidenceRepairFindsKoreanUnitsWrittenWithASpace() {
+        for (quote, due, source) in [
+            ("자료는 12 월 7 일까지 보내요", "12 월 7 일", "그럼 자료는 12월 7일까지 보내요."),
+            ("자료는 12 월 7 일까지 보내요", "12월 7일", "그럼 자료는 12 월 7 일까지 보내요.")
+        ] {
+            let repaired = MeetingSummaryEvidenceRepairer().repair(
+                v2WithDueDate(due, quote: quote),
+                sourceTexts: [source]
+            )
+            precondition(repaired.verification == .verified)
+            precondition(source.contains(repaired.draft.actionItems[0].sourceQuote ?? "-"))
+            precondition(repaired.draft.actionItems[0].dueDate == due, "the due date stays")
+        }
+        for (quote, due, source) in [
+            ("자료는 11 월말까지 보내요", "11 월말", "자료는 11월말까지 보내요."),
+            ("2 주간 준비해서 보내요", "2 주간", "그럼 2주간 준비해서 보내요."),
+            ("마감은 3 시까지예요", "3 시", "마감은 3시까지예요."),
+            ("마감은 3시까지예요", "3 시까지", "마감은 3시까지예요."),
+            ("12월 7일이면 돼요", "12 월 7 일", "12월 7일이면 돼요.")
+        ] {
+            let repaired = MeetingSummaryEvidenceRepairer().repair(
+                v2WithDueDate(due, quote: quote),
+                sourceTexts: [source]
+            )
+            precondition(repaired.verification == .verified, quote)
+            precondition(repaired.draft.actionItems[0].dueDate == due, "\(due) stays")
+        }
+        let owned = MeetingSummaryEvidenceRepairer().repair(
+            v2WithOwner("3 조", quote: "3 조가 포스터를 만들어요"),
+            sourceTexts: ["3조가 포스터를 만들어요."]
+        )
+        precondition(owned.verification == .verified)
+        precondition(owned.draft.actionItems[0].owner == "3 조", "the owner stays")
+        let other = MeetingSummaryEvidenceRepairer().repair(
+            v2WithOwner("4 조", quote: "3조가 포스터를 만들어요"),
+            sourceTexts: ["3조가 포스터를 만들어요."]
+        )
+        precondition(other.draft.actionItems[0].owner == nil, "another group is not the owner")
+
+        // A match can't start inside a longer number, however it is spelled.
+        for (quote, owner, due) in [
+            ("11조가 포스터를 만들어요", "1 조", "1조"),
+            ("자료는 11월 5일까지 보내요", "1월", "1 월 5 일"),
+            ("자료는 11월 5일까지 보내요", "1월", "1월 5일"),
+            ("비용은 1.5조, 인원은 1,200명이에요", "5 조", "200명")
+        ] {
+            for draft in [v2WithOwner(owner, quote: quote), v2WithDueDate(due, quote: quote)] {
+                let repaired = MeetingSummaryEvidenceRepairer().repair(draft, sourceTexts: [quote])
+                precondition(repaired.verification == .unverified, "\(quote): \(owner), \(due)")
+                precondition(repaired.draft.actionItems[0].owner == nil && repaired.draft.actionItems[0].dueDate == nil)
+            }
+        }
+        for (quote, source) in [
+            ("1조가 포스터를 만들어요", "11조가 포스터를 만들어요."),
+            ("5 조예요", "비용은 1.5조예요.")
+        ] {
+            precondition(
+                MeetingSummaryEvidenceRepairer().repair(v2WithQuote(quote), sourceTexts: [source]).verification
+                    == .unverified, quote
+            )
+        }
+        // The next whole one is still found, and a range has two numbers.
+        for (quote, source, found) in [
+            ("1 조가 만들어요", "11조가 만들어요. 1조가 만들어요.", "1조가 만들어요."),
+            ("3 시에 봐요", "내일 2~3시에 봐요.", "3시에 봐요.")
+        ] {
+            let repaired = MeetingSummaryEvidenceRepairer().repair(v2WithQuote(quote), sourceTexts: [source])
+            precondition(repaired.verification == .verified && repaired.draft.overview.sourceQuotes == [found], quote)
+        }
     }
 
     private static func testEvidenceRepairMarksUnresolvedCitationUnverified() {

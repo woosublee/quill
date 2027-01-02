@@ -5,6 +5,19 @@ script="$PWD/BuildSupport/Signing/provisioning.sh"
 temporary_dir="$(mktemp -d -t quill-provisioning-test)"
 trap 'rm -rf "$temporary_dir"' EXIT
 
+# The script's own temporary folders go here, so the check that none is left
+# behind doesn't count another run's (#1035).
+# `mktemp -t` ignores TMPDIR on macOS, so the script finds this one first.
+export TMPDIR="$temporary_dir/tmp"
+mkdir "$TMPDIR" "$temporary_dir/mktemp-bin"
+cat > "$temporary_dir/mktemp-bin/mktemp" <<'SHIM'
+#!/bin/bash
+[ "$#" -eq 3 ] && [ "$1 $2" = "-d -t" ] || { echo "unexpected mktemp $*" >&2; exit 64; }
+exec /usr/bin/mktemp -d "$TMPDIR/$3.XXXXXXXX"
+SHIM
+chmod +x "$temporary_dir/mktemp-bin/mktemp"
+export PATH="$temporary_dir/mktemp-bin:$PATH"
+
 fail() {
   echo "ProvisioningSigningTests: $*" >&2
   exit 1
@@ -125,11 +138,11 @@ expect_failure() {
   shift
   rm -f "$out"
   local before after
-  before="$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'quill-provisioning.*' 2>/dev/null | wc -l)"
+  before="$(find "$TMPDIR" -maxdepth 1 -name 'quill-provisioning.*' 2>/dev/null | wc -l)"
   if "$@" >/dev/null 2>&1; then
     fail "expected failure: $description"
   fi
-  after="$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'quill-provisioning.*' 2>/dev/null | wc -l)"
+  after="$(find "$TMPDIR" -maxdepth 1 -name 'quill-provisioning.*' 2>/dev/null | wc -l)"
   [ ! -e "$out" ] || fail "output written after failure: $description"
   [ "$before" -eq "$after" ] || fail "temporary files left after failure: $description"
 }

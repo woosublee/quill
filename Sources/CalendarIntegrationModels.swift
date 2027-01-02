@@ -31,7 +31,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .shortcuts: return "Shortcuts"
         case .input: return "Input"
         case .calendar: return "Calendar"
-        case .sync: return "iCloud Sync"
+        case .sync: return "Sync"
         case .aiTools: return "AI Tools"
         case .recovery: return "Recently Deleted"
         case .about: return "About"
@@ -49,7 +49,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .shortcuts: return "keyboard.fill"
         case .input: return "mic.fill"
         case .calendar: return "calendar"
-        case .sync: return "icloud"
+        case .sync: return "arrow.triangle.2.circlepath"
         case .aiTools: return "link"
         case .recovery: return "trash"
         case .about: return "info.circle"
@@ -126,6 +126,10 @@ enum GoogleCalendarHealthStatus: String, Codable, Equatable {
 
 /// Why a Google Calendar request failed, so being offline, or a refresh
 /// replaced by a newer one, doesn't read as a Google problem.
+/// A failure that says nothing of the account, only that this Mac can't
+/// ask right now (the Keychain locked, say): never a reason to reconnect.
+protocol GoogleCalendarTransientFailure: Error {}
+
 enum GoogleCalendarFetchFailure: Equatable {
     case cancelled
     case offline
@@ -138,6 +142,11 @@ enum GoogleCalendarFetchFailure: Equatable {
     /// works.
     static func of(_ error: Error, isOnline: () -> Bool) -> GoogleCalendarFetchFailure {
         if error is CancellationError { return .cancelled }
+        // The token couldn't be read from the Keychain right now (locked
+        // after wake): this attempt is skipped as if cancelled. Cached
+        // events stand in, nothing is shown, and the next timed refresh
+        // tries again (#1021).
+        if error is GoogleCalendarTransientFailure { return .cancelled }
         if let urlError = error as? URLError {
             switch urlError.code {
             case .cancelled:

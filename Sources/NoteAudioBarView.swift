@@ -84,62 +84,32 @@ struct NoteRemoteAudioBarView: View {
     let onDownload: () -> Void
     let onCancel: () -> Void
 
-    private var isDownloading: Bool {
-        if case .downloading = state { return true }
-        return false
+    private var progress: Double? {
+        if case .downloading(let fraction) = state { return fraction }
+        return nil
     }
 
     var body: some View {
-        HStack(spacing: NoteAudioCardStyle.spacing) {
-                button
-                NoteAudioWaveformBars(levels: [], playedColor: .clear, unplayedColor: NoteAudioCardStyle.flatColor)
-                .frame(height: 44)
-                .accessibilityHidden(true)
-                if let status = state.barStatus {
-                    Text(status)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .help(state.unavailableMessage ?? status)
-                } else if let duration {
-                    NoteAudioTimeText(NoteAudioPlayerView.formatDuration(duration))
-                }
-            }
-            // The player's surface without its shadow.
-            .noteAudioCardSurface(hasShadow: false)
-            .opacity(state.canStartDownload || isDownloading ? 1 : 0.6)
-    }
-
-    @ViewBuilder
-    private var button: some View {
-        Button {
-            if isDownloading { onCancel() } else { onDownload() }
-        } label: {
-            NoteAudioCircle {
-                if case .downloading(let fraction) = state {
-                    Circle()
-                        .trim(from: 0, to: max(0.02, min(fraction, 1)))
-                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .frame(width: 30, height: 30)
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 9, weight: .semibold))
-                } else {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 12, weight: .semibold))
-                }
+        // The card itself is shared with the iPhone app (QuillNoteUI).
+        NoteAudioDownloadCard(
+            progress: progress,
+            isEnabled: state.canStartDownload,
+            dimming: .card,
+            downloadLabel: Text("Download Audio"),
+            stopLabel: Text("Stop Download"),
+            onDownload: onDownload,
+            onCancel: onCancel
+        ) {
+            if let status = state.barStatus {
+                Text(status)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .help(state.unavailableMessage ?? status)
+            } else if let duration {
+                NoteAudioTimeText(NoteAudioPlayerView.formatDuration(duration))
             }
         }
-        .buttonStyle(.plain)
-        .disabled(!state.canStartDownload && !isDownloading)
-        .help(isDownloading ? "Stop Download" : "Download Audio")
-        .accessibilityLabel(Text(isDownloading ? "Stop Download" : "Download Audio"))
-        .accessibilityValue(downloadProgressText)
-    }
-
-    private var downloadProgressText: Text {
-        guard case .downloading(let fraction) = state else { return Text(verbatim: "") }
-        return Text(verbatim: "\(Int((fraction * 100).rounded()))%")
     }
 }

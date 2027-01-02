@@ -4,6 +4,14 @@ import QuillNoteSyncCore
 /// Field clocks for this Mac's notes. The clock itself and its groups are in
 /// QuillNoteSyncCore, shared with the iPhone app.
 extension NoteFieldClock {
+    /// The person edited the transcript after it was made. Transcribing or
+    /// cleaning up changes the original or the status with the text, at the
+    /// same time; an edit, here or on another device, changes the text alone.
+    var transcriptWasEditedByHand: Bool {
+        guard let edited = stamp(for: .editedTranscript) else { return false }
+        return [.status, .rawTranscript].allSatisfy { (stamp(for: $0) ?? .distantPast) < edited }
+    }
+
     /// The groups whose values differ. `deletion` is never reported: only
     /// `PipelineHistoryStore.setDeletedAt(_:id:)` changes it.
     static func changedGroups(

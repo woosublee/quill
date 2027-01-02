@@ -191,17 +191,25 @@ struct AppStateDependencies {
                 let stateURL = layout.noteSyncDirectory.appendingPathComponent("engine-state")
                 let outbox = layout.noteSyncDirectory.appendingPathComponent("outbox", isDirectory: true)
                 let failedChangesURL = layout.noteSyncDirectory.appendingPathComponent("failed-changes.json")
+                // Google Drive's engine keeps its own state; which engine
+                // runs follows the place chosen when sync was turned on.
+                let driveStateURL = layout.noteSyncDirectory.appendingPathComponent("drive-engine-state.json")
+                func usesDrive() -> Bool { NoteSyncDestinationPreference.current() == .googleDrive }
                 return NoteSyncController(createZone: {
+                    if usesDrive() { return try NoteSyncDriveSetup.checkSignedIn() }
                     guard #available(macOS 14.0, *) else { return }
                     try await NoteSyncCloudKitEngine.createZone()
                 }, deleteLeftoverAudio: {
+                    if usesDrive() { return await NoteSyncDriveSetup.deleteLeftoverAudio() }
                     guard #available(macOS 14.0, *) else { return .inUse }
                     return await NoteSyncCloudKitEngine.deleteLeftoverAudio()
                 }, deleteAllWithoutEngine: {
+                    if usesDrive() { return try await NoteSyncDriveSetup.deleteAllWithoutEngine(stateURL: driveStateURL) }
                     guard #available(macOS 14.0, *) else { throw NoteSyncEngineError.notRunning }
                     return try await NoteSyncCloudKitEngine.deleteAllWithoutEngine()
                 }, removeEngineFiles: {
                     try? FileManager.default.removeItem(at: stateURL)
+                    try? FileManager.default.removeItem(at: driveStateURL)
                     NoteSyncCloudRecord.removeAllOutboxFiles(in: outbox)
                     NoteAudioDownloader.removeDownloadFiles(
                         in: layout.noteSyncDirectory.appendingPathComponent("downloads", isDirectory: true)
@@ -230,6 +238,7 @@ struct AppStateDependencies {
                         return false
                     }
                 }, accountID: {
+                    if usesDrive() { return NoteSyncDriveSetup.accountID() }
                     guard #available(macOS 14.0, *) else { return nil }
                     return await NoteSyncCloudKitEngine.accountID()
                 }, localAudioURL: { fileName in
@@ -237,6 +246,7 @@ struct AppStateDependencies {
                           FileManager.default.fileExists(atPath: url.path) else { return nil }
                     return url
                 }, makeEngine: { events in
+                    if usesDrive() { return NoteSyncDriveSetup.engine(stateURL: driveStateURL, events: events) }
                     guard #available(macOS 14.0, *) else { return nil }
                     return NoteSyncCloudKitEngine(
                         stateURL: stateURL,

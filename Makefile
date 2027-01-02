@@ -57,9 +57,9 @@ WHISPER_HELPER = $(WHISPER_CPP_DIR)/build/bin/whisper-cli
 WHISPER_STAMP = $(BUILD_DIR)/.whisper-helper
 WHISPER_BUILD_SETTINGS = $(BUILD_DIR)/.whisper-build-settings
 WHISPER_VERIFY_SCRIPT = BuildSupport/WhisperRuntime/verify-whisper-helper.sh
-LLAMA_CPP_VERSION ?= v1.1.1
+LLAMA_CPP_VERSION ?= v1.3.0
 # The commit the tag points to (#919); change both together.
-LLAMA_CPP_COMMIT ?= 1579b02545274244eb159d204218d8dfab37baf0
+LLAMA_CPP_COMMIT ?= f1abd29bce8675f9c57a8d970e8a520b37f87b2a
 LLAMA_CPP_REPO ?= https://github.com/ggml-org/llama.cpp.git
 LLAMA_CPP_DIR = .build/checkouts/llama.cpp
 LLAMA_HELPER = $(LLAMA_CPP_DIR)/build/bin/llama-server
@@ -178,7 +178,10 @@ FULL_SOURCE_APP_STATE_TESTS = \
 	Tests/MeetingSummaryWorkflowTests.swift \
 	Tests/MeetingSummaryAppStateTests.swift \
 	Tests/AppStateNoteSyncTests.swift \
-	Tests/AppStateCalendarMatchTests.swift
+	Tests/AppStateCalendarMatchTests.swift \
+	Tests/SetupControllerTests.swift \
+	Tests/SyncTurnOnTests.swift \
+	Tests/TranscriptEditorEndTests.swift
 GROUPED_TEST_SOURCES = $(FULL_SOURCE_TRANSCRIPTION_TESTS) $(FULL_SOURCE_APP_STATE_TESTS)
 GROUPED_RUNNER_SOURCES = Tests/FullSourceTranscriptionTestRunner.swift Tests/FullSourceAppStateTestRunner.swift
 FULL_SOURCE_TRANSCRIPTION_RUNNER = $(TEST_BUILD_DIR)/FullSourceTranscriptionTestRunner
@@ -720,6 +723,9 @@ $(TEST_BUILD_DIR)/NoteSyncCoordinatorTests: Sources/RecordingJournalFailure.swif
 $(TEST_BUILD_DIR)/NoteSyncControllerTests: Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/LocalizedStringLookup.swift Sources/AppName.swift Sources/CalendarIntegrationModels.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/PipelineHistoryItem+MeetingSummary.swift Sources/TranscriptionModel.swift Sources/PipelineHistoryStore.swift Sources/NoteSyncCoordinator.swift Sources/NoteSyncAvailability.swift Sources/NoteSyncController.swift Sources/NoteAudioDownloader.swift Tests/NoteSyncControllerTests.swift $(call shared_core_lib,$(HOST_ARCH)) | $(TEST_BUILD_DIR)
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/LocalizedStringLookup.swift Sources/AppName.swift Sources/CalendarIntegrationModels.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/PipelineHistoryItem+MeetingSummary.swift Sources/TranscriptionModel.swift Sources/PipelineHistoryStore.swift Sources/NoteSyncCoordinator.swift Sources/NoteSyncAvailability.swift Sources/NoteSyncController.swift Sources/NoteAudioDownloader.swift Tests/NoteSyncControllerTests.swift -o "$@"
 
+$(TEST_BUILD_DIR)/NoteSyncDriveEngineTests: Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/LocalizedStringLookup.swift Sources/AppName.swift Sources/CalendarIntegrationModels.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/PipelineHistoryItem+MeetingSummary.swift Sources/TranscriptionModel.swift Sources/PipelineHistoryStore.swift Sources/NoteSyncCoordinator.swift Sources/NoteSyncAvailability.swift Sources/NoteSyncController.swift Sources/NoteAudioDownloader.swift Sources/NoteSyncDriveEngine+Mac.swift Tests/NoteSyncDriveEngineTests.swift $(call shared_core_lib,$(HOST_ARCH)) | $(TEST_BUILD_DIR)
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/LocalizedStringLookup.swift Sources/AppName.swift Sources/CalendarIntegrationModels.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/PipelineHistoryItem+MeetingSummary.swift Sources/TranscriptionModel.swift Sources/PipelineHistoryStore.swift Sources/NoteSyncCoordinator.swift Sources/NoteSyncAvailability.swift Sources/NoteSyncController.swift Sources/NoteAudioDownloader.swift Sources/NoteSyncDriveEngine+Mac.swift Tests/NoteSyncDriveEngineTests.swift -o "$@"
+
 $(TEST_BUILD_DIR)/NoteSyncCloudRecordTests: Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/LocalizedStringLookup.swift Sources/AppName.swift Sources/CalendarIntegrationModels.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/PipelineHistoryItem+MeetingSummary.swift Sources/TranscriptionModel.swift Sources/PipelineHistoryStore.swift Sources/NoteSyncCoordinator.swift Tests/NoteSyncCloudRecordTests.swift $(call shared_core_lib,$(HOST_ARCH)) | $(TEST_BUILD_DIR)
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/LocalizedStringLookup.swift Sources/AppName.swift Sources/CalendarIntegrationModels.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/PipelineHistoryItem+MeetingSummary.swift Sources/TranscriptionModel.swift Sources/PipelineHistoryStore.swift Sources/NoteSyncCoordinator.swift Tests/NoteSyncCloudRecordTests.swift -o "$@"
 
@@ -944,6 +950,14 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/NoteAudioSyncTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteAudioOffloadPolicyTests.swift -o $(TEST_BUILD_DIR)/NoteAudioOffloadPolicyTests
 	@$(TEST_BUILD_DIR)/NoteAudioOffloadPolicyTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSyncDriveLayoutTests.swift -o $(TEST_BUILD_DIR)/NoteSyncDriveLayoutTests
+	@$(TEST_BUILD_DIR)/NoteSyncDriveLayoutTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSyncCloudReadsTests.swift -o $(TEST_BUILD_DIR)/NoteSyncCloudReadsTests
+	@$(TEST_BUILD_DIR)/NoteSyncCloudReadsTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSyncPlaceTurnOnTests.swift -o $(TEST_BUILD_DIR)/NoteSyncPlaceTurnOnTests
+	@$(TEST_BUILD_DIR)/NoteSyncPlaceTurnOnTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSyncDriveAPITests.swift -o $(TEST_BUILD_DIR)/NoteSyncDriveAPITests
+	@$(TEST_BUILD_DIR)/NoteSyncDriveAPITests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteAudioAvailabilityTests.swift -o $(TEST_BUILD_DIR)/NoteAudioAvailabilityTests
 	@$(TEST_BUILD_DIR)/NoteAudioAvailabilityTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteAudioICloudDeleteTests.swift -o $(TEST_BUILD_DIR)/NoteAudioICloudDeleteTests
@@ -952,7 +966,7 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/NoteAudioICloudDeleteCheckTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/NoteAudioSync.swift Sources/NoteAudioDownloader.swift Tests/NoteAudioDownloaderTests.swift -o $(TEST_BUILD_DIR)/NoteAudioDownloaderTests
 	@$(TEST_BUILD_DIR)/NoteAudioDownloaderTests
-	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/NoteAudioSync.swift Sources/NoteAudioDownloadThenDelete.swift Tests/NoteAudioDownloadThenDeleteTests.swift -o $(TEST_BUILD_DIR)/NoteAudioDownloadThenDeleteTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteAudioDownloadThenDeleteTests.swift -o $(TEST_BUILD_DIR)/NoteAudioDownloadThenDeleteTests
 	@$(TEST_BUILD_DIR)/NoteAudioDownloadThenDeleteTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/LocalizedStringLookup.swift Sources/CalendarIntegrationModels.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/NoteTitleResolver.swift Tests/NoteTitleResolutionTests.swift -o $(TEST_BUILD_DIR)/NoteTitleResolutionTests
 	@$(TEST_BUILD_DIR)/NoteTitleResolutionTests
@@ -970,6 +984,8 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/NoteSummaryMarksTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteListRowPartsTests.swift -o $(TEST_BUILD_DIR)/NoteListRowPartsTests
 	@$(TEST_BUILD_DIR)/NoteListRowPartsTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteAudioDownloadCardTests.swift -o $(TEST_BUILD_DIR)/NoteAudioDownloadCardTests
+	@$(TEST_BUILD_DIR)/NoteAudioDownloadCardTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/QuillNoteLayoutTests.swift -o $(TEST_BUILD_DIR)/QuillNoteLayoutTests
 	@$(TEST_BUILD_DIR)/QuillNoteLayoutTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/LocalizedStringLookup.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/CalendarIntegrationModels.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/PipelineHistoryItem+MeetingSummary.swift Sources/NoteTitleResolver.swift Sources/NotePayload.swift Tests/NotePayloadTests.swift -o $(TEST_BUILD_DIR)/NotePayloadTests
@@ -986,10 +1002,16 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/NoteSelectionTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/CloudConsentTests.swift -o $(TEST_BUILD_DIR)/CloudConsentTests
 	@$(TEST_BUILD_DIR)/CloudConsentTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/ModelFeatureTabTests.swift -o $(TEST_BUILD_DIR)/ModelFeatureTabTests
+	@$(TEST_BUILD_DIR)/ModelFeatureTabTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/ModelListOrderTests.swift -o $(TEST_BUILD_DIR)/ModelListOrderTests
+	@$(TEST_BUILD_DIR)/ModelListOrderTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/CloudTranscriptionResumeDecisionTests.swift -o $(TEST_BUILD_DIR)/CloudTranscriptionResumeDecisionTests
 	@$(TEST_BUILD_DIR)/CloudTranscriptionResumeDecisionTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteTranscriptEditTests.swift -o $(TEST_BUILD_DIR)/NoteTranscriptEditTests
 	@$(TEST_BUILD_DIR)/NoteTranscriptEditTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSearchTests.swift -o $(TEST_BUILD_DIR)/NoteSearchTests
+	@$(TEST_BUILD_DIR)/NoteSearchTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSpeakerLabelsTests.swift -o $(TEST_BUILD_DIR)/NoteSpeakerLabelsTests
 	@$(TEST_BUILD_DIR)/NoteSpeakerLabelsTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteExportPlanTests.swift -o $(TEST_BUILD_DIR)/NoteExportPlanTests
@@ -1008,8 +1030,6 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/NoteMachineStatusTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteListRowStateTests.swift -o $(TEST_BUILD_DIR)/NoteListRowStateTests
 	@$(TEST_BUILD_DIR)/NoteListRowStateTests
-	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/ToastCountdown.swift Tests/ToastCountdownTests.swift -o $(TEST_BUILD_DIR)/ToastCountdownTests
-	@$(TEST_BUILD_DIR)/ToastCountdownTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/LocalizedStringLookup.swift Sources/QuillUserIssue.swift Sources/CalendarIntegrationModels.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/NoteTitleResolver.swift Sources/NoteListRowDisplayData.swift Tests/PipelineHistoryUserIssueTests.swift -o $(TEST_BUILD_DIR)/PipelineHistoryUserIssueTests
 	@$(TEST_BUILD_DIR)/PipelineHistoryUserIssueTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteTitleHorizontalScrollFieldTests.swift -o $(TEST_BUILD_DIR)/NoteTitleHorizontalScrollFieldTests
@@ -1055,11 +1075,11 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/QuillUserIssueUIContractTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/CanonicalPCM16WAVTests.swift -o $(TEST_BUILD_DIR)/CanonicalPCM16WAVTests
 	@$(TEST_BUILD_DIR)/CanonicalPCM16WAVTests
-	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/CloudTranscriptionChunking.swift Tests/CloudTranscriptionChunkingTests.swift -o $(TEST_BUILD_DIR)/CloudTranscriptionChunkingTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalASRRequestFormat.swift Sources/CloudTranscriptionChunking.swift Tests/CloudTranscriptionChunkingTests.swift -o $(TEST_BUILD_DIR)/CloudTranscriptionChunkingTests
 	@$(TEST_BUILD_DIR)/CloudTranscriptionChunkingTests
-	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/CloudTranscriptionChunking.swift Sources/CloudTranscriptionCore.swift Tests/CloudTranscriptionCoreTests.swift -o $(TEST_BUILD_DIR)/CloudTranscriptionCoreTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalASRRequestFormat.swift Sources/CloudTranscriptionChunking.swift Sources/CloudTranscriptionCore.swift Tests/CloudTranscriptionCoreTests.swift -o $(TEST_BUILD_DIR)/CloudTranscriptionCoreTests
 	@$(TEST_BUILD_DIR)/CloudTranscriptionCoreTests
-	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/CalendarIntegrationModels.swift Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/LocalizedStringLookup.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/TranscriptionModel.swift Sources/CloudTranscriptionChunking.swift Sources/CloudTranscriptionCore.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/CloudTranscriptionJobStore.swift Tests/CloudTranscriptionJobStoreTests.swift -o $(TEST_BUILD_DIR)/CloudTranscriptionJobStoreTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/CalendarIntegrationModels.swift Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/LocalizedStringLookup.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/TranscriptionModel.swift Sources/LocalASRRequestFormat.swift Sources/CloudTranscriptionChunking.swift Sources/CloudTranscriptionCore.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/CloudTranscriptionJobStore.swift Tests/CloudTranscriptionJobStoreTests.swift -o $(TEST_BUILD_DIR)/CloudTranscriptionJobStoreTests
 	@$(TEST_BUILD_DIR)/CloudTranscriptionJobStoreTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) -framework AVFoundation Sources/CalendarIntegrationModels.swift Sources/RecordingJournalFailure.swift Sources/RecoveredRecordingContext.swift Sources/LocalizedStringLookup.swift Sources/RecoveredRecordingMode.swift Sources/RecordingJournalModels.swift Sources/TranscriptionModel.swift Sources/CloudTranscriptionChunking.swift Sources/CloudTranscriptionCore.swift Sources/QuillUserIssue.swift $(PIPELINE_HISTORY_LANGUAGE_SOURCES) Sources/PipelineHistoryItem.swift Sources/CloudTranscriptionJobStore.swift Sources/NativeWhisperModel.swift Sources/NativeWhisperRuntime.swift Sources/AudioImportConversionService.swift Sources/NativeWhisperExecutionSnapshot.swift Sources/LocalASRRequestFormat.swift Sources/LocalAITranscriptionExecution.swift Sources/TranscriptionExecutionSnapshot.swift Tests/TranscriptionExecutionSnapshotTests.swift -o $(TEST_BUILD_DIR)/TranscriptionExecutionSnapshotTests
 	@$(TEST_BUILD_DIR)/TranscriptionExecutionSnapshotTests
@@ -1136,7 +1156,7 @@ _test-recording: $(call shared_core_lib,$(HOST_ARCH)) | $(TEST_BUILD_DIR)
 	@$(TEST_BUILD_DIR)/RecordingInputHintStateTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/AudioInputDevice.swift Tests/SystemAudioAppStateRoutingTests.swift -o $(TEST_BUILD_DIR)/SystemAudioAppStateRoutingTests
 	@$(TEST_BUILD_DIR)/SystemAudioAppStateRoutingTests
-_test-transcription: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(FULL_SOURCE_TRANSCRIPTION_RUNNER) $(TEST_BUILD_DIR)/PipelineHistoryMeetingSummaryTests $(TEST_BUILD_DIR)/PipelineHistoryRecentlyDeletedStoreTests $(TEST_BUILD_DIR)/PipelineHistorySyncStoreTests $(TEST_BUILD_DIR)/PipelineHistoryStoreAudioLastUsedTests $(TEST_BUILD_DIR)/NoteSyncCoordinatorTests $(TEST_BUILD_DIR)/NoteSyncCloudRecordTests $(TEST_BUILD_DIR)/NoteSyncControllerTests $(TEST_BUILD_DIR)/PipelineHistoryStoreRecoveryTests $(TEST_BUILD_DIR)/HistoryArchiveTransitionTests $(TEST_BUILD_DIR)/HistoryRecoveryServiceTests $(call shared_core_lib,$(HOST_ARCH)) | $(TEST_BUILD_DIR)
+_test-transcription: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(FULL_SOURCE_TRANSCRIPTION_RUNNER) $(TEST_BUILD_DIR)/PipelineHistoryMeetingSummaryTests $(TEST_BUILD_DIR)/PipelineHistoryRecentlyDeletedStoreTests $(TEST_BUILD_DIR)/PipelineHistorySyncStoreTests $(TEST_BUILD_DIR)/PipelineHistoryStoreAudioLastUsedTests $(TEST_BUILD_DIR)/NoteSyncCoordinatorTests $(TEST_BUILD_DIR)/NoteSyncCloudRecordTests $(TEST_BUILD_DIR)/NoteSyncControllerTests $(TEST_BUILD_DIR)/NoteSyncDriveEngineTests $(TEST_BUILD_DIR)/PipelineHistoryStoreRecoveryTests $(TEST_BUILD_DIR)/HistoryArchiveTransitionTests $(TEST_BUILD_DIR)/HistoryRecoveryServiceTests $(call shared_core_lib,$(HOST_ARCH)) | $(TEST_BUILD_DIR)
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/TranscriptionLanguage.swift Sources/SpokenLanguageResolution.swift Sources/TranscriptTextCore.swift Tests/TranscriptTextCoreTests.swift -o $(TEST_BUILD_DIR)/TranscriptTextCoreTests
 	@$(TEST_BUILD_DIR)/TranscriptTextCoreTests
 	@$(TEST_BUILD_DIR)/PipelineHistoryMeetingSummaryTests
@@ -1146,6 +1166,7 @@ _test-transcription: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(FULL_SOURCE_TRANSC
 	@$(TEST_BUILD_DIR)/NoteSyncCoordinatorTests
 	@$(TEST_BUILD_DIR)/NoteSyncCloudRecordTests
 	@$(TEST_BUILD_DIR)/NoteSyncControllerTests
+	@$(TEST_BUILD_DIR)/NoteSyncDriveEngineTests
 	@$(TEST_BUILD_DIR)/PipelineHistoryStoreRecoveryTests
 	@$(TEST_BUILD_DIR)/HistoryArchiveTransitionTests
 	@$(TEST_BUILD_DIR)/HistoryRecoveryServiceTests
@@ -1153,6 +1174,8 @@ _test-transcription: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(FULL_SOURCE_TRANSC
 	@$(TEST_BUILD_DIR)/PipelineHistoryCalendarMetadataTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/CalendarIntegrationModels.swift Sources/GoogleCalendarTokenStore.swift Sources/GoogleCalendarAccounts.swift Sources/GoogleCalendarAuthService.swift Sources/GoogleCalendarService.swift Tests/GoogleCalendarServiceTests.swift -o $(TEST_BUILD_DIR)/GoogleCalendarServiceTests
 	@$(TEST_BUILD_DIR)/GoogleCalendarServiceTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/CalendarIntegrationModels.swift Sources/GoogleCalendarTokenStore.swift Sources/GoogleCalendarAccounts.swift Sources/GoogleCalendarAuthService.swift Sources/GoogleDriveAuth.swift Tests/GoogleDriveAuthTests.swift -o $(TEST_BUILD_DIR)/GoogleDriveAuthTests
+	@$(TEST_BUILD_DIR)/GoogleDriveAuthTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/CalendarIntegrationModels.swift Sources/AppNotificationManager.swift Sources/CalendarRecordingReminderScheduler.swift Tests/CalendarRecordingReminderSchedulerTests.swift -o $(TEST_BUILD_DIR)/CalendarRecordingReminderSchedulerTests
 	@$(TEST_BUILD_DIR)/CalendarRecordingReminderSchedulerTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/TranscriptionModel.swift Sources/AudioInputDevice.swift Sources/SetupFlow.swift Tests/SetupFlowTests.swift -o $(TEST_BUILD_DIR)/SetupFlowTests
@@ -1179,6 +1202,8 @@ _test-transcription: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(FULL_SOURCE_TRANSC
 	@$(TEST_BUILD_DIR)/LocalAIInstallerTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/SpeakerLabelRuntime.swift Sources/SpeakerLabelStore.swift Sources/SpeakerLabelController.swift Tests/SpeakerLabelControllerTests.swift -o $(TEST_BUILD_DIR)/SpeakerLabelControllerTests
 	@$(TEST_BUILD_DIR)/SpeakerLabelControllerTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/NoteSpeakerRunTests.swift -o $(TEST_BUILD_DIR)/NoteSpeakerRunTests
+	@$(TEST_BUILD_DIR)/NoteSpeakerRunTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/SpeakerTurnNavigator.swift Sources/SpeakerTurnSelection.swift Tests/SpeakerTurnNavigatorTests.swift -o $(TEST_BUILD_DIR)/SpeakerTurnNavigatorTests
 	@$(TEST_BUILD_DIR)/SpeakerTurnNavigatorTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LocalizedStringLookup.swift Sources/LocalAIModel.swift Sources/LocalASRRequestFormat.swift Sources/LocalAIDiagnostics.swift Sources/LocalAIServerProcess.swift Tests/LocalAIServerProcessTests.swift -o $(TEST_BUILD_DIR)/LocalAIServerProcessTests
@@ -1207,6 +1232,10 @@ _test-transcription: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(FULL_SOURCE_TRANSC
 	@$(TEST_BUILD_DIR)/LLMCooldownManagerTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/LLMAPITransportTests.swift -o $(TEST_BUILD_DIR)/LLMAPITransportTests
 	@$(TEST_BUILD_DIR)/LLMAPITransportTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/ChatCompletionClientTests.swift -o $(TEST_BUILD_DIR)/ChatCompletionClientTests
+	@$(TEST_BUILD_DIR)/ChatCompletionClientTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Tests/MeetingSummaryCloudModelOrderTests.swift -o $(TEST_BUILD_DIR)/MeetingSummaryCloudModelOrderTests
+	@$(TEST_BUILD_DIR)/MeetingSummaryCloudModelOrderTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/OverlayScreenGeometry.swift Tests/OverlayScreenGeometryTests.swift -o $(TEST_BUILD_DIR)/OverlayScreenGeometryTests
 	@$(TEST_BUILD_DIR)/OverlayScreenGeometryTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/OverlayScreenGeometry.swift Sources/FixedIntrinsicHostingView.swift Sources/ShortcutCore/ShortcutModels.swift Sources/AudioInputDevice.swift Sources/LocalizedStringLookup.swift Sources/OverlayDisplayCopy.swift Sources/AccessibilityDisplayPreferences.swift Sources/RecordingOverlay.swift Sources/WaveformAmplitude.swift Tests/RecordingOverlayGeometryTests.swift -o $(TEST_BUILD_DIR)/RecordingOverlayGeometryTests

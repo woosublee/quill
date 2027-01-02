@@ -47,6 +47,14 @@ struct AppStateAIProcessingBackendTests {
         await testRefusedReplacementInstallLeavesReplacedModel()
         await testOnlyTheShownPrimaryIsTheModelAbove()
         await testModelNeedsDownloadBeforeAndAfterACancel()
+        await testModelPopoverPicksAndSwitches()
+        await testModelListsPutTheSmallestDownloadFirst()
+        await testModelPopoverDownloadTurnsItsFeatureOn()
+        await testModelPopoverOffForgetsARunningDownload()
+        await testModelPopoverTranscriptionDownloadTurnsItOn()
+        await testSettingsOffDropsModelPopoverTurnOn()
+        await testCancellingWhisperKeepsTheModelAskedForLast()
+        await testReplacedModelDownloadTurnsItsFeatureOn()
         await testFallbackPickerKeepsUnavailableCurrentChoiceAndSnapshotStoresCloudOnly()
         testFallbackExecutorIsSeparateAndSkipsNoneOrPrimary()
         await testIncompatibleLegacyContextSelectionIsPreservedAndDisabled()
@@ -779,6 +787,13 @@ struct AppStateAIProcessingBackendTests {
         )
         precondition(result.transcript == "Cloud result.")
         precondition(recorder.count == 1, "with consent the cloud fallback runs once")
+
+        // The app itself sets no transport, so a local model that only repeats
+        // itself is stopped; a test's transport stands for every request.
+        precondition(!service(consentFor: nil).readsLocalRepliesAsWritten)
+        precondition(originalTransport == nil)
+        AppState.postProcessingTransport = nil
+        precondition(service(consentFor: nil).readsLocalRepliesAsWritten)
     }
 
     /// Consent given for post-processing doesn't carry to an uninitialized
@@ -1218,6 +1233,239 @@ struct AppStateAIProcessingBackendTests {
         await MainActor.run {
             precondition(!other.localAIModelNeedsDownload(gemma), "a model this Mac can't run")
         }
+        resetAIProcessingDefaults()
+    }
+
+    private static func popoverAppState(
+        ready: [LocalAIModel]
+    ) async -> (AppState, LocalAIStatusHarness, LocalAIInstallHarness) {
+        resetAIProcessingDefaults()
+        let status = LocalAIStatusHarness(
+            statuses: Dictionary(uniqueKeysWithValues: ready.map { ($0.id, LocalAIInstallStatus.ready) }),
+            defaultStatus: .notInstalled
+        )
+        let installs = LocalAIInstallHarness()
+        var dependencies = modelTestDependencies()
+        dependencies.localAI.installStatus = { status.status(for: $0) }
+        dependencies.localAI.startInstall = installs.start
+        return (await makeRefreshedAppState(dependencies: dependencies), status, installs)
+    }
+
+    private static func testModelListsPutTheSmallestDownloadFirst() async {
+        let (appState, _, _) = await popoverAppState(ready: [])
+        await MainActor.run {
+            let transcription = appState.modelPopoverRows(for: .transcription)
+            precondition(transcription.filter { $0.section == "On This Mac" }.map(\.id) == [
+                TranscriptionBackendChoice.appleLive,
+                .localAI(modelID: "cohere-transcribe-2.0-nano"),
+                .localAI(modelID: "qwen3-asr-0.6b"),
+                .nativeWhisper(modelID: NativeWhisperModelCatalog.recommended.id),
+                .localAI(modelID: "qwen3-asr-1.7b"),
+                .localAI(modelID: "gemma-4-e4b-it")
+            ].map(\.id))
+            for tab in [ModelFeatureTab.transcription, .postProcessing, .meetingSummary] {
+                let sections = appState.modelPopoverRows(for: tab).map(\.section)
+                let onThisMac = sections.filter { $0 == "On This Mac" }.count
+                precondition(onThisMac > 0 && sections.count > onThisMac)
+                precondition(sections.prefix(onThisMac).allSatisfy { $0 == "On This Mac" }, "the cloud comes last")
+            }
+            let cleanup = appState.modelPopoverRows(for: .postProcessing).filter { $0.section == "On This Mac" }
+            precondition(cleanup.map(\.title) == ["Qwen3.5 4B", "Gemma 4 E4B"])
+        }
+        resetAIProcessingDefaults()
+    }
+
+    private static func testModelPopoverPicksAndSwitches() async {
+        let gemma = LocalAIModelCatalog.gemma4E4B
+        let (appState, _, _) = await popoverAppState(ready: [gemma])
+        await MainActor.run {
+            appState.apiKey = ""
+            let local = AIProcessingBackendChoice.localAI(modelID: gemma.id)
+            let cloud = AIProcessingBackendChoice.cloud(modelID: ModelConfiguration.defaultLLMModelID)
+            appState.selectAIProcessingBackendChoice(cloud, for: .postProcessing)
+            appState.disablePostProcessing = true
+            precondition(
+                !appState.setModelPopoverFeature(.postProcessing, isOn: true) && appState.disablePostProcessing,
+                "a model that can't run keeps the switch off and asks for a choice"
+            )
+            appState.pickModelPopoverRow(cloud.id, for: .postProcessing)
+            precondition(appState.disablePostProcessing, "a cloud model without a key isn't picked")
+
+            let summaryChoice = appState.meetingSummaryBackendChoice
+            appState.pickModelPopoverRow(local.id, for: .postProcessing)
+            precondition(appState.postProcessingBackendChoice == local && !appState.disablePostProcessing)
+            precondition(appState.meetingSummaryBackendChoice == summaryChoice, "only its own feature changes")
+            precondition(appState.modelPopoverRows(for: .postProcessing).filter(\.isSelected).map(\.id) == [local.id])
+
+            precondition(appState.setModelPopoverFeature(.postProcessing, isOn: false))
+            precondition(appState.disablePostProcessing && appState.postProcessingBackendChoice == local)
+            precondition(
+                !appState.modelPopoverRows(for: .postProcessing).contains(where: \.isSelected),
+                "off, no model is checked"
+            )
+            precondition(appState.setModelPopoverFeature(.postProcessing, isOn: true))
+            precondition(!appState.disablePostProcessing, "the remembered model turns it on")
+        }
+        resetAIProcessingDefaults()
+    }
+
+    private static func testModelPopoverDownloadTurnsItsFeatureOn() async {
+        let gemma = LocalAIModelCatalog.gemma4E4B
+        let (appState, status, installs) = await popoverAppState(ready: [])
+        let local = AIProcessingBackendChoice.localAI(modelID: gemma.id)
+        await MainActor.run {
+            appState.disablePostProcessing = true
+            appState.disableMeetingSummary = true
+            let row = appState.modelPopoverRows(for: .meetingSummary).first { $0.id == local.id }
+            precondition(row?.state == .needsDownload(bytes: gemma.approximateBytes))
+            appState.downloadModelPopoverRow(local.id, for: .meetingSummary)
+            precondition(appState.disableMeetingSummary, "nothing changes until the model is ready")
+            guard case .downloading? = appState.modelPopoverRows(for: .meetingSummary)
+                .first(where: { $0.id == local.id })?.state else {
+                preconditionFailure("the row shows the download")
+            }
+        }
+        status.set(.ready, for: gemma)
+        installs.complete(model: gemma, with: .success(()))
+        await waitUntil { appState.meetingSummaryBackendChoice == local }
+        await MainActor.run {
+            precondition(!appState.disableMeetingSummary)
+            precondition(appState.disablePostProcessing, "the other feature stays off")
+        }
+        resetAIProcessingDefaults()
+    }
+
+    private static func testModelPopoverOffForgetsARunningDownload() async {
+        let gemma = LocalAIModelCatalog.gemma4E4B
+        let quality = LocalAIModelCatalog.quality
+        let (appState, status, installs) = await popoverAppState(ready: [quality])
+        let old = AIProcessingBackendChoice.localAI(modelID: quality.id)
+        let new = AIProcessingBackendChoice.localAI(modelID: gemma.id)
+        await MainActor.run {
+            appState.pickModelPopoverRow(old.id, for: .postProcessing)
+            appState.downloadModelPopoverRow(new.id, for: .postProcessing)
+            precondition(appState.postProcessingBackendChoice == old && !appState.disablePostProcessing)
+            appState.setModelPopoverFeature(.postProcessing, isOn: false)
+        }
+        status.set(.ready, for: gemma)
+        installs.complete(model: gemma, with: .success(()))
+        await waitUntil { !appState.localAIInstallState(for: gemma).isInstalling }
+        await yieldMainActor()
+        await MainActor.run {
+            precondition(appState.disablePostProcessing, "a finished download doesn't undo turning it off")
+            precondition(appState.postProcessingBackendChoice == old)
+        }
+        resetAIProcessingDefaults()
+    }
+
+    private static func testModelPopoverTranscriptionDownloadTurnsItOn() async {
+        let gemma = LocalAIModelCatalog.gemma4E4B
+        let (appState, status, installs) = await popoverAppState(ready: [])
+        let choice = TranscriptionBackendChoice.localAI(modelID: gemma.id)
+        let wasOn = await MainActor.run { appState.transcriptionEnabled }
+        await MainActor.run {
+            appState.transcriptionEnabled = false
+            appState.downloadModelPopoverRow(choice.id, for: .transcription)
+            precondition(!appState.transcriptionEnabled)
+        }
+        status.set(.ready, for: gemma)
+        installs.complete(model: gemma, with: .success(()))
+        await waitUntil { appState.currentNoteBrowserTranscriptionChoice == choice }
+        await MainActor.run {
+            precondition(appState.transcriptionEnabled)
+            // While it may be in use, it neither switches nor turns off.
+            appState.isRecording = true
+            appState.setModelPopoverFeature(.transcription, isOn: false)
+            appState.pickModelPopoverRow(TranscriptionBackendChoice.appleLive.id, for: .transcription)
+            precondition(appState.transcriptionEnabled && appState.currentNoteBrowserTranscriptionChoice == choice)
+            appState.isRecording = false
+            appState.transcriptionEnabled = wasOn
+        }
+        resetAIProcessingDefaults()
+    }
+
+    private static func testSettingsOffDropsModelPopoverTurnOn() async {
+        let gemma = LocalAIModelCatalog.gemma4E4B
+        let quality = LocalAIModelCatalog.quality
+        let old = AIProcessingBackendChoice.localAI(modelID: quality.id)
+        let new = AIProcessingBackendChoice.localAI(modelID: gemma.id)
+        for (tab, feature) in [
+            (ModelFeatureTab.postProcessing, AIProcessingFeature.postProcessing),
+            (.meetingSummary, .meetingSummary)
+        ] {
+            let (appState, status, installs) = await popoverAppState(ready: [quality])
+            await MainActor.run {
+                appState.pickModelPopoverRow(old.id, for: tab)
+                precondition(appState.isModelPopoverFeatureOn(tab))
+                appState.downloadModelPopoverRow(new.id, for: tab)
+                // What the Settings switch does.
+                if tab == .postProcessing {
+                    appState.disablePostProcessing = true
+                } else {
+                    appState.disableMeetingSummary = true
+                }
+            }
+            status.set(.ready, for: gemma)
+            installs.complete(model: gemma, with: .success(()))
+            await waitUntil { appState.currentAIProcessingChoice(for: feature) == new }
+            await MainActor.run { precondition(!appState.isModelPopoverFeatureOn(tab)) }
+        }
+        resetAIProcessingDefaults()
+    }
+
+    private static func testCancellingWhisperKeepsTheModelAskedForLast() async {
+        resetAIProcessingDefaults()
+        let gemma = LocalAIModelCatalog.gemma4E4B
+        let status = LocalAIStatusHarness(defaultStatus: .notInstalled)
+        let installs = LocalAIInstallHarness()
+        var dependencies = modelTestDependencies()
+        dependencies.localAI.installStatus = { status.status(for: $0) }
+        dependencies.localAI.startInstall = installs.start
+        // Never starts a real download.
+        dependencies.nativeWhisper.startInstall = { _, _, _ in NativeWhisperInstallTask() }
+        let appState = await makeRefreshedAppState(dependencies: dependencies)
+        let choice = TranscriptionBackendChoice.localAI(modelID: gemma.id)
+        let whisper = TranscriptionBackendChoice.nativeWhisper(modelID: NativeWhisperModelCatalog.recommended.id)
+        let wasOn = await MainActor.run { appState.transcriptionEnabled }
+        await MainActor.run {
+            appState.transcriptionEnabled = false
+            appState.downloadModelPopoverRow(whisper.id, for: .transcription)
+            appState.downloadModelPopoverRow(choice.id, for: .transcription)
+            appState.cancelModelPopoverDownload(whisper.id, for: .transcription)
+        }
+        status.set(.ready, for: gemma)
+        installs.complete(model: gemma, with: .success(()))
+        await waitUntil { appState.currentNoteBrowserTranscriptionChoice == choice }
+        await MainActor.run {
+            precondition(appState.transcriptionEnabled)
+            appState.transcriptionEnabled = wasOn
+        }
+        resetAIProcessingDefaults()
+    }
+
+    private static func testReplacedModelDownloadTurnsItsFeatureOn() async {
+        guard let old = LocalAIModelCatalog.all.first(where: { $0.replacedByModelID != nil }),
+              let new = LocalAIModelCatalog.replacement(for: old) else {
+            preconditionFailure("the catalog has a replaced model")
+        }
+        let (appState, status, installs) = await popoverAppState(ready: [old])
+        let oldChoice = AIProcessingBackendChoice.localAI(modelID: old.id)
+        let newChoice = AIProcessingBackendChoice.localAI(modelID: new.id)
+        await MainActor.run {
+            appState.pickModelPopoverRow(oldChoice.id, for: .postProcessing)
+            precondition(appState.postProcessingBackendChoice == oldChoice)
+        }
+        status.set(.corrupt("checksum"), for: old)
+        await MainActor.run { appState.refreshAllLocalAIInstallStates() }
+        await appState.waitForLocalAIInstallStateRefresh()
+        await MainActor.run {
+            appState.disablePostProcessing = true
+            appState.downloadModelPopoverRow(oldChoice.id, for: .postProcessing)
+        }
+        status.set(.ready, for: new)
+        installs.complete(model: new, with: .success(()))
+        await waitUntil { appState.postProcessingBackendChoice == newChoice }
+        await MainActor.run { precondition(!appState.disablePostProcessing) }
         resetAIProcessingDefaults()
     }
 

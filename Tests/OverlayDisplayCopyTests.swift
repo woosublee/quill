@@ -6,8 +6,6 @@ struct OverlayDisplayCopyTests {
         let bundle = try compiledLocalizationBundle()
         testMeetingStartKeepsFormattedTimeVerbatim(bundle: bundle)
         testInputChangeKeepsDeviceNameVerbatim(bundle: bundle)
-        testUpdateAvailabilityKeepsVersionVerbatim(bundle: bundle)
-        testUpdateAvailabilityWithoutVersionUsesNonVersionedCopy(bundle: bundle)
         print("OverlayDisplayCopyTests passed")
     }
 
@@ -21,17 +19,6 @@ struct OverlayDisplayCopyTests {
         let deviceName = "Studio Mic"
         assert(OverlayDisplayCopy.inputChanged(to: deviceName, language: "en", bundle: bundle) == "Input changed to Studio Mic")
         assert(OverlayDisplayCopy.inputChanged(to: deviceName, language: "ko", bundle: bundle) == "입력이 Studio Mic(으)로 변경됨")
-    }
-
-    private static func testUpdateAvailabilityKeepsVersionVerbatim(bundle: Bundle) {
-        let version = "9.9.9"
-        assert(OverlayDisplayCopy.updateAvailable(version: version, language: "en", bundle: bundle) == "Update available: 9.9.9")
-        assert(OverlayDisplayCopy.updateAvailable(version: version, language: "ko", bundle: bundle) == "업데이트 가능: 9.9.9")
-    }
-
-    private static func testUpdateAvailabilityWithoutVersionUsesNonVersionedCopy(bundle: Bundle) {
-        assert(OverlayDisplayCopy.updateAvailable(version: " \n ", language: "en", bundle: bundle) == "Update available")
-        assert(OverlayDisplayCopy.updateAvailable(version: "", language: "ko", bundle: bundle) == "업데이트 사용 가능")
     }
 
     private static func compiledLocalizationBundle() throws -> Bundle {

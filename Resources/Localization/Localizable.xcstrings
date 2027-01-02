@@ -1,6 +1,150 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Keep AirPods microphone ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep AirPods microphone ready"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirPods 마이크 준비해 두기"
+          }
+        }
+      }
+    },
+    "Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크와 스피커가 같은 AirPods일 때 녹음이 더 빨리 시작돼요. 녹음하지 않는 동안에는 아무것도 저장하지 않지만, macOS에 마이크 사용 중으로 보일 수 있고 배터리와 소리 재생에 영향을 줄 수 있어요."
+          }
+        }
+      }
+    },
+    "Microphone access is needed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone access is needed."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크 권한이 필요해요."
+          }
+        }
+      }
+    },
+    "No supported AirPods are both your microphone and speaker.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No supported AirPods are both your microphone and speaker."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크와 스피커로 함께 쓰는 지원되는 AirPods가 없어요."
+          }
+        }
+      }
+    },
+    "Waiting until the AirPods aren’t in use.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting until the AirPods aren’t in use."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirPods 사용이 끝나기를 기다리고 있어요."
+          }
+        }
+      }
+    },
+    "Getting the microphone ready…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting the microphone ready…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크를 준비하고 있어요…"
+          }
+        }
+      }
+    },
+    "The microphone is ready.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The microphone is ready."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크가 준비됐어요."
+          }
+        }
+      }
+    },
+    "The microphone couldn’t be kept ready. Recording still works as usual.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The microphone couldn’t be kept ready. Recording still works as usual."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크를 준비해 두지 못했어요. 녹음은 평소처럼 할 수 있어요."
+          }
+        }
+      }
+    },
+    "Waiting to return the AirPods to normal playback.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting to return the AirPods to normal playback."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirPods를 원래 재생 상태로 되돌리기를 기다리고 있어요."
+          }
+        }
+      }
+    },
     "%lld changes": {
       "localizations": {
         "en": {
@@ -17,6 +161,38 @@
         }
       }
     },
+    "%lld recordings (about %@) are only in Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld recordings (about %@) are only in Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음 %lld개(약 %@)가 Google Drive에만 있어요"
+          }
+        }
+      }
+    },
+    "%lld recordings (about %@) aren't on this device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld recordings (about %@) aren't on this device"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음 %lld개(약 %@)가 이 기기에 없어요"
+          }
+        }
+      }
+    },
     "1 change": {
       "localizations": {
         "en": {
@@ -29,6 +205,362 @@
           "stringUnit": {
             "state": "translated",
             "value": "달라진 곳 1군데"
+          }
+        }
+      }
+    },
+    "1 recording (about %@) is only in Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 recording (about %@) is only in Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음 1개(약 %@)가 Google Drive에만 있어요"
+          }
+        }
+      }
+    },
+    "1 recording (about %@) isn't on this device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 recording (about %@) isn't on this device"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음 1개(약 %@)가 이 기기에 없어요"
+          }
+        }
+      }
+    },
+    "After they're deleted from Google Drive, this device can't get them. Download them first to keep them here. Transcripts and summaries stay either way.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After they're deleted from Google Drive, this device can't get them. Download them first to keep them here. Transcripts and summaries stay either way."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에서 지우면 이 기기에서는 다시 받을 수 없어요. 먼저 받아 두면 이 기기에 남아요. 전사문과 요약은 어느 쪽이든 그대로 남아요."
+          }
+        }
+      }
+    },
+    "Couldn't check the recordings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't check the recordings"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음을 확인하지 못했어요"
+          }
+        }
+      }
+    },
+    "Couldn't check the recordings in Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't check the recordings in Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive의 녹음을 확인하지 못했어요"
+          }
+        }
+      }
+    },
+    "Download, Then Turn Off": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download, Then Turn Off"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "받은 뒤 끄기"
+          }
+        }
+      }
+    },
+    "Downloading recordings from Google Drive · %lld of %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading recordings from Google Drive · %lld of %lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에서 녹음 받는 중 · %lld/%lld"
+          }
+        }
+      }
+    },
+    "Downloading recordings · %lld of %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading recordings · %lld of %lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음 받는 중 · %lld/%lld"
+          }
+        }
+      }
+    },
+    "Free up %@ more on this device, then try again. Nothing was deleted from Google Drive.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free up %@ more on this device, then try again. Nothing was deleted from Google Drive."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에서 %@를 더 비운 뒤 다시 시도해 주세요. Google Drive에서는 아무것도 지우지 않았어요."
+          }
+        }
+      }
+    },
+    "Free up %@ more on this device, then try again. Sync is still on.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free up %@ more on this device, then try again. Sync is still on."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에서 %@를 더 비운 뒤 다시 시도해 주세요. 동기화는 아직 켜져 있어요."
+          }
+        }
+      }
+    },
+    "Note history can't be opened, so Quill can't check which audio is only in Google Drive. Turn Off and Delete from Google Drive may delete audio that isn't on this Mac.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note history can't be opened, so Quill can't check which audio is only in Google Drive. Turn Off and Delete from Google Drive may delete audio that isn't on this Mac."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 기록을 열 수 없어서 Google Drive에만 있는 오디오를 확인할 수 없어요. Google Drive에서 삭제하면 이 Mac에 없는 오디오도 지워질 수 있어요."
+          }
+        }
+      }
+    },
+    "Note history can't be opened, so Quill can't check which recordings are only in Google Drive. Choose Google Drive for now.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note history can't be opened, so Quill can't check which recordings are only in Google Drive. Choose Google Drive for now."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 기록을 열 수 없어서 Google Drive에만 있는 녹음을 확인할 수 없어요. 지금은 Google Drive를 골라 주세요."
+          }
+        }
+      }
+    },
+    "Note history can't be opened, so Quill can't check which recordings are only in iCloud. Choose iCloud for now.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note history can't be opened, so Quill can't check which recordings are only in iCloud. Choose iCloud for now."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 기록을 열 수 없어서 iCloud에만 있는 녹음을 확인할 수 없어요. 지금은 iCloud를 골라 주세요."
+          }
+        }
+      }
+    },
+    "Nothing is deleted from Google Drive until every recording is on this device.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing is deleted from Google Drive until every recording is on this device."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음을 모두 이 기기에 받기 전에는 Google Drive에서 아무것도 지우지 않아요."
+          }
+        }
+      }
+    },
+    "Nothing was deleted from Google Drive. Check the sync status above, then try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was deleted from Google Drive. Check the sync status above, then try again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에서는 아무것도 지우지 않았어요. 위의 동기화 상태를 확인한 뒤 다시 시도해 주세요."
+          }
+        }
+      }
+    },
+    "Nothing was deleted from Google Drive. Recordings already downloaded stay on this device. Check your internet connection and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was deleted from Google Drive. Recordings already downloaded stay on this device. Check your internet connection and try again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에서는 아무것도 지우지 않았어요. 이미 받은 녹음은 이 기기에 남아요. 인터넷 연결을 확인하고 다시 시도해 주세요."
+          }
+        }
+      }
+    },
+    "Quill couldn't check which recordings are only in Google Drive, so nothing was deleted.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill couldn't check which recordings are only in Google Drive, so nothing was deleted."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에만 있는 녹음을 확인하지 못해서 아무것도 지우지 않았어요."
+          }
+        }
+      }
+    },
+    "Quill couldn't check which recordings aren't on this device. Sync is still on.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill couldn't check which recordings aren't on this device. Sync is still on."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에 없는 녹음을 확인하지 못했어요. 동기화는 아직 켜져 있어요."
+          }
+        }
+      }
+    },
+    "Some recordings are only in Google Drive, not on this device. To move, turn sync on with Google Drive, then turn it off with Download, Then Turn Off.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some recordings are only in Google Drive, not on this device. To move, turn sync on with Google Drive, then turn it off with Download, Then Turn Off."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 녹음이 이 기기에는 없고 Google Drive에만 있어요. 옮기려면 Google Drive로 동기화를 켠 뒤, 끌 때 \"받은 뒤 끄기\"를 고르세요."
+          }
+        }
+      }
+    },
+    "Some recordings are only in iCloud, not on this device. To move, turn sync on with iCloud, then turn it off with Download, Then Turn Off.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some recordings are only in iCloud, not on this device. To move, turn sync on with iCloud, then turn it off with Download, Then Turn Off."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 녹음이 이 기기에는 없고 iCloud에만 있어요. 옮기려면 iCloud로 동기화를 켠 뒤, 끌 때 \"받은 뒤 끄기\"를 고르세요."
+          }
+        }
+      }
+    },
+    "Some recordings couldn't be deleted from Google Drive yet, and Quill keeps trying. Choose Google Drive until they're gone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some recordings couldn't be deleted from Google Drive yet, and Quill keeps trying. Choose Google Drive until they're gone."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 녹음을 아직 Google Drive에서 지우지 못해 Quill이 계속 지우고 있어요. 다 지워질 때까지는 Google Drive를 골라 주세요."
+          }
+        }
+      }
+    },
+    "Some recordings couldn't be deleted from iCloud yet, and Quill keeps trying. Choose iCloud until they're gone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some recordings couldn't be deleted from iCloud yet, and Quill keeps trying. Choose iCloud until they're gone."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 녹음을 아직 iCloud에서 지우지 못해 Quill이 계속 지우고 있어요. 다 지워질 때까지는 iCloud를 골라 주세요."
           }
         }
       }
@@ -61,6 +593,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "설정에서 이 모델을 받으면 쓸 수 있어요."
+          }
+        }
+      }
+    },
+    "Sync is still on. Check the sync status above, then try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync is still on. Check the sync status above, then try again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화는 아직 켜져 있어요. 위의 동기화 상태를 확인한 뒤 다시 시도해 주세요."
+          }
+        }
+      }
+    },
+    "Sync is still on. Recordings already downloaded stay on this device. Check your internet connection and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync is still on. Recordings already downloaded stay on this device. Check your internet connection and try again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화는 아직 켜져 있어요. 이미 받은 녹음은 이 기기에 남아요. 인터넷 연결을 확인하고 다시 시도해 주세요."
+          }
+        }
+      }
+    },
+    "Sync turns off once every recording is on this device.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync turns off once every recording is on this device."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음을 모두 이 기기에 받으면 동기화가 꺼져요."
           }
         }
       }
@@ -385,34 +965,50 @@
         }
       }
     },
-    "Turn on only what you want to use. You can change these later in Settings.": {
+    "Turn Off Without Downloading": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on only what you want to use. You can change these later in Settings."
+            "value": "Turn Off Without Downloading"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "쓰고 싶은 기능만 켜세요. 나중에 설정에서도 바꿀 수 있어요."
+            "value": "받지 않고 끄기"
           }
         }
       }
     },
-    "You can turn it on later in Settings › iCloud Sync.": {
+    "While sync is off, this device can't play them. Download them first to keep them here. Transcripts and summaries stay either way.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can turn it on later in Settings › iCloud Sync."
+            "value": "While sync is off, this device can't play them. Download them first to keep them here. Transcripts and summaries stay either way."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "나중에 설정 › iCloud 동기화에서 다시 켤 수 있어요."
+            "value": "동기화를 끄면 이 기기에서 재생할 수 없어요. 먼저 받아 두면 이 기기에 남아요. 전사문과 요약은 어느 쪽이든 그대로 남아요."
+          }
+        }
+      }
+    },
+    "You can turn it on later in Settings › Sync.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can turn it on later in Settings › Sync."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "나중에 설정 › 동기화에서 다시 켤 수 있어요."
           }
         }
       }
@@ -817,22 +1413,6 @@
         }
       }
     },
-    "On this Mac · Apple Speech · %@ is downloading and will become active when ready.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On this Mac · Apple Speech · %@ is downloading and will become active when ready."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 Mac에서 · Apple Speech · %@ 다운로드 중이며 준비되면 활성화돼요."
-          }
-        }
-      }
-    },
     "Local AI": {
       "localizations": {
         "en": {
@@ -913,22 +1493,6 @@
         }
       }
     },
-    "Download this model in Settings to import locally": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Download this model in Settings to import locally"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "로컬로 가져오려면 설정에서 모델을 다운로드하세요"
-          }
-        }
-      }
-    },
     "Different on-device models reload for each recording, which is slower. Using the same model for all features avoids this.": {
       "localizations": {
         "en": {
@@ -957,38 +1521,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "확인"
-          }
-        }
-      }
-    },
-    "Choose how you want to start and stop recording. You can change these shortcuts later in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose how you want to start and stop recording. You can change these shortcuts later in Settings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "녹음을 시작하고 멈추는 방법을 선택하세요. 이 단축키는 나중에 설정에서 바꿀 수 있어요."
-          }
-        }
-      }
-    },
-    "Paste Again, Recording Cancel, and other shortcuts remain available in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste Again, Recording Cancel, and other shortcuts remain available in Settings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "다시 붙여넣기, 녹음 취소 등 다른 단축키는 설정에서 계속 사용할 수 있어요."
           }
         }
       }
@@ -1037,38 +1569,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "눌러서 전환"
-          }
-        }
-      }
-    },
-    "Use either recording shortcut anywhere on your Mac to start your first recording.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use either recording shortcut anywhere on your Mac to start your first recording."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac 어디서든 두 녹음 단축키 중 하나를 사용해 첫 녹음을 시작하세요."
-          }
-        }
-      }
-    },
-    "On this Mac · Apple Speech · Whisper is downloading and will become active when ready.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On this Mac · Apple Speech · Whisper is downloading and will become active when ready."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 Mac에서 · Apple Speech · Whisper가 다운로드 중이며 준비되면 활성화돼요."
           }
         }
       }
@@ -1357,38 +1857,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "오디오 파일을 선택하세요. 지원 형식: FLAC, MP3, MP4, MPEG, MPGA, M4A, OGG, WAV, WEBM"
-          }
-        }
-      }
-    },
-    "Choose audio input for the next recording": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose audio input for the next recording"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "다음 녹음의 오디오 입력 선택"
-          }
-        }
-      }
-    },
-    "Switch the active recording's audio input": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Switch the active recording's audio input"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "진행 중인 녹음의 오디오 입력 전환"
           }
         }
       }
@@ -1841,22 +2309,6 @@
         }
       }
     },
-    "Live transcription in progress": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live transcription in progress"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "실시간 전사 중"
-          }
-        }
-      }
-    },
     "Local transcription": {
       "localizations": {
         "en": {
@@ -2161,86 +2613,6 @@
         }
       }
     },
-    "  %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  %@"
-          }
-        }
-      }
-    },
-    "  Custom: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Custom: %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  사용자 지정: %@"
-          }
-        }
-      }
-    },
-    "  Disabled": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Disabled"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  사용 안 함"
-          }
-        }
-      }
-    },
-    "  System Audio": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  System Audio"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  시스템 오디오"
-          }
-        }
-      }
-    },
-    "  System Default": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  System Default"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  시스템 기본값"
-          }
-        }
-      }
-    },
     "%@ to try again": {
       "localizations": {
         "en": {
@@ -2321,22 +2693,6 @@
         }
       }
     },
-    "Accessibility Access": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accessibility Access"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "손쉬운 사용 접근"
-          }
-        }
-      }
-    },
     "Accessibility Required": {
       "localizations": {
         "en": {
@@ -2349,38 +2705,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "손쉬운 사용 권한 필요"
-          }
-        }
-      }
-    },
-    "Add an API key for cloud transcription, AI cleanup, context-aware output, and Edit Mode. If you only want local transcription right now, skip this step and configure an API provider later in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add an API key for cloud transcription, AI cleanup, context-aware output, and Edit Mode. If you only want local transcription right now, skip this step and configure an API provider later in Settings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "클라우드 전사, AI 정리, 상황 인식 출력 및 편집 모드를 위한 API 키를 추가하세요. 지금 로컬 전사만 사용하려면 이 단계를 건너뛰고 나중에 설정에서 API 제공자를 구성하세요."
-          }
-        }
-      }
-    },
-    "Add words and phrases that should be preserved in post-processing.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add words and phrases that should be preserved in post-processing."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "후처리 중 보존할 단어와 문구를 추가하세요."
           }
         }
       }
@@ -2401,38 +2725,6 @@
         }
       }
     },
-    "Apple Live transcription needs Speech Recognition permission in addition to microphone access.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apple Live transcription needs Speech Recognition permission in addition to microphone access."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apple 실시간 전사를 사용하려면 마이크 접근 권한 외에 음성 인식 권한이 필요해요."
-          }
-        }
-      }
-    },
-    "Automatic mode uses your normal dictation shortcut. If text is selected, Quill transforms that selection instead of dictating new text.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatic mode uses your normal dictation shortcut. If text is selected, Quill transforms that selection instead of dictating new text."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "자동 모드는 일반 받아쓰기 단축키를 사용해요. 텍스트를 선택하면 Quill이 새 텍스트를 받아쓰는 대신 선택 영역을 변환해요."
-          }
-        }
-      }
-    },
     "Back": {
       "localizations": {
         "en": {
@@ -2445,22 +2737,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "뒤로"
-          }
-        }
-      }
-    },
-    "Base URL and model IDs": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Base URL and model IDs"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "기본 URL 및 모델 ID"
           }
         }
       }
@@ -2497,54 +2773,6 @@
         }
       }
     },
-    "Choose how Quill shows recording status while you dictate. You can change this later in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose how Quill shows recording status while you dictate. You can change this later in Settings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "받아쓰기 중 Quill이 녹음 상태를 표시하는 방식을 선택하세요. 나중에 설정에서 변경할 수 있어요."
-          }
-        }
-      }
-    },
-    "Choose the shortcut you want to hold while speaking.\nRelease it to stop unless you latch into tap mode later, or disable hold-to-talk entirely.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose the shortcut you want to hold while speaking.\nRelease it to stop unless you latch into tap mode later, or disable hold-to-talk entirely."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "말하는 동안 누르고 있을 단축키를 선택하세요. 나중에 탭 모드로 고정하지 않는 한 놓으면 중지돼요. 길게 누르기 기능을 비활성화할 수도 있어요."
-          }
-        }
-      }
-    },
-    "Choose the shortcut you want to tap once to start dictating and tap again to stop.\nIf this shortcut becomes active while you are holding the hold shortcut, Quill latches into tap mode. You can also disable tap-to-toggle entirely.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose the shortcut you want to tap once to start dictating and tap again to stop.\nIf this shortcut becomes active while you are holding the hold shortcut, Quill latches into tap mode. You can also disable tap-to-toggle entirely."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "한 번 탭하여 받아쓰기를 시작하고 다시 탭하여 중지할 단축키를 선택하세요. 길게 누르기 단축키를 누르는 동안 이 단축키가 활성화되면 Quill이 탭 모드로 고정돼요. 탭 전환 기능을 비활성화할 수도 있어요."
-          }
-        }
-      }
-    },
     "Custom Vocabulary": {
       "localizations": {
         "en": {
@@ -2573,22 +2801,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "사용자 지정…"
-          }
-        }
-      }
-    },
-    "Dictate text anywhere on your Mac.\nHold to talk or tap to toggle dictation.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dictate text anywhere on your Mac.\nHold to talk or tap to toggle dictation."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac 어디에서나 텍스트를 받아쓰세요. 말할 때 길게 누르거나 탭하여 받아쓰기를 전환하세요."
           }
         }
       }
@@ -2785,22 +2997,6 @@
         }
       }
     },
-    "Hold to Talk Shortcut": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold to Talk Shortcut"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "말하려면 길게 누르기 단축키"
-          }
-        }
-      }
-    },
     "Input:": {
       "localizations": {
         "en": {
@@ -2833,22 +3029,6 @@
         }
       }
     },
-    "It needs this permission to see which app you're working in and any in-progress work. Nothing is stored on Quill's servers (Quill doesn't have servers).": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "It needs this permission to see which app you're working in and any in-progress work. Nothing is stored on Quill's servers (Quill doesn't have servers)."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "현재 작업 중인 앱과 진행 중인 작업을 확인하려면 이 권한이 필요해요. Quill 서버에는 아무것도 저장되지 않아요(Quill은 서버를 운영하지 않아요)."
-          }
-        }
-      }
-    },
     "Launch Quill at login": {
       "localizations": {
         "en": {
@@ -2861,70 +3041,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "로그인 시 Quill 실행"
-          }
-        }
-      }
-    },
-    "Launch at Login": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Launch at Login"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "로그인 시 실행"
-          }
-        }
-      }
-    },
-    "Let's Try It Out!": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Let's Try It Out!"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "직접 사용해 볼까요!"
-          }
-        }
-      }
-    },
-    "Listening...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Listening..."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "듣는 중..."
-          }
-        }
-      }
-    },
-    "Manual mode only triggers when you hold an extra modifier together with your normal dictation shortcut.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manual mode only triggers when you hold an extra modifier together with your normal dictation shortcut."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "수동 모드는 일반 받아쓰기 단축키와 추가 보조 키를 함께 누를 때만 실행돼요."
           }
         }
       }
@@ -2977,38 +3093,6 @@
         }
       }
     },
-    "Record Mac audio without using the microphone.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Record Mac audio without using the microphone."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "마이크 없이 Mac에서 재생되는 소리만 녹음해요."
-          }
-        }
-      }
-    },
-    "Required permissions depend on your recording setup. Optional permissions can be enabled later.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Required permissions depend on your recording setup. Optional permissions can be enabled later."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "녹음 설정에 따라 필요한 권한이 달라져요. 선택 권한은 나중에 허용할 수 있어요."
-          }
-        }
-      }
-    },
     "Permissions changed. Allow the required access to finish setup.": {
       "localizations": {
         "en": {
@@ -3037,38 +3121,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "시스템 오디오에는 마이크 권한이 필요하지 않아요. 나중에 마이크를 사용하는 녹음을 시작하면 권한을 요청해요."
-          }
-        }
-      }
-    },
-    "Notifications are enabled.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notifications are enabled."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "알림이 허용되어 있어요."
-          }
-        }
-      }
-    },
-    "Notifications can be enabled later.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notifications can be enabled later."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "알림은 나중에 허용할 수 있어요."
           }
         }
       }
@@ -3153,86 +3205,6 @@
         }
       }
     },
-    "  Microphone": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Microphone"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  마이크"
-          }
-        }
-      }
-    },
-    "  Microphone + System Audio": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  Microphone + System Audio"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "  마이크 + 시스템 오디오"
-          }
-        }
-      }
-    },
-    "✓ Microphone": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Microphone"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 마이크"
-          }
-        }
-      }
-    },
-    "✓ Microphone + System Audio": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Microphone + System Audio"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 마이크 + 시스템 오디오"
-          }
-        }
-      }
-    },
-    "Microphone Access": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Microphone Access"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "마이크 접근"
-          }
-        }
-      }
-    },
     "No audio file was created.": {
       "localizations": {
         "en": {
@@ -3313,22 +3285,6 @@
         }
       }
     },
-    "Optional. Choose a shortcut to paste your last transcript again into the active text field, without opening the menu bar. Leave disabled if you do not want one.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Optional. Choose a shortcut to paste your last transcript again into the active text field, without opening the menu bar. Leave disabled if you do not want one."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "선택 사항이에요. 메뉴 막대를 열지 않고 마지막 전사를 활성 텍스트 필드에 다시 붙여넣을 단축키를 선택하세요. 필요하지 않으면 비활성화된 상태로 두세요."
-          }
-        }
-      }
-    },
     "Paste Again": {
       "localizations": {
         "en": {
@@ -3393,38 +3349,6 @@
         }
       }
     },
-    "Paste your API key (optional for local-only)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste your API key (optional for local-only)"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API 키 붙여넣기(로컬 전용에서는 선택 사항)"
-          }
-        }
-      }
-    },
-    "Perfect — Quill is ready to go.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Perfect — Quill is ready to go."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "완벽해요 — Quill을 사용할 준비가 됐어요."
-          }
-        }
-      }
-    },
     "Preparing update...": {
       "localizations": {
         "en": {
@@ -3453,86 +3377,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quill은 이 프롬프트 뒤에 전사문 보존 규칙과 자동 short 또는 long 정리 지침을 항상 추가해요."
-          }
-        }
-      }
-    },
-    "Quill can show calendar recording reminders before meetings so you can start recording from the notification.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill can show calendar recording reminders before meetings so you can start recording from the notification."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill은 회의 전에 캘린더 녹음 알림을 표시하여 알림에서 바로 녹음을 시작할 수 있어요."
-          }
-        }
-      }
-    },
-    "Quill intelligently adapts the transcription to the current app you're working in (ex. spelling names in an email correctly).": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill intelligently adapts the transcription to the current app you're working in (ex. spelling names in an email correctly)."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill은 현재 작업 중인 앱에 맞춰 전사를 지능적으로 조정해요(예: 이메일의 이름 철자를 정확히 표기)."
-          }
-        }
-      }
-    },
-    "Quill lives in your menu bar.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill lives in your menu bar."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill은 메뉴 막대에 있어요."
-          }
-        }
-      }
-    },
-    "Quill needs Accessibility access to paste transcribed text into your apps.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill needs Accessibility access to paste transcribed text into your apps."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill이 전사한 텍스트를 앱에 붙여넣으려면 손쉬운 사용 접근 권한이 필요해요."
-          }
-        }
-      }
-    },
-    "Quill needs access to your microphone to record audio for transcription.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill needs access to your microphone to record audio for transcription."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill이 전사할 오디오를 녹음하려면 마이크 접근 권한이 필요해요."
           }
         }
       }
@@ -3569,22 +3413,6 @@
         }
       }
     },
-    "Recording overlay style": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recording overlay style"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "녹음 오버레이 스타일"
-          }
-        }
-      }
-    },
     "Recording...": {
       "localizations": {
         "en": {
@@ -3597,22 +3425,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "녹음 중..."
-          }
-        }
-      }
-    },
-    "Say anything — a sentence or two is perfect.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Say anything — a sentence or two is perfect."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "아무 말이나 해보세요 — 한두 문장이 적당해요."
           }
         }
       }
@@ -3777,22 +3589,6 @@
         }
       }
     },
-    "Start Quill automatically when you log in so it's always ready.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start Quill automatically when you log in so it's always ready."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "로그인할 때 Quill을 자동으로 시작하여 항상 준비된 상태로 유지하세요."
-          }
-        }
-      }
-    },
     "Starting...": {
       "localizations": {
         "en": {
@@ -3889,70 +3685,6 @@
         }
       }
     },
-    "Tap to Toggle Shortcut": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap to Toggle Shortcut"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "탭하여 전환 단축키"
-          }
-        }
-      }
-    },
-    "This permission is optional. You can skip and grant it later in Settings if needed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This permission is optional. You can skip and grant it later in Settings if needed."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 권한은 선택 사항이에요. 지금 건너뛰고 필요할 때 나중에 설정에서 허용할 수 있어요."
-          }
-        }
-      }
-    },
-    "This permission is optional. You can skip it now and enable notifications later in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This permission is optional. You can skip it now and enable notifications later in Settings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 권한은 선택 사항이에요. 지금 건너뛰고 나중에 설정에서 알림을 활성화할 수 있어요."
-          }
-        }
-      }
-    },
-    "Tip: If Fn opens Emoji picker, go to System Settings > Keyboard and change \"Press fn key to\" to \"Do Nothing\".": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tip: If Fn opens Emoji picker, go to System Settings > Keyboard and change \"Press fn key to\" to \"Do Nothing\"."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "팁: Fn 키로 이모티콘 선택기가 열리면 시스템 설정 > 키보드에서 \"fn 키를 누르면\"을 \"아무 작업 안 함\"으로 변경하세요."
-          }
-        }
-      }
-    },
     "Toggle Shortcut": {
       "localizations": {
         "en": {
@@ -3985,22 +3717,6 @@
         }
       }
     },
-    "Transform selected text with a spoken instruction instead of dictating over it.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Transform selected text with a spoken instruction instead of dictating over it."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "선택한 텍스트 위에 받아쓰기하는 대신 음성 명령으로 변환하세요."
-          }
-        }
-      }
-    },
     "Update available": {
       "localizations": {
         "en": {
@@ -4013,54 +3729,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "업데이트 사용 가능"
-          }
-        }
-      }
-    },
-    "Use Start Dictating from the menu bar": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use Start Dictating from the menu bar"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "메뉴 막대에서 받아쓰기 시작을 사용하세요."
-          }
-        }
-      }
-    },
-    "Use these fields when pointing Quill at another OpenAI-compatible provider or when you need custom model IDs.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use these fields when pointing Quill at another OpenAI-compatible provider or when you need custom model IDs."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill을 다른 OpenAI 호환 제공자에 연결하거나 사용자 지정 모델 ID가 필요한 경우 이 필드를 사용하세요."
-          }
-        }
-      }
-    },
-    "Using Groq?": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Using Groq?"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Groq를 사용하시나요?"
           }
         }
       }
@@ -4113,38 +3781,6 @@
         }
       }
     },
-    "You can change this later in the menu bar or settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can change this later in the menu bar or settings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "나중에 메뉴 막대나 설정에서 변경할 수 있어요."
-          }
-        }
-      }
-    },
-    "You're All Set!": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You're All Set!"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "모든 준비가 끝났어요!"
-          }
-        }
-      }
-    },
     "“%@”": {
       "localizations": {
         "en": {
@@ -4161,118 +3797,6 @@
         }
       }
     },
-    "✓ %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ %@"
-          }
-        }
-      }
-    },
-    "✓ Custom: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Custom: %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 사용자 지정: %@"
-          }
-        }
-      }
-    },
-    "✓ Disabled": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Disabled"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 사용 안 함"
-          }
-        }
-      }
-    },
-    "✓ System Audio": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ System Audio"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 시스템 오디오"
-          }
-        }
-      }
-    },
-    "✓ System Default": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ System Default"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ 시스템 기본값"
-          }
-        }
-      }
-    },
-    "Hold %@ to record": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold %@ to record"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 길게 눌러 녹음"
-          }
-        }
-      }
-    },
-    "Hold %@ with your normal shortcut to transform selected text": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold %@ with your normal shortcut to transform selected text"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "일반 단축키와 함께 %@ 길게 눌러 선택한 텍스트 변환"
-          }
-        }
-      }
-    },
     "Tap %@ to start and stop": {
       "localizations": {
         "en": {
@@ -4285,54 +3809,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 탭하여 시작 및 중지"
-          }
-        }
-      }
-    },
-    "Text is typed at your cursor & copied": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Text is typed at your cursor & copied"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "텍스트가 커서 위치에 입력되고 복사돼요."
-          }
-        }
-      }
-    },
-    "While holding, press the toggle shortcut to latch on": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "While holding, press the toggle shortcut to latch on"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "길게 누른 상태에서 전환 단축키를 눌러 고정"
-          }
-        }
-      }
-    },
-    "With text selected, your normal shortcut transforms the selection": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "With text selected, your normal shortcut transforms the selection"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "텍스트를 선택하면 일반 단축키로 선택 영역을 변환"
           }
         }
       }
@@ -4509,22 +3985,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "API 제공업체"
-          }
-        }
-      }
-    },
-    "API Provider Options": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API Provider Options"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API 제공업체 옵션"
           }
         }
       }
@@ -4737,22 +4197,6 @@
         }
       }
     },
-    "Calendars used for note title suggestions": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Calendars used for note title suggestions"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "노트 제목 제안에 사용할 캘린더"
-          }
-        }
-      }
-    },
     "Cancel Local Whisper download": {
       "localizations": {
         "en": {
@@ -4765,22 +4209,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "로컬 Whisper 다운로드 취소"
-          }
-        }
-      }
-    },
-    "Change this to use a different OpenAI-compatible API provider.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Change this to use a different OpenAI-compatible API provider."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "다른 OpenAI 호환 API 제공업체를 사용하려면 변경하세요."
           }
         }
       }
@@ -4893,22 +4321,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "먼저 Google 캘린더를 연결하세요."
-          }
-        }
-      }
-    },
-    "Connect your Google account to let Quill suggest note titles from matching calendar events.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connect your Google account to let Quill suggest note titles from matching calendar events."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Google 계정을 연결하면 Quill이 일치하는 캘린더 이벤트로 노트 제목을 제안해요."
           }
         }
       }
@@ -5090,54 +4502,6 @@
         }
       }
     },
-    "Disable Auto Paste": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disable Auto Paste"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "자동 붙여넣기 비활성화"
-          }
-        }
-      }
-    },
-    "Disable Context Capture": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disable Context Capture"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "컨텍스트 캡처 비활성화"
-          }
-        }
-      }
-    },
-    "Disable Post-Processing": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disable Post-Processing"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "후처리 비활성화"
-          }
-        }
-      }
-    },
     "Disconnect": {
       "localizations": {
         "en": {
@@ -5153,23 +4517,6 @@
           }
         }
       }
-    },
-    "Display the update available overlay after dictation finishes.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Display the update available overlay after dictation finishes."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Display the update available overlay after dictation finishes."
-          }
-        }
-      },
-      "shouldTranslate": false
     },
     "Download": {
       "localizations": {
@@ -5215,22 +4562,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Groq API 키 입력"
-          }
-        }
-      }
-    },
-    "Fast local transcription. About %@.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fast local transcription. About %@."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "빠른 로컬 전사. 약 %@."
           }
         }
       }
@@ -5283,22 +4614,6 @@
         }
       }
     },
-    "Hint to the transcription model. Auto Detect works for most users. Pick a specific language if you see wrong-script characters appear in the output.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hint to the transcription model. Auto Detect works for most users. Pick a specific language if you see wrong-script characters appear in the output."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "전사 모델에 주는 힌트예요. 대부분의 사용자에게 자동 감지가 적합해요. 결과에 잘못된 문자 체계가 보이면 특정 언어를 선택하세요."
-          }
-        }
-      }
-    },
     "Hold the extra modifier together with your normal dictation shortcut to transform selected text.": {
       "localizations": {
         "en": {
@@ -5343,38 +4658,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Settings를 닫으면 모델 다운로드가 취소되고 완료되지 않은 파일이 제거돼요."
-          }
-        }
-      }
-    },
-    "If you close Settings while the model is downloading, Quill cancels the download and removes the partial file.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "If you close Settings while the model is downloading, Quill cancels the download and removes the partial file."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "모델 다운로드 중 설정을 닫으면 Quill이 다운로드를 취소하고 부분 파일을 제거해요."
-          }
-        }
-      }
-    },
-    "If you use another provider, enter that provider's model IDs here.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "If you use another provider, enter that provider's model IDs here."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "다른 제공업체를 사용한다면 여기에 해당 제공업체의 모델 ID를 입력하세요."
           }
         }
       }
@@ -5471,22 +4754,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "로컬"
-          }
-        }
-      }
-    },
-    "Local Options": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local Options"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "로컬 옵션"
           }
         }
       }
@@ -5832,22 +5099,6 @@
         }
       }
     },
-    "Quill re-reads selected Google Calendar events on this interval to keep meeting reminders and calendar-based note titles current.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill re-reads selected Google Calendar events on this interval to keep meeting reminders and calendar-based note titles current."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill이 이 간격으로 선택한 Google 캘린더 이벤트를 다시 읽어 회의 알림과 캘린더 기반 노트 제목을 최신 상태로 유지해요."
-          }
-        }
-      }
-    },
     "Quill schedules macOS notifications for events in your selected calendars. Clicking a reminder starts recording without toggling an active recording off.": {
       "localizations": {
         "en": {
@@ -5860,22 +5111,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quill은 선택한 캘린더 이벤트에 대해 macOS 알림을 예약해요. 알림을 클릭하면 진행 중인 녹음을 끄지 않고 녹음을 시작해요."
-          }
-        }
-      }
-    },
-    "Quill uses the configured transcription model with your selected OpenAI-compatible provider.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill uses the configured transcription model with your selected OpenAI-compatible provider."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill은 선택한 OpenAI 호환 제공업체와 구성된 전사 모델을 사용해요."
           }
         }
       }
@@ -6169,54 +5404,6 @@
         }
       }
     },
-    "Select at least one calendar above.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select at least one calendar above."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "위에서 캘린더를 하나 이상 선택하세요."
-          }
-        }
-      }
-    },
-    "Select which audio input to use for recording.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select which audio input to use for recording."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "녹음에 사용할 오디오 입력을 선택하세요."
-          }
-        }
-      }
-    },
-    "Shared Behaviors": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shared Behaviors"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "공통 동작"
-          }
-        }
-      }
-    },
     "Shortcut Start Delay": {
       "localizations": {
         "en": {
@@ -6250,23 +5437,6 @@
       },
       "shouldTranslate": false
     },
-    "Show Update Overlay Now": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show Update Overlay Now"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show Update Overlay Now"
-          }
-        }
-      },
-      "shouldTranslate": false
-    },
     "Show a sample calendar reminder overlay. Turn on Debug Overlay first to preview the recording (wrapping) variant.": {
       "localizations": {
         "en": {
@@ -6279,23 +5449,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show a sample calendar reminder overlay. Turn on Debug Overlay first to preview the recording (wrapping) variant."
-          }
-        }
-      },
-      "shouldTranslate": false
-    },
-    "Show after dictation": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show after dictation"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show after dictation"
           }
         }
       },
@@ -6349,22 +5502,6 @@
         }
       },
       "shouldTranslate": false
-    },
-    "Skip screen recording and app context detection. Transcription will not adapt to the current app. Screen Recording permission is not required.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skip screen recording and app context detection. Transcription will not adapt to the current app. Screen Recording permission is not required."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "화면 녹화와 앱 컨텍스트 감지를 건너뛰어요. 받아쓰기가 현재 앱에 맞춰지지 않으며 화면 녹화 권한이 필요하지 않아요."
-          }
-        }
-      }
     },
     "Spoken language hint for speech recognition. Auto Detect works for most users.": {
       "localizations": {
@@ -8639,22 +7776,6 @@
         }
       }
     },
-    "Screenshot Capture Failed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Screenshot Capture Failed"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "스크린샷 캡처 실패"
-          }
-        }
-      }
-    },
     "Failed to capture screenshot: %@": {
       "localizations": {
         "en": {
@@ -9103,22 +8224,6 @@
         }
       }
     },
-    "Failed to capture screenshot: %@\n\nA screenshot is required for context-aware transcription. Recording has been stopped.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Failed to capture screenshot: %@\n\nA screenshot is required for context-aware transcription. Recording has been stopped."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "스크린샷을 캡처하지 못했어요: %@\n\n맥락 인식 전사에는 스크린샷이 필요해요. 녹음이 중지됐어요."
-          }
-        }
-      }
-    },
     "Unable to clear run history": {
       "localizations": {
         "en": {
@@ -9563,22 +8668,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "입력이 %@(으)로 변경됨"
-          }
-        }
-      }
-    },
-    "Update available: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Update available: %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "업데이트 가능: %@"
           }
         }
       }
@@ -12563,6 +11652,38 @@
         }
       }
     },
+    "Part of this is the original": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of this is the original"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부는 원본 그대로예요"
+          }
+        }
+      }
+    },
+    "Quill left parts as they were said where numbers or names might have changed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill left parts as they were said where numbers or names might have changed."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "숫자나 이름이 달라질 수 있는 부분은 후처리하지 않고 원본을 표시해요."
+          }
+        }
+      }
+    },
     "Transcript cleanup returned no text": {
       "localizations": {
         "en": {
@@ -13395,6 +12516,54 @@
         }
       }
     },
+    "Part of this meeting is missing from the new summary.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of this meeting is missing from the new summary."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 요약에는 회의 내용 일부가 빠져 있어요."
+          }
+        }
+      }
+    },
+    "Part of this meeting could not be summarized.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of this meeting could not be summarized."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 내용은 요약하지 못했어요."
+          }
+        }
+      }
+    },
+    "Check the transcript for anything that is missing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the transcript for anything that is missing."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빠진 내용이 있는지 전사문을 확인해 보세요."
+          }
+        }
+      }
+    },
     "Some evidence could not be verified.": {
       "localizations": {
         "en": {
@@ -13471,6 +12640,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "제공자가 Quill에서 요약에 사용할 수 없는 응답을 보냈어요."
+          }
+        }
+      }
+    },
+    "Try Regenerate again. If it continues, choose another model in Meeting Summary settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Regenerate again. If it continues, choose another model in Meeting Summary settings."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 만들기를 시도하세요. 계속되면 회의 요약 설정에서 다른 모델을 선택하세요."
+          }
+        }
+      }
+    },
+    "The on-device model couldn't make a usable summary.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The on-device model couldn't make a usable summary."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기 안의 모델이 쓸 수 있는 요약을 만들지 못했어요."
           }
         }
       }
@@ -13763,22 +12964,6 @@
         }
       }
     },
-    "Turn speech and meetings into notes — from anywhere on your Mac.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn speech and meetings into notes — from anywhere on your Mac."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac 어디서나 음성과 회의를 노트로 바꿔 보세요."
-          }
-        }
-      }
-    },
     "Choose how Quill works": {
       "localizations": {
         "en": {
@@ -13795,22 +12980,6 @@
         }
       }
     },
-    "Select where your audio is processed. You can configure each feature independently later in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select where your audio is processed. You can configure each feature independently later in Settings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "오디오를 처리할 위치를 선택하세요. 설정에서 각 기능을 나중에 개별적으로 구성할 수 있어요."
-          }
-        }
-      }
-    },
     "On this Mac": {
       "localizations": {
         "en": {
@@ -13823,22 +12992,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "이 Mac에서"
-          }
-        }
-      }
-    },
-    "Private · Works offline · No API key": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Private · Works offline · No API key"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "비공개 · 오프라인 사용 · API 키 불필요"
           }
         }
       }
@@ -13891,22 +13044,6 @@
         }
       }
     },
-    "Built in · Start instantly": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Built in · Start instantly"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "내장 · 바로 시작"
-          }
-        }
-      }
-    },
     "Transcription runs locally. AI cleanup and context-aware output stay off until compatible local models are configured.": {
       "localizations": {
         "en": {
@@ -13935,38 +13072,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "API 키가 확인됐어요. 클라우드 전사와 AI 기능을 사용할 수 있어요."
-          }
-        }
-      }
-    },
-    "Validating provider access…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Validating provider access…"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "제공업체 연결 확인 중…"
-          }
-        }
-      }
-    },
-    "Uses Quill's default Groq configuration. Advanced providers remain in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uses Quill's default Groq configuration. Advanced providers remain in Settings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill의 기본 Groq 구성을 사용해요. 고급 제공업체 설정은 설정에서 변경할 수 있어요."
           }
         }
       }
@@ -14083,22 +13188,6 @@
         }
       }
     },
-    "Required permissions unlock dictation. Optional permissions can be skipped and enabled later.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Required permissions unlock dictation. Optional permissions can be skipped and enabled later."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "필수 권한은 받아쓰기에 필요해요. 선택 권한은 건너뛰고 나중에 활성화할 수 있어요."
-          }
-        }
-      }
-    },
     "Required": {
       "localizations": {
         "en": {
@@ -14111,54 +13200,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "필수"
-          }
-        }
-      }
-    },
-    "Record your voice for transcription.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Record your voice for transcription."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "전사를 위해 음성을 녹음해요."
-          }
-        }
-      }
-    },
-    "Paste transcribed text into your apps.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste transcribed text into your apps."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "전사한 텍스트를 앱에 붙여 넣어요."
-          }
-        }
-      }
-    },
-    "Required by Apple Speech for live transcription.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Required by Apple Speech for live transcription."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apple Speech 실시간 전사에 필요해요."
           }
         }
       }
@@ -14179,54 +13220,6 @@
         }
       }
     },
-    "Can be enabled later": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can be enabled later"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "나중에 활성화 가능"
-          }
-        }
-      }
-    },
-    "Adds screen context and enables System Audio when you choose it.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adds screen context and enables System Audio when you choose it."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "필요할 때 화면 컨텍스트를 추가하고 시스템 오디오를 사용할 수 있게 해요."
-          }
-        }
-      }
-    },
-    "Shows calendar recording reminders before meetings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows calendar recording reminders before meetings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "회의 전에 캘린더 녹음 알림을 표시해요."
-          }
-        }
-      }
-    },
     "Choose your shortcut": {
       "localizations": {
         "en": {
@@ -14243,38 +13236,6 @@
         }
       }
     },
-    "Hold the shortcut while you speak. More shortcut options are available later in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold the shortcut while you speak. More shortcut options are available later in Settings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "말하는 동안 단축키를 길게 누르세요. 다른 단축키 옵션은 나중에 설정에서 변경할 수 있어요."
-          }
-        }
-      }
-    },
-    "Toggle dictation remains Cmd+Fn. Paste Again, Recording Cancel, and other shortcuts remain available in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toggle dictation remains Cmd+Fn. Paste Again, Recording Cancel, and other shortcuts remain available in Settings."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "토글 받아쓰기는 Cmd+Fn으로 유지돼요. 다시 붙여넣기, 녹음 취소 및 다른 단축키는 설정에서 변경할 수 있어요."
-          }
-        }
-      }
-    },
     "You're ready": {
       "localizations": {
         "en": {
@@ -14287,22 +13248,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "준비가 끝났어요"
-          }
-        }
-      }
-    },
-    "Use your hold shortcut anywhere on your Mac to start your first recording.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use your hold shortcut anywhere on your Mac to start your first recording."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac 어디서나 길게 누르기 단축키로 첫 녹음을 시작하세요."
           }
         }
       }
@@ -14339,22 +13284,6 @@
         }
       }
     },
-    "On this Mac · %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On this Mac · %@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 Mac에서 · %@"
-          }
-        }
-      }
-    },
     "API Provider · Standard": {
       "localizations": {
         "en": {
@@ -14371,102 +13300,6 @@
         }
       }
     },
-    "Choose a processing option": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a processing option"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "처리 방식을 선택하세요"
-          }
-        }
-      }
-    },
-    "Hold-to-talk is disabled": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold-to-talk is disabled"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "길게 눌러 말하기가 꺼져 있어요"
-          }
-        }
-      }
-    },
-    "Screen Recording and Notifications are enabled.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Screen Recording and Notifications are enabled."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "화면 기록과 알림이 활성화되어 있어요."
-          }
-        }
-      }
-    },
-    "Screen Recording is enabled. Notifications can be added later.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Screen Recording is enabled. Notifications can be added later."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "화면 기록이 활성화되어 있어요. 알림은 나중에 추가할 수 있어요."
-          }
-        }
-      }
-    },
-    "Notifications are enabled. Screen Recording can be added later.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notifications are enabled. Screen Recording can be added later."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "알림이 활성화되어 있어요. 화면 기록은 나중에 추가할 수 있어요."
-          }
-        }
-      }
-    },
-    "Screen Recording and Notifications can be enabled later.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Screen Recording and Notifications can be enabled later."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "화면 기록과 알림은 나중에 활성화할 수 있어요."
-          }
-        }
-      }
-    },
     "Step %d of %d": {
       "localizations": {
         "en": {
@@ -14479,70 +13312,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d / %d단계"
-          }
-        }
-      }
-    },
-    "Closing Setup will cancel the model download and remove the partial file.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Closing Setup will cancel the model download and remove the partial file."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "설정 도우미를 닫으면 모델 다운로드가 취소되고 일부 다운로드 파일이 삭제돼요."
-          }
-        }
-      }
-    },
-    "Keep Setup Open": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep Setup Open"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "설정 도우미 계속 열기"
-          }
-        }
-      }
-    },
-    "Local Whisper download was canceled because Settings was closed. Start the install again when you're ready.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local Whisper download was canceled because Settings was closed. Start the install again when you're ready."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "설정 창이 닫혀 로컬 Whisper 다운로드가 취소됐어요. 준비가 되면 설치를 다시 시작하세요."
-          }
-        }
-      }
-    },
-    "Local Whisper download was canceled because Setup was closed. Start the install again when you're ready.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local Whisper download was canceled because Setup was closed. Start the install again when you're ready."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "설정 도우미가 닫혀 로컬 Whisper 다운로드가 취소됐어요. 준비가 되면 설치를 다시 시작하세요."
           }
         }
       }
@@ -15331,38 +14100,6 @@
         }
       }
     },
-    "Quit while Local Whisper is downloading?": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quit while Local Whisper is downloading?"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local Whisper 다운로드가 진행 중이에요. Quill을 종료할까요?"
-          }
-        }
-      }
-    },
-    "Quill will cancel the download and delete the partial file if you quit now.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quill will cancel the download and delete the partial file if you quit now."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "종료하면 다운로드가 취소되고 부분 다운로드 파일이 삭제돼요."
-          }
-        }
-      }
-    },
     "Quit and Cancel Download": {
       "localizations": {
         "en": {
@@ -15551,38 +14288,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "정확한 표현 유지"
-          }
-        }
-      }
-    },
-    "Skip LLM cleanup. Raw transcript is used as-is. No API call is made for post-processing.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skip LLM cleanup. Raw transcript is used as-is. No API call is made for post-processing."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "LLM 정리를 건너뛰어요. 원본 받아쓰기를 그대로 사용하며 후처리를 위한 API 호출을 하지 않아요."
-          }
-        }
-      }
-    },
-    "Skip cleanup while post-processing is enabled. Without an Output Language, the raw transcript is used. With one, only a literal translation is performed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skip cleanup while post-processing is enabled. Without an Output Language, the raw transcript is used. With one, only a literal translation is performed."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "후처리가 켜진 상태에서 정리를 건너뛰어요. 출력 언어가 없으면 원본 받아쓰기를 사용하고, 있으면 직역만 수행해요."
           }
         }
       }
@@ -16195,22 +14900,6 @@
         }
       }
     },
-    "Regenerating Summary": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Regenerating Summary"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "요약 다시 만드는 중"
-          }
-        }
-      }
-    },
     "Regenerate to align the draft with the current transcript.": {
       "localizations": {
         "en": {
@@ -16323,54 +15012,6 @@
         }
       }
     },
-    "Create a quick review draft": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create a quick review draft"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "빠른 검토 초안 만들기"
-          }
-        }
-      }
-    },
-    "Turn on Meeting Summary in Model Settings to create a draft.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn on Meeting Summary in Model Settings to create a draft."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "초안을 만들려면 모델 설정에서 회의 요약을 켜세요."
-          }
-        }
-      }
-    },
-    "Choose a ready cloud or local model before creating a summary.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a ready cloud or local model before creating a summary."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "요약을 만들기 전에 사용 가능한 클라우드 또는 로컬 모델을 선택하세요."
-          }
-        }
-      }
-    },
     "A completed transcript is required to create a summary.": {
       "localizations": {
         "en": {
@@ -16383,38 +15024,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "요약을 만들려면 완료된 전사문이 필요해요."
-          }
-        }
-      }
-    },
-    "You can create a summary after transcription finishes.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can create a summary after transcription finishes."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "전사가 끝나면 요약을 만들 수 있어요."
-          }
-        }
-      }
-    },
-    "Generate an editable review draft from this transcript and calendar details.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Generate an editable review draft from this transcript and calendar details."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 전사문과 캘린더 세부 정보로 검토용 초안을 만들어요."
           }
         }
       }
@@ -16883,22 +15492,6 @@
         }
       }
     },
-    "Open the data folder to keep the original history available for support and recovery.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open the data folder to keep the original history available for support and recovery."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "지원 및 복구에 사용할 수 있도록 원본 기록이 보존된 데이터 폴더를 여세요."
-          }
-        }
-      }
-    },
     "Quit Quill": {
       "localizations": {
         "en": {
@@ -16915,22 +15508,6 @@
         }
       }
     },
-    "Archive Old History and Start Fresh…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Archive Old History and Start Fresh…"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이전 기록을 보관하고 새로 시작…"
-          }
-        }
-      }
-    },
     "Archive and Start Fresh": {
       "localizations": {
         "en": {
@@ -16943,22 +15520,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "보관하고 새로 시작"
-          }
-        }
-      }
-    },
-    "Archive old history?": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Archive old history?"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이전 기록을 보관할까요?"
           }
         }
       }
@@ -17011,38 +15572,6 @@
         }
       }
     },
-    "Old history was archived": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Old history was archived"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이전 기록을 보관함"
-          }
-        }
-      }
-    },
-    "New history is saving separately. Restore, import, and merge are not available yet.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New history is saving separately. Restore, import, and merge are not available yet."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "새 기록은 별도로 저장 중이에요. 복원, 가져오기, 병합은 아직 제공되지 않아요."
-          }
-        }
-      }
-    },
     "Open Recovery Folder": {
       "localizations": {
         "en": {
@@ -17055,38 +15584,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "복구 폴더 열기"
-          }
-        }
-      }
-    },
-    "Open the recovery folder to keep the archived history available for a future recovery.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open the recovery folder to keep the archived history available for a future recovery."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "향후 복구에 사용할 수 있도록 보관된 기록을 복구 폴더에서 유지하세요."
-          }
-        }
-      }
-    },
-    "Your earlier notes will not appear in the new history. The original database, audio, transcripts, and recovery metadata will be kept in a recovery snapshot. Restore, import, and merge are not available yet. Cancel to leave everything unchanged.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your earlier notes will not appear in the new history. The original database, audio, transcripts, and recovery metadata will be kept in a recovery snapshot. Restore, import, and merge are not available yet. Cancel to leave everything unchanged."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이전 노트는 새 기록에 표시되지 않아요. 원본 데이터베이스, 오디오, 전사문, 복구 메타데이터는 복구 스냅샷에 보관돼요. 복원, 가져오기, 병합은 아직 제공되지 않아요. 취소하면 아무 데이터도 이동하지 않아요."
           }
         }
       }
@@ -17235,22 +15732,6 @@
         }
       }
     },
-    "Recovery snapshots appear here after you start a fresh history from protected mode.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recovery snapshots appear here after you start a fresh history from protected mode."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "보호 모드에서 새 기록을 시작한 뒤 복구 보관본이 여기에 표시돼요."
-          }
-        }
-      }
-    },
     "Delete recovery snapshot?": {
       "localizations": {
         "en": {
@@ -17311,22 +15792,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "이 복구 보관본은 확인할 수 없어요. 보존되며 수동으로만 삭제할 수 있어요."
-          }
-        }
-      }
-    },
-    "Check the recovery contents before importing notes.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check the recovery contents before importing notes."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "기록을 가져오기 전에 복구 내용을 확인하세요."
           }
         }
       }
@@ -18243,18 +16708,18 @@
         }
       }
     },
-    "Deleting the entire note removes its recording, transcript, and summary, and cannot be undone.": {
+    "Deleting the entire note removes its recording, transcript, and summary. Neither can be undone.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deleting the entire note removes its recording, transcript, and summary, and cannot be undone."
+            "value": "Deleting the entire note removes its recording, transcript, and summary. Neither can be undone."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "노트 전체를 삭제하면 녹음, 전사문, 요약이 모두 지워지고 되돌릴 수 없어요."
+            "value": "노트 전체를 지우면 녹음, 전사문, 요약이 모두 지워져요. 어느 쪽이든 되돌릴 수 없어요."
           }
         }
       }
@@ -20787,50 +19252,34 @@
         }
       }
     },
-    "Up to date · %@": {
+    "Uploading %lld": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Up to date · %@"
+            "value": "Uploading %lld"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최신 상태 · %@"
+            "value": "올리는 중 %lld개"
           }
         }
       }
     },
-    "Uploading · %lld of %lld notes": {
+    "Downloading %lld": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uploading · %lld of %lld notes"
+            "value": "Downloading %lld"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "올리는 중 · 노트 %lld/%lld"
-          }
-        }
-      }
-    },
-    "You can keep using Quill while it uploads.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can keep using Quill while it uploads."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "그동안 Quill은 평소처럼 쓸 수 있어요."
+            "value": "받는 중 %lld개"
           }
         }
       }
@@ -21091,22 +19540,6 @@
         }
       }
     },
-    "Screenshots, window titles, selected text, and AI instructions aren't uploaded. You can keep using Quill while it uploads.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Screenshots, window titles, selected text, and AI instructions aren't uploaded. You can keep using Quill while it uploads."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "스크린샷, 창 제목, 선택했던 텍스트, AI 지시문은 올리지 않아요. 올리는 동안에도 Quill을 평소처럼 쓸 수 있어요."
-          }
-        }
-      }
-    },
     "Turn On and Upload": {
       "localizations": {
         "en": {
@@ -21310,23 +19743,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "방금 전"
-          }
-        }
-      }
-    },
-    "This includes %@ of audio.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This includes %@ of audio."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "오디오 %@도 함께 올라가요."
+            "value": "방금"
           }
         }
       }
@@ -21443,18 +19860,18 @@
         }
       }
     },
-    "Turn on iCloud sync to download this audio.": {
+    "Turn on sync to download this audio.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on iCloud sync to download this audio."
+            "value": "Turn on sync to download this audio."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 오디오를 받으려면 iCloud 동기화를 켜 주세요."
+            "value": "이 오디오를 받으려면 동기화를 켜 주세요."
           }
         }
       }
@@ -21923,18 +20340,18 @@
         }
       }
     },
-    "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. You can restore it for 30 days.": {
+    "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. Deleting only the summary can't be undone.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. You can restore it for 30 days."
+            "value": "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. Deleting only the summary can't be undone."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "노트 전체를 삭제하면 녹음, 전사문, 요약이 최근 삭제로 옮겨져요. 30일 동안 복구할 수 있어요."
+            "value": "노트 전체를 지우면 녹음, 전사문, 요약이 모두 최근 삭제로 가요. 요약만 지우면 되돌릴 수 없어요."
           }
         }
       }
@@ -22927,22 +21344,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "처음 칸을 찾을 수 없어 Return을 누르지 않았어요"
-          }
-        }
-      }
-    },
-    "Captures a screenshot and metadata from the frontmost app, then runs the context prompt to infer activity.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Captures a screenshot and metadata from the frontmost app, then runs the context prompt to infer activity."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "전면 앱의 스크린샷과 메타데이터를 캡처한 후 컨텍스트 프롬프트를 실행해 활동을 추론해요."
           }
         }
       }
@@ -25043,146 +23444,2258 @@
         }
       }
     },
-    "Keep AirPods microphone ready": {
+    "Sync": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep AirPods microphone ready"
+            "value": "Sync"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "AirPods 마이크 준비해 두기"
+            "value": "동기화"
           }
         }
       }
     },
-    "Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback.": {
+    "Sync this Mac's notes": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback."
+            "value": "Sync this Mac's notes"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "마이크와 스피커가 같은 AirPods일 때 녹음이 더 빨리 시작돼요. 녹음하지 않는 동안에는 아무것도 저장하지 않지만, macOS에 마이크 사용 중으로 보일 수 있고 배터리와 소리 재생에 영향을 줄 수 있어요."
+            "value": "이 Mac의 노트 동기화"
           }
         }
       }
     },
-    "Microphone access is needed.": {
+    "Where should notes sync?": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Microphone access is needed."
+            "value": "Where should notes sync?"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "마이크 권한이 필요해요."
+            "value": "어디로 동기화할까요?"
           }
         }
       }
     },
-    "No supported AirPods are both your microphone and speaker.": {
+    "iCloud": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No supported AirPods are both your microphone and speaker."
+            "value": "iCloud"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "마이크와 스피커로 함께 쓰는 지원되는 AirPods가 없어요."
+            "value": "iCloud"
           }
         }
       }
     },
-    "Waiting until the AirPods aren’t in use.": {
+    "Google Drive": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Waiting until the AirPods aren’t in use."
+            "value": "Google Drive"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "AirPods 사용이 끝나기를 기다리고 있어요."
+            "value": "Google Drive"
           }
         }
       }
     },
-    "Getting the microphone ready…": {
+    "Finish signing in to Google in your browser.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Getting the microphone ready…"
+            "value": "Finish signing in to Google in your browser."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "마이크를 준비하고 있어요…"
+            "value": "브라우저에서 Google 로그인을 마쳐 주세요."
           }
         }
       }
     },
-    "The microphone is ready.": {
+    "Sign in with Google and Turn On": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The microphone is ready."
+            "value": "Sign in with Google and Turn On"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "마이크가 준비됐어요."
+            "value": "Google로 로그인하고 켜기"
           }
         }
       }
     },
-    "The microphone couldn’t be kept ready. Recording still works as usual.": {
+    "Couldn't sign in to Google": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The microphone couldn’t be kept ready. Recording still works as usual."
+            "value": "Couldn't sign in to Google"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "마이크를 준비해 두지 못했어요. 녹음은 평소처럼 할 수 있어요."
+            "value": "Google에 로그인하지 못했어요"
           }
         }
       }
     },
-    "Waiting to return the AirPods to normal playback.": {
+    "Some audio is still in another Google account. Quill deletes it when you sign in to that account again.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Waiting to return the AirPods to normal playback."
+            "value": "Some audio is still in another Google account. Quill deletes it when you sign in to that account again."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "AirPods를 원래 재생 상태로 되돌리기를 기다리고 있어요."
+            "value": "일부 오디오가 아직 다른 Google 계정에 있어요. 그 계정으로 다시 로그인하면 Quill이 지워요."
+          }
+        }
+      }
+    },
+    "Some audio couldn't be deleted from Google Drive yet. Quill tries again when it opens and when you open this page.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some audio couldn't be deleted from Google Drive yet. Quill tries again when it opens and when you open this page."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 오디오를 아직 Google Drive에서 지우지 못했어요. Quill을 열 때와 이 화면을 열 때 다시 시도해요."
+          }
+        }
+      }
+    },
+    "Turn off Google Drive sync?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off Google Drive sync?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive 동기화를 끌까요?"
+          }
+        }
+      }
+    },
+    "Turn Off and Delete from Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn Off and Delete from Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "끄고 Google Drive에서도 지우기"
+          }
+        }
+      }
+    },
+    "Notes on this Mac stay. Turn Off Sync keeps notes in Google Drive for your other devices. Turn Off and Delete from Google Drive deletes all Quill data in Google Drive: sync stops on every device, and each device keeps its notes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes on this Mac stay. Turn Off Sync keeps notes in Google Drive for your other devices. Turn Off and Delete from Google Drive deletes all Quill data in Google Drive: sync stops on every device, and each device keeps its notes."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 Mac의 노트는 그대로 남아요. 동기화 끄기는 다른 기기를 위해 Google Drive의 노트를 남겨 둬요. 끄고 Google Drive에서도 지우기는 Google Drive의 Quill 데이터를 모두 지워요. 모든 기기에서 동기화가 멈추고, 각 기기의 노트는 남아요."
+          }
+        }
+      }
+    },
+    "Couldn't turn on Google Drive sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't turn on Google Drive sync"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive 동기화를 켜지 못했어요"
+          }
+        }
+      }
+    },
+    "Sign in to Google again, then try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to Google again, then try again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google에 다시 로그인한 뒤 다시 시도해 주세요."
+          }
+        }
+      }
+    },
+    "Couldn't delete from Google Drive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't delete from Google Drive"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive에서 지우지 못했어요"
+          }
+        }
+      }
+    },
+    "Quill couldn't confirm which Google account sync used, so nothing was deleted. Try again after sync runs again. Sync is still on.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill couldn't confirm which Google account sync used, so nothing was deleted. Try again after sync runs again. Sync is still on."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화에 쓴 Google 계정을 확인하지 못해서 아무것도 지우지 않았어요. 동기화가 다시 실행된 뒤 다시 시도해 주세요. 동기화는 아직 켜져 있어요."
+          }
+        }
+      }
+    },
+    "Another Google account is signed in, so nothing was deleted from the account sync used. Sync is off.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another Google account is signed in, so nothing was deleted from the account sync used. Sync is off."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 Google 계정으로 로그인되어 있어서 동기화에 쓴 계정에서는 아무것도 지우지 않았어요. 동기화는 꺼졌어요."
+          }
+        }
+      }
+    },
+    "Sync stopped before the delete finished, so some notes may still be in Google Drive. Sync is off.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync stopped before the delete finished, so some notes may still be in Google Drive. Sync is off."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지우기가 끝나기 전에 동기화가 멈춰서 일부 노트가 Google Drive에 남아 있을 수 있어요. 동기화는 꺼졌어요."
+          }
+        }
+      }
+    },
+    "Sync was already turning off, so nothing was deleted from Google Drive. Sync is off.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync was already turning off, so nothing was deleted from Google Drive. Sync is off."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화가 이미 꺼지는 중이라 Google Drive에서 아무것도 지우지 않았어요. 동기화는 꺼졌어요."
+          }
+        }
+      }
+    },
+    "Recordings you haven't used for a week are removed from this device and kept in Google Drive. You can download them again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recordings you haven't used for a week are removed from this device and kept in Google Drive. You can download them again."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일주일 동안 쓰지 않은 녹음은 이 기기에서 지우고 Google Drive에만 둬요. 필요하면 다시 받을 수 있어요."
+          }
+        }
+      }
+    },
+    "Turn on sync to use this.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on sync to use this."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화를 켜면 쓸 수 있어요."
+          }
+        }
+      }
+    },
+    "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your Google Drive too, in a folder only Quill can open.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your Google Drive too, in a folder only Quill can open."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트에 연결된 캘린더 일정(제목, 시간, 캘린더·일정 ID(Google 캘린더 ID는 이메일 주소일 수 있음), 캘린더 계정 이메일, 참석자별 이름·이메일·응답, 선택 참석·본인 여부)도 본인 Google Drive의 Quill만 열 수 있는 폴더에 함께 저장돼요."
+          }
+        }
+      }
+    },
+    "Checking Google Drive…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking Google Drive…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive 확인 중…"
+          }
+        }
+      }
+    },
+    "Google Drive storage is full, so uploads are paused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive storage is full, so uploads are paused"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive 저장 공간이 부족해서 올리기를 멈췄어요"
+          }
+        }
+      }
+    },
+    "Google account needs attention": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google account needs attention"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 계정 확인 필요"
+          }
+        }
+      }
+    },
+    "Sync stopped because the Google account changed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync stopped because the Google account changed"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 계정이 바뀌어서 동기화를 멈췄어요"
+          }
+        }
+      }
+    },
+    "Sync stopped because you signed out of Google": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync stopped because you signed out of Google"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google에서 로그아웃해서 동기화를 멈췄어요"
+          }
+        }
+      }
+    },
+    "Google Drive data was deleted from another device, so sync stopped": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive data was deleted from another device, so sync stopped"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기에서 Google Drive 데이터를 지워서 동기화를 멈췄어요"
+          }
+        }
+      }
+    },
+    "Your notes weren't deleted. Turn sync on again and sign in to Google.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your notes weren't deleted. Turn sync on again and sign in to Google."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트는 지우지 않았어요. 동기화를 다시 켜고 Google에 로그인해 주세요."
+          }
+        }
+      }
+    },
+    "Manage Google Storage…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Google Storage…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 저장 공간 관리…"
+          }
+        }
+      }
+    },
+    "Google refused Quill's access. Turn sync off and on again, signing in to Google, to continue.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google refused Quill's access. Turn sync off and on again, signing in to Google, to continue."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google이 Quill의 접근을 거부했어요. 계속하려면 동기화를 껐다가 다시 켜면서 Google에 로그인해 주세요."
+          }
+        }
+      }
+    },
+    "Keeps your notes the same on your devices.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeps your notes the same on your devices."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기들의 노트를 같게 맞춰요."
+          }
+        }
+      }
+    },
+    "Choose the same place on your other devices.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the same place on your other devices."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기에서도 같은 곳을 골라 주세요."
+          }
+        }
+      }
+    },
+    "1 note will upload.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 note will upload."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 1개가 올라가요."
+          }
+        }
+      }
+    },
+    "%lld notes will upload.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld notes will upload."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 %lld개가 올라가요."
+          }
+        }
+      }
+    },
+    "1 note and %@ of audio will upload.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 note and %@ of audio will upload."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 1개와 오디오 %@가 올라가요."
+          }
+        }
+      }
+    },
+    "%lld notes and %@ of audio will upload.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld notes and %@ of audio will upload."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트 %lld개와 오디오 %@가 올라가요."
+          }
+        }
+      }
+    },
+    "Speak, and it becomes a note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speak, and it becomes a note"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "말하면 노트가 돼요"
+          }
+        }
+      }
+    },
+    "Record, and Quill turns it into text for your notes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record, and Quill turns it into text for your notes."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음하면 글로 바꿔서 노트로 남겨요."
+          }
+        }
+      }
+    },
+    "Press to record": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press to record"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "눌러서 녹음"
+          }
+        }
+      }
+    },
+    "Choose how to transcribe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose how to transcribe"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전사 방법을 골라 주세요"
+          }
+        }
+      }
+    },
+    "You can change this later in Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can change this later in Settings."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "나중에 설정에서 바꿀 수 있어요."
+          }
+        }
+      }
+    },
+    "Starts right away, nothing to download": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts right away, nothing to download"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "받지 않고 바로 시작해요"
+          }
+        }
+      }
+    },
+    "One download for transcription and summaries": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One download for transcription and summaries"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한 번 받으면 전사와 요약에 함께 써요"
+          }
+        }
+      }
+    },
+    "More accurate than 0.6B, but larger and slower": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More accurate than 0.6B, but larger and slower"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0.6B보다 정확하지만, 크고 느려요"
+          }
+        }
+      }
+    },
+    "My API key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My API key"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 API 키로 전사"
+          }
+        }
+      }
+    },
+    "Sends audio to a service like Groq to transcribe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sends audio to a service like Groq to transcribe"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groq 같은 서비스로 소리를 보내 전사해요"
+          }
+        }
+      }
+    },
+    "Saves the sound, and transcribes when you want": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saves the sound, and transcribes when you want"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "소리만 저장하고, 필요할 때 전사해요"
+          }
+        }
+      }
+    },
+    "Enter your API key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter your API key"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API 키를 넣어 주세요"
+          }
+        }
+      }
+    },
+    "You can choose a service other than Groq later in Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can choose a service other than Groq later in Settings."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groq이 아닌 서비스는 나중에 설정에서 고를 수 있어요."
+          }
+        }
+      }
+    },
+    "%@ API key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ API key"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ API 키"
+          }
+        }
+      }
+    },
+    "The key is kept only in this Mac's Keychain. When you transcribe, the recorded sound is sent to %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The key is kept only in this Mac's Keychain. When you transcribe, the recorded sound is sent to %@."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "키는 이 Mac의 키체인에만 저장해요. 전사할 때 녹음한 소리가 %@로 전송돼요."
+          }
+        }
+      }
+    },
+    "Create a key at Groq": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a key at Groq"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groq에서 키 만들기"
+          }
+        }
+      }
+    },
+    "Choose Another Way": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Another Way"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 방법 고르기"
+          }
+        }
+      }
+    },
+    "You can go on while it downloads": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can go on while it downloads"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "받는 동안 계속 진행해도 돼요"
+          }
+        }
+      }
+    },
+    "Quill transcribes with Apple Speech until then, and switches to %@ when it's done.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill transcribes with Apple Speech until then, and switches to %@ when it's done."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다 받을 때까지는 Apple 음성 인식으로 전사하고, 다 받으면 %@⁠로 바꿔요."
+          }
+        }
+      }
+    },
+    "Downloading %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 받는 중"
+          }
+        }
+      }
+    },
+    "%@ is ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is ready"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 받기 완료"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "멈추기"
+          }
+        }
+      }
+    },
+    "Quill needs the microphone to record": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill needs the microphone to record"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음하려면 마이크가 필요해요"
+          }
+        }
+      }
+    },
+    "You can change this later in System Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can change this later in System Settings."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "나중에 시스템 설정에서 바꿀 수 있어요."
+          }
+        }
+      }
+    },
+    "Used to record your voice.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used to record your voice."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "목소리를 녹음할 때 써요."
+          }
+        }
+      }
+    },
+    "Used to turn speech into text as you talk.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used to turn speech into text as you talk."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "말하는 동안 바로 글로 바꿀 때 써요."
+          }
+        }
+      }
+    },
+    "Allow": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용"
+          }
+        }
+      }
+    },
+    "Allowed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용됨"
+          }
+        }
+      }
+    },
+    "Features that need these permissions stay off until you allow them in System Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Features that need these permissions stay off until you allow them in System Settings."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정에서 허용하기 전까지는 이 권한이 필요한 기능을 쓸 수 없어요."
+          }
+        }
+      }
+    },
+    "Continue Without Permission": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue Without Permission"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "권한 없이 계속"
+          }
+        }
+      }
+    },
+    "Record the other side's voice too?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record the other side's voice too?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "상대방 목소리도 함께 녹음할까요?"
+          }
+        }
+      }
+    },
+    "Quill also records the sound your Mac plays, like a video call. When you turn on Quill in System Settings, the app reopens and continues from this step.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill also records the sound your Mac plays, like a video call. When you turn on Quill in System Settings, the app reopens and continues from this step."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화상 회의처럼 Mac에서 나는 소리를 같이 담아요. 시스템 설정에서 Quill⁠을 켜면 앱이 다시 열리고, 하던 단계부터 이어져요."
+          }
+        }
+      }
+    },
+    "Quill needs permission to record this Mac's sound": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill needs permission to record this Mac's sound"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 소리를 녹음하려면 권한이 필요해요"
+          }
+        }
+      }
+    },
+    "When you turn on Quill in System Settings, the app reopens and continues from this step.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you turn on Quill in System Settings, the app reopens and continues from this step."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정에서 Quill⁠을 켜면 앱이 다시 열리고, 하던 단계부터 이어져요."
+          }
+        }
+      }
+    },
+    "Later": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "나중에"
+          }
+        }
+      }
+    },
+    "Me": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Me"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "나"
+          }
+        }
+      }
+    },
+    "My voice": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My voice"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 목소리"
+          }
+        }
+      }
+    },
+    "Their voice": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Their voice"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "상대방 목소리"
+          }
+        }
+      }
+    },
+    "Paste what you say right away?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste what you say right away?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "말한 글을 바로 붙여 넣을까요?"
+          }
+        }
+      }
+    },
+    "The text goes in at the cursor of the app you're using. Turn on Quill in System Settings › Accessibility.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The text goes in at the cursor of the app you're using. Turn on Quill in System Settings › Accessibility."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쓰던 앱의 커서 자리에 글이 들어가요. 시스템 설정의 손쉬운 사용에서 Quill⁠을 켜 주세요."
+          }
+        }
+      }
+    },
+    "New message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New message"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 메일"
+          }
+        }
+      }
+    },
+    "To:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "받는 사람:"
+          }
+        }
+      }
+    },
+    "Subject:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subject:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제목:"
+          }
+        }
+      }
+    },
+    "Jamie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jamie"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지민"
+          }
+        }
+      }
+    },
+    "Tomorrow's meeting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomorrow's meeting"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내일 회의"
+          }
+        }
+      }
+    },
+    "Could we move the meeting to 3?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could we move the meeting to 3?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "회의를 3시로 옮겨도 괜찮을까요?"
+          }
+        }
+      }
+    },
+    "Connect your calendar?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect your calendar?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캘린더를 연결할까요?"
+          }
+        }
+      }
+    },
+    "Quill finds events that overlap your recordings to suggest note titles and add attendees to summaries. With sync on, events attached to notes are shared with your other devices too.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill finds events that overlap your recordings to suggest note titles and add attendees to summaries. With sync on, events attached to notes are shared with your other devices too."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음과 겹치는 일정을 찾아 노트 제목을 추천하고 요약에 참석자를 넣어요. 동기화를 켜면 노트에 붙은 일정도 다른 기기와 공유돼요."
+          }
+        }
+      }
+    },
+    "Weekly Planning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekly Planning"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "주간 기획 회의"
+          }
+        }
+      }
+    },
+    "Tue, Dec 23 · 2:00 – 2:47 PM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tue, Dec 23 · 2:00 – 2:47 PM"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12월 23일 (화) 오후 2:00 – 2:47"
+          }
+        }
+      }
+    },
+    "Dec 23, 2:00 PM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dec 23, 2:00 PM"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12월 23일 오후 2:00"
+          }
+        }
+      }
+    },
+    "Calendar event": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar event"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캘린더 일정"
+          }
+        }
+      }
+    },
+    "Attendees": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attendees"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "참석자"
+          }
+        }
+      }
+    },
+    "Alex": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alex"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "민준"
+          }
+        }
+      }
+    },
+    "Sam": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sam"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "서연"
+          }
+        }
+      }
+    },
+    "Jordan": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jordan"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "하늘"
+          }
+        }
+      }
+    },
+    "Get a reminder before meetings?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get a reminder before meetings?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "회의 전에 알려 드릴까요?"
+          }
+        }
+      }
+    },
+    "Quill reminds you to record before a meeting starts.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill reminds you to record before a meeting starts."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "회의가 시작되기 전에 녹음하라고 알려 드려요."
+          }
+        }
+      }
+    },
+    "Allow Notifications": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Notifications"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "알림 허용"
+          }
+        }
+      }
+    },
+    "Tue, Dec 23  1:50 PM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tue, Dec 23  1:50 PM"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12월 23일 (화) 오후 1:50"
+          }
+        }
+      }
+    },
+    "now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "now"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금"
+          }
+        }
+      }
+    },
+    "When it's on, your notes and recordings stay the same on your other devices.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When it's on, your notes and recordings stay the same on your other devices."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켜면 노트와 녹음을 다른 기기와 맞춰요."
+          }
+        }
+      }
+    },
+    "Saved to iCloud in your Apple Account": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to iCloud in your Apple Account"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 Apple 계정의 iCloud에 저장해요"
+          }
+        }
+      }
+    },
+    "Saved to Drive in your Google account": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to Drive in your Google account"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 Google 계정의 Drive에 저장해요"
+          }
+        }
+      }
+    },
+    "Turn On iCloud Sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn On iCloud Sync"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud 동기화 켜기"
+          }
+        }
+      }
+    },
+    "Tue, Dec 23 · 2:00 PM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tue, Dec 23 · 2:00 PM"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12월 23일 (화) 오후 2:00"
+          }
+        }
+      }
+    },
+    "We'll focus on the new version.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We'll focus on the new version."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이번에는 새 버전에 집중해요."
+          }
+        }
+      }
+    },
+    "Design Review": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Design Review"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "디자인 리뷰"
+          }
+        }
+      }
+    },
+    "Mon, Dec 22 · 10:00 AM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mon, Dec 22 · 10:00 AM"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12월 22일 (월) 오전 10:00"
+          }
+        }
+      }
+    },
+    "We started with the onboarding copy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We started with the onboarding copy."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "온보딩 문구부터 봤어요."
+          }
+        }
+      }
+    },
+    "Café Owner Interview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Café Owner Interview"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "카페 사장님 인터뷰"
+          }
+        }
+      }
+    },
+    "Wed, Dec 17 · 4:40 PM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wed, Dec 17 · 4:40 PM"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12월 17일 (수) 오후 4:40"
+          }
+        }
+      }
+    },
+    "When did you open? Six years ago.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When did you open? Six years ago."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "언제 여셨어요? 6년 전이요."
+          }
+        }
+      }
+    },
+    "Behavioral Economics, Week 3": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behavioral Economics, Week 3"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "행동경제학 3주차"
+          }
+        }
+      }
+    },
+    "Tue, Dec 16 · 10:00 AM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tue, Dec 16 · 10:00 AM"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12월 16일 (화) 오전 10:00"
+          }
+        }
+      }
+    },
+    "Loss aversion and anchoring.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loss aversion and anchoring."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "손실 회피와 기준점."
+          }
+        }
+      }
+    },
+    "Buttons will match the app.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buttons will match the app."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "버튼은 앱과 맞출게요."
+          }
+        }
+      }
+    },
+    "Choose your recording keys": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose your recording keys"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음할 키를 정해요"
+          }
+        }
+      }
+    },
+    "You can use both, and change them later in Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can use both, and change them later in Settings."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "둘 다 쓸 수 있고, 나중에 설정에서 바꿀 수 있어요."
+          }
+        }
+      }
+    },
+    "Records while you hold": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Records while you hold"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "누르고 있는 동안 녹음"
+          }
+        }
+      }
+    },
+    "Good for short dictation.\nLet go to finish.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good for short dictation.\nLet go to finish."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "짧게 받아쓸 때 좋아요.\n손을 떼면 끝나요."
+          }
+        }
+      }
+    },
+    "Press once to start": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press once to start"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한 번 눌러 시작"
+          }
+        }
+      }
+    },
+    "Good for long ones like meetings.\nPress again to finish.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good for long ones like meetings.\nPress again to finish."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "회의처럼 길 때 좋아요.\n다시 누르면 끝나요."
+          }
+        }
+      }
+    },
+    "Change Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change Key"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "키 바꾸기"
+          }
+        }
+      }
+    },
+    "If pressing fn opens the emoji picker, go to System Settings › Keyboard and set the fn key to “Do Nothing”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If pressing fn opens the emoji picker, go to System Settings › Keyboard and set the fn key to “Do Nothing”."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fn을 누를 때 이모지 창이 열리면, 시스템 설정 › 키보드에서 fn 키 동작을 “아무 작업 안 함”으로 바꿔 주세요."
+          }
+        }
+      }
+    },
+    "Press the red button to start your first recording. In other apps, use the shortcut.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press the red button to start your first recording. In other apps, use the shortcut."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빨간 버튼을 누르면 첫 녹음이 시작돼요. 다른 앱에서는 단축키로 시작해요."
+          }
+        }
+      }
+    },
+    "Now press it": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now press it"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이제 눌러 보세요"
+          }
+        }
+      }
+    },
+    "Press %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 누르기"
+          }
+        }
+      }
+    },
+    "On, with meeting reminders": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On, with meeting reminders"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켬, 회의 전 알림 켬"
+          }
+        }
+      }
+    },
+    "Switches to %@ when the download finishes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switches to %@ when the download finishes"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다 받으면 %@⁠로 바꿔요"
+          }
+        }
+      }
+    },
+    "Hold down %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold down %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 누르고 있기"
+          }
+        }
+      }
+    },
+    "Turn On": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn On"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켜기"
+          }
+        }
+      }
+    },
+    "What you use now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you use now"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금 쓰고 있어요"
+          }
+        }
+      }
+    },
+    "The text goes in at the cursor of the app you're using.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The text goes in at the cursor of the app you're using."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쓰던 앱의 커서 자리에 글이 들어가요."
+          }
+        }
+      }
+    },
+    "Quill also records the sound your Mac plays, like a video call.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill also records the sound your Mac plays, like a video call."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화상 회의처럼 Mac에서 나는 소리를 같이 담아요."
+          }
+        }
+      }
+    },
+    "Custom: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용자 지정: %@"
+          }
+        }
+      }
+    },
+    "Choose a model to turn this on.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a model to turn this on."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쓸 모델을 고르면 켜져요."
+          }
+        }
+      }
+    },
+    "Can't be changed while recording or transcribing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't be changed while recording or transcribing."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음하거나 전사하는 동안에는 바꿀 수 없어요."
+          }
+        }
+      }
+    },
+    "Model Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model Settings"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델 설정"
+          }
+        }
+      }
+    },
+    "Choose or download a model that turns recordings into text.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose or download a model that turns recordings into text."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음을 글로 바꿀 모델을 고르거나 받아요."
+          }
+        }
+      }
+    },
+    "Cleanup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "후처리"
+          }
+        }
+      }
+    },
+    "Listens to a recording and labels who said what.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listens to a recording and labels who said what."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "녹음을 듣고 누가 말했는지 나눠요."
+          }
+        }
+      }
+    },
+    "Small, fast, and accurate.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Small, fast, and accurate."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작고 빠르고 정확해요."
           }
         }
       }

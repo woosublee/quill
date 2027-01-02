@@ -15,7 +15,6 @@ struct AppStateNoteSyncTests {
         try await testRemoteChangeShowsNoteAndWritesTranscript()
         try await testRemoteDeletionRemovesTheNote()
         try testWriteTranscriptRejectsUnsafeNames()
-        if #available(macOS 14.0, *) { testOnlyARecordOwnLookupErrorLeavesAPartUnread() }
         try testSourceContracts()
         if #available(macOS 14.0, *) { testAudioFetchErrorsSayOffline() }
         try await testEmptyAudioFileCountsAsNoFile()
@@ -72,32 +71,19 @@ struct AppStateNoteSyncTests {
         print("AppStateNoteSyncTests passed")
     }
 
-    // #846: a per-record error about that record alone leaves it unread, so
-    // only its note waits; iCloud being busy, offline, or the account still
-    // fails the whole lookup, so no note is held back for a day.
-    @available(macOS 14.0, *)
-    static func testOnlyARecordOwnLookupErrorLeavesAPartUnread() {
-        for code in [CKError.Code.permissionFailure, .serverRejectedRequest, .invalidArguments, .assetFileNotFound] {
-            precondition(NoteSyncCloudKitEngine.isAboutThisRecordOnly(CKError(code)), "\(code) is about the record")
-        }
-        for code in [CKError.Code.networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited,
-                     .zoneBusy, .notAuthenticated, .quotaExceeded, .accountTemporarilyUnavailable] {
-            precondition(!NoteSyncCloudKitEngine.isAboutThisRecordOnly(CKError(code)), "\(code) is about iCloud")
-        }
-        precondition(!NoteSyncCloudKitEngine.isAboutThisRecordOnly(URLError(.timedOut)))
-    }
-
     final class FakeEngine: NoteSyncEngineHandle {
         var saves: [UUID] = []
         var events: NoteSyncEngineEvents?
         weak var coordinator: NoteSyncCoordinator?
         func enqueueSaves(_ ids: [UUID]) { saves += ids }
+        func cancelSaves(_ ids: [UUID]) {}
         func enqueueDeletes(_ ids: [UUID]) {}
         func cancelDeletes(_ ids: [UUID]) {}
         func enqueueAudioSaves(_ parts: [NoteAudioPartID]) {}
         func enqueueAudioDeletes(_ parts: [NoteAudioPartID]) {}
         func pendingAudioSaves() -> [NoteAudioPartID] { [] }
         func pendingAudioDeletes() -> [NoteAudioPartID] { [] }
+        func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) { ([], []) }
         func pendingNoteDeletes() -> [UUID] { [] }
         func pendingChangeCount() -> Int { 0 }
         /// The audio parts iCloud holds, the notes each check asked about,
@@ -147,13 +133,20 @@ struct AppStateNoteSyncTests {
             return fetchSucceeds
         }
         func syncNow() async {}
-        func deleteAllFromICloud() async throws -> Bool { true }
+        /// Whether Turn Off and Delete waits before it finishes.
+        var holdsDelete = false
+        var deletesStarted = 0
+        func deleteAllFromICloud() async throws -> Bool {
+            deletesStarted += 1
+            while holdsDelete { try await Task.sleep(for: .milliseconds(5)) }
+            return true
+        }
         func stop(forgetState: Bool) {}
         /// What iCloud answers for each note; unlisted notes get no answer.
-        var copies: [UUID: NoteCopyInICloud] = [:]
+        var copies: [UUID: NoteCloudCopy] = [:]
         var copiesError: Error?
         var copyChecks = 0
-        func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud] {
+        func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCloudCopy] {
             copyChecks += 1
             if let copiesError { throw copiesError }
             return Dictionary(uniqueKeysWithValues: ids.compactMap { id in copies[id].map { (id, $0) } })
@@ -275,9 +268,9 @@ struct AppStateNoteSyncTests {
     /// the download must say offline, not a plain failure.
     @available(macOS 14.0, *)
     static func testAudioFetchErrorsSayOffline() {
-        func reason(_ part: Result<URL, Error>?, _ operationError: Error?) -> NoteAudioFetchError? {
+        func reason(_ part: Result<URL, Error>?, _ operationError: Error?) -> NoteAudioPartFetchError? {
             guard case .failure(let error) = NoteSyncCloudKitEngine.audioFetchResult(part: part, operationError: operationError) else { return nil }
-            return error as? NoteAudioFetchError
+            return error as? NoteAudioPartFetchError
         }
         let offline = CKError(.networkUnavailable)
         precondition(reason(nil, offline) == .offline, "no part result: the operation's error decides")
@@ -285,7 +278,7 @@ struct AppStateNoteSyncTests {
         let id = CKRecord.ID(recordName: "synthetic")
         let partial = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: CKError(.networkFailure)]])
         precondition(reason(nil, partial) == .offline, "a partial failure is read through to the part's error")
-        precondition(reason(.failure(NoteAudioFetchError.missing), partial) == .missing, "the part's own result wins")
+        precondition(reason(.failure(NoteAudioPartFetchError.missing), partial) == .missing, "the part's own result wins")
         precondition(reason(nil, nil) == .failed, "no result at all is a plain failure")
         precondition(reason(nil, CKError(.unknownItem)) == .missing)
         for busy in [CKError.Code.requestRateLimited, .zoneBusy, .serviceUnavailable] {
@@ -388,7 +381,7 @@ struct AppStateNoteSyncTests {
 
     /// iCloud's copy of a note, as another device saved it just now.
     /// `savedAt`: when that device changed it (now by default).
-    static func iCloudCopy(of id: UUID, deletedAt: Date?, savedAt: Date = Date().addingTimeInterval(60)) throws -> NoteCopyInICloud {
+    static func iCloudCopy(of id: UUID, deletedAt: Date?, savedAt: Date = Date().addingTimeInterval(60)) throws -> NoteCloudCopy {
         let item = PipelineHistoryItem(
             id: id,
             timestamp: t0,
@@ -599,10 +592,10 @@ struct AppStateNoteSyncTests {
         func fetchAudioPart(_ part: NoteAudioPartID, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
             switch mode {
             case .offline:
-                throw NoteAudioFetchError.offline
+                throw NoteAudioPartFetchError.offline
             case .waitForCancel:
                 try await Task.sleep(for: .seconds(30))
-                throw NoteAudioFetchError.failed
+                throw NoteAudioPartFetchError.failed
             case .serve(let data):
                 let url = dir.appendingPathComponent("served-\(UUID().uuidString)")
                 try data.write(to: url)
@@ -1697,7 +1690,7 @@ struct AppStateNoteSyncTests {
 
     /// iCloud's copy of `note` with its recording marked, as another device
     /// saved it just now.
-    static func markedICloudCopy(of note: PipelineHistoryItem, _ manifest: NoteAudioManifest) throws -> NoteCopyInICloud {
+    static func markedICloudCopy(of note: PipelineHistoryItem, _ manifest: NoteAudioManifest) throws -> NoteCloudCopy {
         var record = NoteSyncRecord(item: note)
         record.clock = NoteFieldClock.uniform(Date().addingTimeInterval(60)).roundedToMilliseconds()
         record.fields[NoteSyncField.audioManifest.rawValue] = .data(manifest.encoded())

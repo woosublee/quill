@@ -94,10 +94,6 @@ struct AppStateUserIssueLifecycleSourceTests {
             recordingFlow.components(separatedBy: "issue.record.presentation().compactMessage").count >= 3,
             "recording overlay uses compact localized issue copy"
         )
-        try expect(
-            recordingFlow.components(separatedBy: "lastPostProcessingStatus = issue.persistedStatus").count >= 3,
-            "last run status keeps the same machine record"
-        )
     }
 
     private static func testPostProcessingFallbackPersistsWarningRecord(

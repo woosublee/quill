@@ -4,7 +4,8 @@ import Foundation
 struct SystemAudioAppStateRoutingTests {
     static func main() throws {
         let source = try String(contentsOfFile: "Sources/AppState.swift", encoding: .utf8)
-        let setupSource = try String(contentsOfFile: "Sources/SetupView.swift", encoding: .utf8)
+        let setupSource = try ["SetupView", "SetupStepViews", "SetupController"]
+            .map { try String(contentsOfFile: "Sources/\($0).swift", encoding: .utf8) }.joined(separator: "\n")
         let noteBrowserSource = try String(contentsOfFile: "Sources/NoteBrowserView.swift", encoding: .utf8)
 
         precondition(AudioRecordingSource(inputID: "device-uid") == .microphone)
@@ -53,7 +54,9 @@ struct SystemAudioAppStateRoutingTests {
         precondition(accessibleSelectionBody.contains("startRequestID: startRequestID"))
         precondition(accessibleSelectionBody.contains("selection == currentRecordingAudioSelection()"))
 
-        precondition(noteBrowserSource.contains("sections: [\"Cloud\", \"On This Mac\"].map"))
+        // The model popover lists them by section, and has no legacy one.
+        let modelPopoverSource = try String(contentsOfFile: "Sources/ModelPopoverView.swift", encoding: .utf8)
+        precondition(modelPopoverSource.contains("ForEach(ModelListSection.inOrder, id: \\.self) { section in"))
         precondition(!noteBrowserSource.contains("transcriptionChoiceDisplays(in: \"Legacy mlx-whisper\")"))
         precondition(noteBrowserSource.contains(".disabled(!display.isAvailable)"))
         precondition(source.contains("private struct PendingRecordingPermissionContext"))

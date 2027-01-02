@@ -31,7 +31,7 @@ struct NoteAudioDownloaderTests {
     /// Serves synthetic parts from memory, like iCloud would.
     final class FakeFetcher: NoteAudioPartFetching, @unchecked Sendable {
         var parts: [NoteAudioPartID: Data] = [:]
-        var error: NoteAudioFetchError?
+        var error: NoteAudioPartFetchError?
         var fetched: [NoteAudioPartID] = []
         var corruptOnce = false
         var corruptAlways = false
@@ -46,7 +46,7 @@ struct NoteAudioDownloaderTests {
             try Task.checkCancellation()
             fetched.append(part)
             if let error { throw error }
-            guard var data = parts[part] else { throw NoteAudioFetchError.missing }
+            guard var data = parts[part] else { throw NoteAudioPartFetchError.missing }
             if corruptAlways || corruptOnce {
                 corruptOnce = false
                 data[0] ^= 0xFF

@@ -213,6 +213,9 @@ public struct MeetingSummaryEnvelope: Codable, Equatable, Sendable {
     public let languageContext: MeetingSummaryLanguageContext?
     /// Nil is legacy verified evidence. New unverified envelopes persist .unverified.
     public let evidenceVerification: MeetingSummaryEvidenceVerification?
+    /// True when a part of the meeting couldn't be summarized (#1066). Nil
+    /// when nothing is missing.
+    public let isIncomplete: Bool?
     public var content: MeetingSummaryContent
     /// When the person last changed the summary text. Nil means the content
     /// is still what the model generated.
@@ -234,6 +237,7 @@ public struct MeetingSummaryEnvelope: Codable, Equatable, Sendable {
         backendKind: MeetingSummaryBackendKind,
         languageContext: MeetingSummaryLanguageContext? = nil,
         evidenceVerification: MeetingSummaryEvidenceVerification? = nil,
+        isIncomplete: Bool? = nil,
         content: MeetingSummaryContent,
         editedAt: Date? = nil,
         originalContent: MeetingSummaryContent? = nil
@@ -246,6 +250,7 @@ public struct MeetingSummaryEnvelope: Codable, Equatable, Sendable {
         self.backendKind = backendKind
         self.languageContext = languageContext
         self.evidenceVerification = evidenceVerification
+        self.isIncomplete = isIncomplete
         self.content = content
         self.editedAt = editedAt
         self.originalContent = originalContent

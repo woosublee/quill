@@ -194,7 +194,7 @@ struct AppStateTranscriptionConfigurationTests {
         try testAppStateCreatedTranscriptionServicesPassLegacyMlxWhisperToggle()
         try testRetryRequestGatesStoredContextByCurrentToggleAndUsability()
         try testAppStateCapturesNativeWhisperExecutionBeforeImportAndRetryTasks()
-        try testNoteBrowserTranscriptionMenuUsesFlatNativeCheckedItems()
+        try testNoteBrowserModelButtonOpensTheModelPopover()
         await testAudioImportConfigurationUsesChoiceDerivedBackend()
         try testInitialAudioImportUsesChoiceConfiguration()
         try testAudioImportSheetUsesChoiceDisplayRows()
@@ -244,6 +244,7 @@ struct AppStateTranscriptionConfigurationTests {
         testCalendarRecordingReminderLeadMinutesPersistNormalizedSelection()
         await testGoogleCalendarStoredCustomOAuthCredentialsAreIgnored()
         await testGoogleCalendarRefreshMarksNeedsReconnectWhenTokenMissing()
+        await testGoogleCalendarUnreadableKeychainIsNotReconnect()
         await testGoogleCalendarRefreshMarksNeedsReconnectWhenRefreshTokenIsMissing()
         testGoogleCalendarReconnectErrorClassificationSeparatesClientConfigurationFailures()
         await testGoogleCalendarHealthyDoesNotClearDifferentFeatureFailure()
@@ -291,6 +292,8 @@ struct AppStateTranscriptionConfigurationTests {
         try await testImportSavesAPickedCloudModelWithTheJob()
         testImportPickedModelIDFollowsTheRetryRule()
         try await testStartupResumesAPickedCloudJobWithItsModel()
+        try await testRetryPostProcessingKeepsAPartlyCleanedNote()
+        try await testRetryPostProcessingNeverReplacesAnEdit()
         try await testRetryPostProcessingCleansStoredTranscriptWithoutTranscribing()
         try await testRetryPostProcessingDropsAResultAfterTheTranscriptChanged()
         testTitleBarDoubleClickFollowsSystemSetting()
@@ -719,7 +722,7 @@ struct AppStateTranscriptionConfigurationTests {
                 return nil
             }
             precondition(
-                ids == ["gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"],
+                ids == ["gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b", "cohere-transcribe-2.0-nano"],
                 "transcription models listed, Qwen2.5 not: \(ids)"
             )
         }
@@ -768,8 +771,10 @@ struct AppStateTranscriptionConfigurationTests {
         await appState.waitForLocalAIInstallStateRefresh()
         await MainActor.run {
             precondition(
-                appState.localAITranscriptionChoices == [.localAI(modelID: "qwen3-asr-0.6b")],
-                "8 GB Macs get Qwen3-ASR 0.6B but not Gemma: \(appState.localAITranscriptionChoices)"
+                appState.localAITranscriptionChoices == [
+                    .localAI(modelID: "qwen3-asr-0.6b"), .localAI(modelID: "cohere-transcribe-2.0-nano")
+                ],
+                "8 GB Macs get Qwen3-ASR 0.6B and Nano but not Gemma: \(appState.localAITranscriptionChoices)"
             )
         }
     }
@@ -2469,41 +2474,22 @@ struct AppStateTranscriptionConfigurationTests {
         )
     }
 
-    private static func testNoteBrowserTranscriptionMenuUsesFlatNativeCheckedItems() throws {
+    private static func testNoteBrowserModelButtonOpensTheModelPopover() throws {
         let source = try String(contentsOfFile: "Sources/NoteBrowserView.swift", encoding: .utf8)
-        let menu = sourceBlock(
+        let button = sourceBlock(
             in: source,
-            from: "private var transcriptionModelMenu: some View {",
+            from: "private var modelButton: some View {",
             to: "/// \"3 selected\", shown beside Select All in selection mode."
         )
-        let catcher = sourceBlock(
-            in: source,
-            from: "private struct TranscriptionMenuCatcher: NSViewRepresentable {",
-            to: "/// Transparent click target that pops up a native NSMenu of audio inputs."
-        )
-
-        // Cloud and On This Mac sections, no legacy section.
-        precondition(menu.contains("sections: [\"Cloud\", \"On This Mac\"].map"))
-        precondition(menu.contains("transcriptionChoiceDisplays(in: section)"))
-        precondition(!source.contains("transcriptionChoiceDisplays(in: \"Legacy mlx-whisper\")"))
-        // A choice is checked only while transcription is on, and enabled
-        // only when it is ready to run.
-        precondition(menu.contains("appState.transcriptionEnabled\n                && appState.currentNoteBrowserTranscriptionChoice == display.choice"))
-        precondition(menu.contains("isEnabled: appState.isNoteBrowserTranscriptionChoiceReady(display.choice)"))
-        precondition(!menu.contains("isEnabled: display.isAvailable"))
-        precondition(menu.contains("appState.setNoteBrowserTranscriptionSelection(display.choice)"))
-        precondition(menu.contains("appState.setNoteBrowserTranscriptionSelection(nil)"))
-        precondition(menu.contains("title: localizedCatalogString(\"Off\")"))
-        // The whole pill opens the menu, with native checkmarks, and it does
-        // nothing while recording or transcribing.
-        precondition(menu.contains(".overlay {\n            TranscriptionMenuCatcher("))
-        precondition(menu.contains("let isEnabled = !appState.isRecording && !appState.isTranscribing"))
-        precondition(catcher.contains("guard let configuration, configuration.isEnabled else { return nil }"))
-        precondition(catcher.contains("isMenuEnabled = configuration?.isEnabled ?? false"))
-        precondition(catcher.contains("item.state = option.isSelected ? .on : .off"))
-        precondition(catcher.contains("item.isEnabled = option.isEnabled"))
-        precondition(catcher.contains("menu.autoenablesItems = false"))
-        precondition(!menu.contains("Menu {"))
+        // It opens while recording too; the popover locks transcription only.
+        precondition(button.contains(".dropdownPanel(isPresented: $showsModelPopover"))
+        precondition(button.contains("ModelPopoverView(speakers: appState.speakerLabels)"))
+        precondition(!button.contains(".disabled("))
+        let popover = try String(contentsOfFile: "Sources/ModelPopoverView.swift", encoding: .utf8)
+        precondition(popover.contains("tab == .transcription && appState.isTranscriptionModelPickLocked"))
+        // The tabs and their words are the iPhone's too.
+        precondition(popover.contains("ModelFeatureTab.available(supportsSpeakers: speakers.isSupported)"))
+        precondition(popover.contains("tab.noteKey("))
     }
 
     private static func testAudioImportConfigurationUsesChoiceDerivedBackend() async {
@@ -2558,10 +2544,10 @@ struct AppStateTranscriptionConfigurationTests {
             to: "private struct NoteListTopOffsetKey: PreferenceKey"
         )
 
-        // Import and retry share one picker, grouped like the Note Browser
-        // menu (Cloud / On This Mac) and labeled by model name.
-        precondition(sheetBody.contains("options.displayRows.filter { $0.choice.usesCloudAPI }"))
-        precondition(sheetBody.contains("options.displayRows.filter { !$0.choice.usesCloudAPI }"))
+        // Import and retry share one picker, grouped like the model
+        // panel (On This Mac, then Cloud) and labeled by model name.
+        precondition(sheetBody.contains("options.displayRows.inListOrder(section: \"Cloud\")"))
+        precondition(sheetBody.contains("options.displayRows.inListOrder(section: \"On This Mac\")"))
         precondition(sheetBody.contains("section(\"Cloud\", rows: cloudRows)"))
         precondition(sheetBody.contains("section(\"On This Mac\", rows: onThisMacRows)"))
         precondition(sheetBody.contains("@State private var selectedChoice: TranscriptionBackendChoice"))
@@ -3774,6 +3760,36 @@ struct AppStateTranscriptionConfigurationTests {
         assert(appState.googleCalendarAccounts[0].selectedCalendarIDs == selectedCalendarIDs)
         assert(appState.googleCalendarAccounts[0].health.status == .needsReconnect)
         assert(appState.googleCalendarAccounts[0].health.affectedFeature == .calendarList)
+    }
+
+    /// A Keychain that can't be read right now (after wake, while locked)
+    /// says nothing of the account: no reconnect notice (#1021).
+    private static func testGoogleCalendarUnreadableKeychainIsNotReconnect() async {
+        resetDefaults()
+        let selectedCalendarIDs: Set<String> = ["primary"]
+        UserDefaults.standard.set(try! JSONEncoder().encode(Array(selectedCalendarIDs).sorted()), forKey: "google_calendar_selected_ids")
+        UserDefaults.standard.set(
+            Data(#"{"accountEmail":"user@example.com"}"#.utf8),
+            forKey: "google_calendar_connection_metadata"
+        )
+        let originalTokenLoader = AppState.googleCalendarTokenLoader
+        defer {
+            AppState.googleCalendarTokenLoader = originalTokenLoader
+        }
+        AppState.googleCalendarTokenLoader = { _, _ in
+            throw GoogleCalendarTokenStore.Locked(status: -25308)
+        }
+
+        let appState = makeAppState()
+        await appState.loadGoogleCalendars(force: true)
+
+        assert(!appState.googleCalendarAccounts.isEmpty)
+        assert(appState.googleCalendarAccounts[0].health.status != .needsReconnect, "an unreadable Keychain isn't a reason to reconnect")
+        assert(GoogleCalendarFetchFailure.of(GoogleCalendarTokenStore.Locked(status: -25308), isOnline: { true }) == .cancelled)
+        assert(appState.googleCalendarAccounts[0].health.status != .offline, "a locked Keychain isn't the network")
+        // Only a locked Keychain passes; a save failure is still a failure.
+        assert(GoogleCalendarTokenStore.isLockedStatus(-25308) && !GoogleCalendarTokenStore.isLockedStatus(-128))
+        assert(GoogleCalendarFetchFailure.of(GoogleCalendarTokenStore.KeychainError(status: -25299), isOnline: { true }) == .failed)
     }
 
     private static func testGoogleCalendarRefreshMarksNeedsReconnectWhenRefreshTokenIsMissing() async {
@@ -5614,7 +5630,7 @@ struct AppStateTranscriptionConfigurationTests {
         let settingsWindow = sourceBlock(
             in: appDelegate,
             from: "private func presentSettingsWindow() {",
-            to: "func showSetupWindow() {"
+            to: "private func makeSetupWindow("
         )
         for expected in [
             ".fullSizeContentView",
@@ -5720,6 +5736,151 @@ struct AppStateTranscriptionConfigurationTests {
                 item.postProcessedTranscript.isEmpty && item.rawTranscript.isEmpty,
                 "A cleanup retry that finishes after a clear must not bring the text back"
             )
+        }
+    }
+
+    /// A cleanup that keeps one part raw stores the cleaned text as cleaned,
+    /// with its warning. Retrying it never trades that text for the original:
+    /// a retry that fails leaves the note, and one that cleans it all ends
+    /// the warning.
+    private static func testRetryPostProcessingKeepsAPartlyCleanedNote() async throws {
+        try await AppStateTestStorage.withIsolatedStorage { environment in
+            resetDefaults()
+            let first = "um the synthetic team reviewed the plan together"
+            let second = "um the synthetic team ordered 42 chairs for the office"
+            let third = "um the synthetic team booked 7 rooms for the event"
+            let cleanedFirst = "The synthetic team reviewed the plan together."
+            let store = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
+            var dependencies = environment.dependencies
+            dependencies.makePipelineHistoryStore = { _ in store }
+            let originalItem = PipelineHistoryItem(
+                timestamp: Date(timeIntervalSince1970: 1),
+                rawTranscript: first + "\n\n" + second + "\n\n" + third,
+                postProcessedTranscript: first + "\n\n" + second + "\n\n" + third,
+                postProcessingPrompt: nil,
+                contextSummary: "",
+                contextScreenshotDataURL: nil,
+                contextScreenshotStatus: "No screenshot",
+                postProcessingStatus: QuillUserIssueRecord(
+                    code: .postProcessingFailed,
+                    context: QuillUserIssueContext(operation: .postProcessing)
+                ).persistedStatus,
+                debugStatus: "Done",
+                customVocabulary: "",
+                usedLocalTranscription: true
+            )
+            _ = try store.append(originalItem, maxCount: 10)
+            let configuredDependencies = dependencies
+            let appState = await MainActor.run { AppState(dependencies: configuredDependencies) }
+            let originalTransport = AppState.postProcessingTransport
+            defer { AppState.postProcessingTransport = originalTransport }
+
+            func retry(status: Int, secondReply: String, thirdReply: String = "The synthetic team booked 7 rooms for the event.") async throws -> PipelineHistoryItem {
+                AppState.postProcessingTransport = { request in
+                    let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+                    let data = try JSONSerialization.data(withJSONObject: [
+                        "choices": [["message": ["content": body.contains("reviewed the plan")
+                            ? cleanedFirst : body.contains("ordered 42") ? secondReply : thirdReply]]]
+                    ])
+                    return (
+                        data,
+                        HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                    )
+                }
+                let item = try requireHistoryItem(withID: originalItem.id, in: store.loadAllHistory())
+                await MainActor.run {
+                    appState.apiKey = "post-processing-key"
+                    appState.postProcessingBackendChoice = .cloud(modelID: "provider/model")
+                    appState.disablePostProcessing = false
+                    appState.retryPostProcessing(item: item)
+                    precondition(appState.retryingItemIDs.contains(item.id))
+                }
+                await waitUntil(timeoutNanoseconds: 5_000_000_000) {
+                    !appState.retryingItemIDs.contains(item.id)
+                }
+                return try requireHistoryItem(withID: originalItem.id, in: store.loadAllHistory())
+            }
+
+            let worse = try await retry(
+                status: 200, secondReply: "The synthetic team ordered chairs for the office.",
+                thirdReply: "The synthetic team booked rooms for the event."
+            )
+            precondition(worse.userIssueRecord?.context.originalChunkCount == 2)
+            let partial = try await retry(status: 200, secondReply: "The synthetic team ordered chairs for the office.")
+            precondition(partial.postProcessedTranscript == cleanedFirst + "\n\n" + second + "\n\n" + "The synthetic team booked 7 rooms for the event.", "fewer originals replace more")
+            precondition(partial.aiProcessingOutcome == "succeeded" && partial.usedPostProcessing, "it counts as cleaned")
+            precondition(partial.userIssueRecord?.keepsPartOfOriginal == true, "and says part is the original")
+            precondition(partial.userIssueRecord?.recoveryAction == .retryPostProcessing)
+
+            let kept = try await retry(
+                status: 200, secondReply: "The synthetic team ordered chairs for the office.",
+                thirdReply: "The synthetic team booked rooms for the event."
+            )
+            precondition(kept.postProcessedTranscript == partial.postProcessedTranscript, "more originals don't replace fewer")
+            precondition(kept.postProcessingStatus == partial.postProcessingStatus)
+
+            let failed = try await retry(status: 400, secondReply: "")
+            precondition(failed.postProcessedTranscript == partial.postProcessedTranscript, "a failed retry keeps it")
+            precondition(failed.postProcessingStatus == partial.postProcessingStatus, "with its warning")
+
+            let whole = try await retry(status: 200, secondReply: "The synthetic team ordered 42 chairs for the office.")
+            precondition(whole.postProcessedTranscript.contains("The synthetic team ordered 42 chairs for the office."))
+            precondition(whole.userIssueRecord == nil, "a whole cleanup ends the warning")
+        }
+    }
+
+    /// Cleanup starts from the original, so a retry would replace what the
+    /// person typed: no retry after an edit, for any cleanup warning.
+    private static func testRetryPostProcessingNeverReplacesAnEdit() async throws {
+        for context in [
+            QuillUserIssueContext(operation: .postProcessing, originalChunkCount: 1),
+            QuillUserIssueContext(operation: .postProcessing, postProcessingFailureReason: .serviceRequestFailed),
+        ] {
+            try await AppStateTestStorage.withIsolatedStorage { environment in
+                resetDefaults()
+                let store = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
+                var dependencies = environment.dependencies
+                dependencies.makePipelineHistoryStore = { _ in store }
+                let item = PipelineHistoryItem(
+                    timestamp: Date(timeIntervalSince1970: 1),
+                    rawTranscript: "um synthetic words",
+                    postProcessedTranscript: "Synthetic words",
+                    postProcessingPrompt: nil,
+                    contextSummary: "",
+                    contextScreenshotDataURL: nil,
+                    contextScreenshotStatus: "No screenshot",
+                    postProcessingStatus: QuillUserIssueRecord(
+                        code: context.originalChunkCount == nil ? .postProcessingFailed : .postProcessingGuardFallback,
+                        context: context
+                    ).persistedStatus,
+                    debugStatus: "Done",
+                    customVocabulary: "",
+                    usedLocalTranscription: true
+                )
+                _ = try store.append(item, maxCount: 10)
+                let configuredDependencies = dependencies
+                let appState = await MainActor.run { AppState(dependencies: configuredDependencies) }
+                try await MainActor.run {
+                    appState.disablePostProcessing = false
+                    precondition(item.userIssueRecord?.recoveryAction == .retryPostProcessing)
+                    precondition(appState.postProcessingRetryBlocker(for: item) == nil, "an unedited note can retry")
+                    appState.updateHistoryItemTitle(id: item.id, title: "Synthetic title")
+                    precondition(appState.postProcessingRetryBlocker(for: item) == nil, "a title isn't the transcript")
+                    appState.updateTranscript(id: item.id, text: "Synthetic words, edited")
+                    let edited = try requireHistoryItem(withID: item.id, in: store.loadAllHistory())
+                    precondition(appState.postProcessingRetryBlocker(for: edited) == .transcriptEdited)
+                    appState.retryPostProcessing(item: edited)
+                    precondition(!appState.retryingItemIDs.contains(item.id), "nothing starts")
+                    let presentation = NoteBrowserRecoveryPresentation.presentation(
+                        for: edited.userIssueRecord!,
+                        actionState: NoteBrowserActionState(
+                            hasStoredAudio: false, transcript: "Synthetic", retryAvailability: .noAudio
+                        ),
+                        isTranscriptEdited: true
+                    )
+                    precondition(presentation.recoveryAction == .none, "the banner stays without Retry")
+                }
+            }
         }
     }
 

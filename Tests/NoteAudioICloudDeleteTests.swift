@@ -9,6 +9,8 @@ struct NoteAudioICloudDeleteTests {
         testSizeTextReadsInTheLocale()
         testTitleKeyFollowsTheCount()
         testCopyKeysAreTheAgreedText()
+        testTurnOffCopyKeysAreTheAgreedText()
+        testPlaceCopyKeysAreTheAgreedText()
         print("NoteAudioICloudDeleteTests passed")
     }
 
@@ -67,5 +69,42 @@ struct NoteAudioICloudDeleteTests {
         precondition(C.cannotCheckMessageKey == "Quill couldn't check which recordings are only in iCloud, so nothing was deleted.")
         precondition(C.syncPausedTitleKey == "Can't download recordings while sync is paused")
         precondition(C.syncPausedMessageKey == "Nothing was deleted from iCloud. Check the sync status above, then try again.")
+    }
+
+    static func testPlaceCopyKeysAreTheAgreedText() {
+        typealias I = NoteAudioICloudDeleteCopy
+        let iCloud = NoteAudioPlaceDeleteCopy.iCloud
+        precondition(iCloud.titleFormatKey(count: 1) == I.titleOneFormatKey && iCloud.titleFormatKey(count: 3) == I.titleManyFormatKey)
+        precondition(iCloud.messageKey == I.messageKey && iCloud.progressFormatKey == I.progressFormatKey)
+        precondition(iCloud.progressDetailKey == I.progressDetailKey && iCloud.notEnoughSpaceMessageFormatKey == I.notEnoughSpaceMessageFormatKey)
+        precondition(iCloud.downloadFailedMessageKey == I.downloadFailedMessageKey && iCloud.cannotCheckTitleKey == I.cannotCheckTitleKey)
+        precondition(iCloud.cannotCheckMessageKey == I.cannotCheckMessageKey && iCloud.syncPausedMessageKey == I.syncPausedMessageKey)
+        let drive = NoteAudioPlaceDeleteCopy.googleDrive
+        precondition(drive.titleFormatKey(count: 1) == "1 recording (about %@) is only in Google Drive")
+        precondition(drive.titleFormatKey(count: 2) == "%lld recordings (about %@) are only in Google Drive")
+        precondition(drive.messageKey == "After they're deleted from Google Drive, this device can't get them. Download them first to keep them here. Transcripts and summaries stay either way.")
+        precondition(drive.progressFormatKey == "Downloading recordings from Google Drive · %lld of %lld")
+        precondition(drive.progressDetailKey == "Nothing is deleted from Google Drive until every recording is on this device.")
+        precondition(drive.notEnoughSpaceMessageFormatKey == "Free up %@ more on this device, then try again. Nothing was deleted from Google Drive.")
+        precondition(drive.downloadFailedMessageKey == "Nothing was deleted from Google Drive. Recordings already downloaded stay on this device. Check your internet connection and try again.")
+        precondition(drive.cannotCheckTitleKey == "Couldn't check the recordings in Google Drive")
+        precondition(drive.cannotCheckMessageKey == "Quill couldn't check which recordings are only in Google Drive, so nothing was deleted.")
+        precondition(drive.syncPausedMessageKey == "Nothing was deleted from Google Drive. Check the sync status above, then try again.")
+    }
+
+    static func testTurnOffCopyKeysAreTheAgreedText() {
+        typealias C = NoteAudioTurnOffCopy
+        precondition(C.titleFormatKey(count: 1) == "1 recording (about %@) isn't on this device")
+        precondition(C.titleFormatKey(count: 2) == "%lld recordings (about %@) aren't on this device")
+        precondition(C.messageKey == "While sync is off, this device can't play them. Download them first to keep them here. Transcripts and summaries stay either way.")
+        precondition(C.downloadThenTurnOffKey == "Download, Then Turn Off")
+        precondition(C.turnOffWithoutDownloadingKey == "Turn Off Without Downloading")
+        precondition(C.progressFormatKey == "Downloading recordings · %lld of %lld")
+        precondition(C.progressDetailKey == "Sync turns off once every recording is on this device.")
+        precondition(C.notEnoughSpaceMessageFormatKey == "Free up %@ more on this device, then try again. Sync is still on.")
+        precondition(C.downloadFailedMessageKey == "Sync is still on. Recordings already downloaded stay on this device. Check your internet connection and try again.")
+        precondition(C.cannotCheckTitleKey == "Couldn't check the recordings")
+        precondition(C.cannotCheckMessageKey == "Quill couldn't check which recordings aren't on this device. Sync is still on.")
+        precondition(C.syncPausedMessageKey == "Sync is still on. Check the sync status above, then try again.")
     }
 }

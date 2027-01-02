@@ -484,6 +484,21 @@ final class PipelineHistoryStore {
         return deletedAssets
     }
 
+    /// The saved note's clock, or nil when the note isn't saved. Items kept in
+    /// memory carry the clock they were loaded with.
+    func fieldClock(id: UUID) -> NoteFieldClock? {
+        guard availability == .ready, isStoreLoaded else { return nil }
+        var clock: NoteFieldClock?
+        container.viewContext.performAndWait {
+            let request = pipelineHistoryRequest()
+            request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+            clock = (try? container.viewContext.fetch(request).first).flatMap {
+                Self.decodeClock($0.fieldClockJSON)
+            }
+        }
+        return clock
+    }
+
     func update(
         _ item: PipelineHistoryItem,
         requiresDurableStore: Bool = false

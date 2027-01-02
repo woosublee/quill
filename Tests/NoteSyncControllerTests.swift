@@ -11,6 +11,8 @@ struct NoteSyncControllerTests {
         testAvailabilityDecision()
         testStartsOffAndStaysOffWhenUnavailable()
         testTurnOnUploadsEverySyncableNote()
+        testTrafficCountsNotesAndRecordingsComing()
+        testAStuckFirstSyncShowsSyncNow()
         testRelaunchResumesWithoutUploadingAgain()
         testTurnOffKeepsNotesAndForgetsEngineState()
         testTurnOffAndDeleteFromICloud()
@@ -196,12 +198,14 @@ struct NoteSyncControllerTests {
         var log: CallLog?
         weak var coordinator: NoteSyncCoordinator?
         func enqueueSaves(_ ids: [UUID]) { saves += ids }
+        func cancelSaves(_ ids: [UUID]) {}
         func enqueueDeletes(_ ids: [UUID]) { deletes += ids }
         func cancelDeletes(_ ids: [UUID]) {}
         func enqueueAudioSaves(_ parts: [NoteAudioPartID]) {}
         func enqueueAudioDeletes(_ parts: [NoteAudioPartID]) {}
         func pendingAudioSaves() -> [NoteAudioPartID] { [] }
         func pendingAudioDeletes() -> [NoteAudioPartID] { [] }
+        func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) { (Set(saves), []) }
         func pendingNoteDeletes() -> [UUID] { deletes }
         var pendingCount = 0
         func pendingChangeCount() -> Int { pendingCount }
@@ -256,12 +260,12 @@ struct NoteSyncControllerTests {
         var whileDeleting: (@MainActor () async -> Void)?
         var deleteError: Error?
         /// iCloud's copy of each note, and every set of notes asked for.
-        var copies: [UUID: NoteCopyInICloud] = [:]
+        var copies: [UUID: NoteCloudCopy] = [:]
         var copiesError: Error?
         var copyRequests: [Set<UUID>] = []
         /// Runs while iCloud is being asked for notes, before it answers.
         var whileReadingNotes: (@MainActor () async -> Void)?
-        func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud] {
+        func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCloudCopy] {
             copyRequests.append(ids)
             await whileReadingNotes?()
             if let copiesError { throw copiesError }
@@ -346,7 +350,50 @@ struct NoteSyncControllerTests {
         precondition(expectation { await controller.turnOn() })
         precondition(controller.isEnabled && defaults.bool(forKey: NoteSyncController.enabledKey))
         precondition(engine()?.started == 1 && Set(engine()?.saves ?? []) == Set(store.ids))
-        precondition(controller.status == .uploading(done: 0, total: 2))
+        precondition(controller.status == .uploading)
+        // Counted once this turn of the main loop ends.
+        precondition(expectation { await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } } })
+        precondition(controller.traffic(downloading: []) == NoteSyncTraffic(up: 2, down: 0))
+    }
+
+    /// A first sync whose passes keep failing stays at `starting`: the
+    /// spinner shows during each pass, and Sync Now between them (#1032).
+    @MainActor
+    static func testAStuckFirstSyncShowsSyncNow() {
+        let (controller, store, engine, _) = make(enabled: true)
+        store.ids = []
+        controller.attach(store: store)
+        let spinner = NoteSyncLine.syncing(NoteSyncTraffic(up: 0, down: 0))
+        for _ in 0..<2 {
+            engine()?.coordinator?.handleEngineBusy(true)
+            precondition(controller.status == .starting && controller.line(downloading: []) == spinner)
+            engine()?.coordinator?.handleEngineBusy(false)
+            precondition(controller.status == .starting && controller.line(downloading: []) == .upToDate(nil))
+        }
+        // A recording downloading by itself: its count, and Sync Now stays.
+        precondition(controller.line(downloading: [UUID()]) == .syncing(NoteSyncTraffic(up: 0, down: 1)) && !controller.isPassRunning)
+        engine()?.coordinator?.handleEngineBusy(true)
+        precondition(controller.isPassRunning)
+        engine()?.coordinator?.handleEngineBusy(false)
+        var whileSyncing: NoteSyncLine?
+        engine()?.whileSyncing = { whileSyncing = controller.line(downloading: []) }
+        precondition(expectation { await controller.syncNow() })
+        precondition(whileSyncing == spinner && controller.line(downloading: []) == .upToDate(nil))
+    }
+
+    /// Down is the notes coming and the recordings downloading, each note
+    /// once (#1032); it goes when sync turns off.
+    @MainActor
+    static func testTrafficCountsNotesAndRecordingsComing() {
+        let (controller, store, engine, _) = make(enabled: true)
+        store.ids = []
+        controller.attach(store: store)
+        precondition(controller.traffic(downloading: []).isEmpty)
+        let a = UUID(), b = UUID()
+        engine()?.coordinator?.handleNotesComing([a, b])
+        precondition(controller.traffic(downloading: [b, UUID()]) == NoteSyncTraffic(up: 0, down: 3))
+        precondition(expectation { _ = await controller.turnOff(deleteFromICloud: false) })
+        precondition(controller.traffic(downloading: []).isEmpty)
     }
 
     @MainActor
@@ -1568,7 +1615,7 @@ struct NoteSyncControllerTests {
         return NoteSyncRecord(noteID: id, fields: fields, clock: NoteFieldClock(stamps: [:]), deletedAt: deletedAt)
     }
 
-    static func found(_ record: NoteSyncRecord) throws -> NoteCopyInICloud {
+    static func found(_ record: NoteSyncRecord) throws -> NoteCloudCopy {
         .found(NoteSyncFetched(noteID: record.noteID, payload: try NoteSyncPayload.encode(record), systemFields: Data()))
     }
 

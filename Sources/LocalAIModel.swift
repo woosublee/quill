@@ -26,6 +26,11 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
     let runtime: LocalAIRuntime
     /// Extra `llama-server` arguments this model needs, appended after the shared ones.
     let serverArguments: [String]
+    /// Whether its server may answer two requests at once: a recording's next
+    /// piece beside the current one, about a third faster on a base M1 with
+    /// the same text, for about 0.5 GB more memory. Not for a model that also
+    /// writes summaries, whose 16K context would need twice the memory.
+    let allowsTwoServerSlots: Bool
     /// Set when the model can transcribe audio; nil for text and vision models.
     let transcriptionRequestFormat: LocalASRRequestFormat?
     /// The model that took this one's place (#917). A replaced model stays
@@ -45,6 +50,7 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
         capabilities: AIModelCapabilities = AIModelCapabilityCatalog.qwenTextCapabilities,
         runtime: LocalAIRuntime = .textChat,
         serverArguments: [String] = [],
+        allowsTwoServerSlots: Bool = false,
         transcriptionRequestFormat: LocalASRRequestFormat? = nil,
         replacedByModelID: String? = nil
     ) {
@@ -58,8 +64,19 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
         self.capabilities = capabilities
         self.runtime = runtime
         self.serverArguments = serverArguments
+        self.allowsTwoServerSlots = allowsTwoServerSlots
         self.transcriptionRequestFormat = transcriptionRequestFormat
         self.replacedByModelID = replacedByModelID
+    }
+
+    /// Requests its server answers at once on this Mac, each with the whole
+    /// recommended context. Both the server's launch and the transcription
+    /// loop ask here, so they can't disagree. A Mac with less than 16 GB
+    /// keeps one.
+    func serverSlotCount(
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+    ) -> Int {
+        allowsTwoServerSlots && physicalMemory >= 16 * 1024 * 1024 * 1024 ? 2 : 1
     }
 
     var supportsTranscription: Bool {
@@ -82,6 +99,18 @@ struct LocalAIModel: Identifiable, Hashable, Codable, Sendable {
 }
 
 struct LocalAIModelCatalog {
+    /// Lets llama-server propose the next words from text already in the
+    /// prompt and have the model check them all at once. Cleanup mostly
+    /// repeats the transcript, so it takes about half the time; the model
+    /// still picks every word, and no second model is loaded. Longer
+    /// proposals (24) were slower. Checking words together can round
+    /// differently, so a reply may now and then choose another close word.
+    private static let copyAheadArguments = [
+        "--spec-type", "ngram-simple",
+        "--spec-ngram-simple-size-n", "3",
+        "--spec-ngram-simple-size-m", "12"
+    ]
+
     static let qwen25_7B = LocalAIModel(
         id: "qwen2.5-7b-instruct",
         displayName: "Qwen2.5 7B Instruct",
@@ -130,7 +159,7 @@ struct LocalAIModelCatalog {
         runtime: .textChat,
         // Otherwise it reasons at length first and can run out of tokens
         // with an empty reply.
-        serverArguments: ["--reasoning", "off"]
+        serverArguments: ["--reasoning", "off"] + copyAheadArguments
     )
 
     static let gemma4E4B = LocalAIModel(
@@ -163,7 +192,7 @@ struct LocalAIModelCatalog {
         runtime: .visionChat(projectorArtifactFileName: "gemma-4-e4b-it-mmproj-BF16.gguf"),
         // Gemma 4 can emit its reasoning before the answer; Quill needs only
         // the answer. llama.cpp v1.1.1 replaces enable_thinking with this.
-        serverArguments: ["--reasoning", "off"],
+        serverArguments: ["--reasoning", "off"] + copyAheadArguments,
         transcriptionRequestFormat: .chatCompletionsInputAudio
     )
 
@@ -203,13 +232,13 @@ struct LocalAIModelCatalog {
                 checksumSHA256: "41a342b5e4c514e968cb756de6cd1b7be39eff43c44c57a2ef5fc6522e36603d"
             )
         ]],
-        // Measured about 1.6 GB resident with the projector loaded, for both
-        // file versions (llama.cpp b11046 and v1.1.1, 4K context, one slot);
-        // rounded up for headroom.
-        approximateResidentRAMBytes: 2_000_000_000,
+        // Measured about 2.1 GB resident with the projector loaded (two slots
+        // of 4K context; 1.6 GB with one); rounded up for headroom.
+        approximateResidentRAMBytes: 2_500_000_000,
         minimumPhysicalMemoryBytes: 8 * 1024 * 1024 * 1024,
         capabilities: AIModelCapabilityCatalog.qwen3ASRCapabilities,
         runtime: .visionChat(projectorArtifactFileName: "qwen3-asr-0.6b-mmproj-Q8_0.gguf"),
+        allowsTwoServerSlots: true,
         transcriptionRequestFormat: .qwen3ASRChatCompletions
     )
 
@@ -235,17 +264,48 @@ struct LocalAIModelCatalog {
                 checksumSHA256: "24eaf9a96fa94fe36ed0c1de68d44cccdb3f2229ee614e5b1b5bab951bc37883"
             )
         ],
-        // Measured about 3.0 GB resident with the projector loaded (llama.cpp
-        // v1.1.1, 4K context, one slot); rounded up for headroom. 8 GB Macs
+        // Measured about 3.5 GB resident with the projector loaded (two slots
+        // of 4K context; 3.0 GB with one); rounded up for headroom. 8 GB Macs
         // keep 0.6B only.
-        approximateResidentRAMBytes: 3_500_000_000,
+        approximateResidentRAMBytes: 4_000_000_000,
         minimumPhysicalMemoryBytes: 16 * 1024 * 1024 * 1024,
         capabilities: AIModelCapabilityCatalog.qwen3ASRCapabilities,
         runtime: .visionChat(projectorArtifactFileName: "qwen3-asr-1.7b-mmproj-Q8_0.gguf"),
+        allowsTwoServerSlots: true,
         transcriptionRequestFormat: .qwen3ASRChatCompletions
     )
 
-    static let all: [LocalAIModel] = [quality, qwen25_7B, gemma4E4B, qwen3ASR06B, qwen3ASR17B]
+    // #918: needs llama.cpp v1.2.0 or later. Two requests at once are no
+    // faster than one (20.3 s and 19.6 s for 30 minutes), so it keeps one slot.
+    static let cohereTranscribeNano = LocalAIModel(
+        id: "cohere-transcribe-2.0-nano",
+        displayName: "Cohere Transcribe 2 Nano",
+        description: "Small, fast, and accurate.",
+        artifacts: [
+            LocalAIModelArtifact(
+                downloadURL: URL(string: "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8/cohere-transcribe-2.0-nano-Q8_0.gguf")!,
+                expectedFileName: "cohere-transcribe-2.0-nano-Q8_0.gguf",
+                approximateBytes: 89_564_544,
+                checksumSHA256: "f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7"
+            ),
+            LocalAIModelArtifact(
+                downloadURL: URL(string: "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf")!,
+                expectedFileName: "cohere-transcribe-2.0-nano-mmproj-Q8_0.gguf",
+                approximateBytes: 383_457_888,
+                checksumSHA256: "8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c"
+            )
+        ],
+        // Measured about 0.8 GB resident with the projector loaded; rounded up.
+        approximateResidentRAMBytes: 1_000_000_000,
+        minimumPhysicalMemoryBytes: 8 * 1024 * 1024 * 1024,
+        capabilities: AIModelCapabilityCatalog.cohereTranscribeCapabilities,
+        runtime: .visionChat(projectorArtifactFileName: "cohere-transcribe-2.0-nano-mmproj-Q8_0.gguf"),
+        transcriptionRequestFormat: .cohereTranscribeChatCompletions
+    )
+
+    static let all: [LocalAIModel] = [
+        quality, qwen25_7B, gemma4E4B, qwen3ASR06B, qwen3ASR17B, cohereTranscribeNano
+    ]
 
     /// The model that replaced `model`, if any (#917).
     static func replacement(for model: LocalAIModel) -> LocalAIModel? {

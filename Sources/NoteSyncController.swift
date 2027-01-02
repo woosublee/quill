@@ -21,15 +21,7 @@ protocol NoteSyncEngineHandle: NoteSyncEngineClient {
     func stop(forgetState: Bool)
     /// Each of these notes' records in iCloud, read right now. A stalled
     /// request gives up rather than wait for CloudKit's long default.
-    func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud]
-}
-
-/// A note's record as iCloud holds it now.
-enum NoteCopyInICloud {
-    case noNote
-    /// This record couldn't be read from iCloud right now.
-    case failed
-    case found(NoteSyncFetched)
+    func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCloudCopy]
 }
 
 /// What a check of iCloud found for an expired Recently Deleted note
@@ -58,16 +50,6 @@ enum NoteSyncTurnOnFailure: Error, Equatable {
     case notReady
 }
 
-/// What became of audio a Turn Off and Delete from iCloud left behind.
-enum NoteSyncLeftoverAudio: Equatable {
-    case deleted
-    /// Not this Mac's to delete any more: iCloud holds notes again (another
-    /// Mac turned sync on and uses the audio zone).
-    case inUse
-    /// iCloud couldn't be reached.
-    case failed
-}
-
 /// Why Turn Off and Delete from iCloud deleted nothing, leaving sync on.
 enum NoteSyncTurnOffFailure: Error, Equatable {
     case unreachable
@@ -85,6 +67,17 @@ enum NoteSyncTurnOffFailure: Error, Equatable {
 
 struct NoteSyncEngineEvents {
     let remoteChange: @MainActor (NoteSyncRemoteChange) -> Void
+}
+
+/// How `NoteSyncController.turnOn(prepare:undo:)` ended.
+enum NoteSyncTurnOnOutcome: Equatable {
+    case turnedOn
+    /// Sync was already on, or another window was turning it on or off:
+    /// nothing was prepared.
+    case superseded
+    /// `prepare` failed, so nothing started.
+    case notPrepared
+    case failed(NoteSyncTurnOnFailure)
 }
 
 /// iCloud sync on and off, its status for Settings, and the engine's life.
@@ -116,6 +109,11 @@ final class NoteSyncController: ObservableObject {
     static let leftoverScanInterval: TimeInterval = 24 * 60 * 60
 
     @Published private(set) var status: NoteSyncStatus = .off
+    /// Notes this Mac still sends, and notes the engine is about to read.
+    @Published private var sendingCount = 0
+    @Published private var comingNotes: Set<UUID> = []
+    /// The engine reads or sends right now.
+    @Published private var isEngineBusy = false
     @Published private(set) var isEnabled: Bool
     @Published private(set) var isTurningOn = false
     @Published private(set) var isSyncingNow = false
@@ -128,6 +126,24 @@ final class NoteSyncController: ObservableObject {
     @Published private(set) var audioLeftOnlyInOtherAccounts = false
     let unavailableReason: NoteSyncUnavailableReason?
     var onRemoteChange: ((NoteSyncRemoteChange) -> Void)?
+
+    /// Notes going up and coming down (#1032). `downloading`: the notes whose
+    /// recordings download now; one whose text also comes counts once.
+    func traffic(downloading: Set<UUID>) -> NoteSyncTraffic {
+        NoteSyncTraffic(up: sendingCount, down: comingNotes.union(downloading).count)
+    }
+
+    /// A pass runs, so the row shows the spinner in place of Sync Now.
+    var isPassRunning: Bool { isEngineBusy || isTurningOn || isSyncingNow }
+
+    /// The right side of the sync row: see `NoteSyncStatus.line`.
+    func line(downloading: Set<UUID>) -> NoteSyncLine? {
+        status.line(
+            traffic: traffic(downloading: downloading),
+            isRunning: isPassRunning,
+            isSyncingNow: isSyncingNow
+        )
+    }
 
     /// With sync on, a purge here can send a delete to iCloud, so each
     /// note's iCloud copy is checked first (#562); while no engine runs,
@@ -143,7 +159,7 @@ final class NoteSyncController: ObservableObject {
     /// the result, and every note while no engine runs, are unknown.
     func checkRecentlyDeletedInICloud(_ ids: Set<UUID>) async -> [UUID: RecentlyDeletedICloudCheck] {
         guard isEnabled, let engine, !isDeletingFromICloud, turnOffInProgress == nil else { return [:] }
-        let copies: [UUID: NoteCopyInICloud]
+        let copies: [UUID: NoteCloudCopy]
         do {
             copies = try await engine.noteCopiesInICloud(ids)
         } catch {
@@ -229,7 +245,7 @@ final class NoteSyncController: ObservableObject {
                 parts: parts, serverNotes: [:], device: device, deletingHere: coordinator.noteDeletesOwed
             )
         }
-        let copies: [UUID: NoteCopyInICloud]
+        let copies: [UUID: NoteCloudCopy]
         do {
             copies = try await engine.noteCopiesInICloud(toRead)
         } catch {
@@ -521,12 +537,37 @@ final class NoteSyncController: ObservableObject {
     /// before (such as why sync stopped) stays when turning on fails.
     @discardableResult
     func turnOn() async -> NoteSyncTurnOnFailure? {
-        guard unavailableReason == nil, !isEnabled, !isTurningOn else { return nil }
-        guard store?.isReadyForSync == true else { return .notReady }
-        let previousStatus = status
+        if case .failed(let failure) = await turnOn(prepare: {}, undo: {}) { return failure }
+        return nil
+    }
+
+    /// Sync is off, and nothing turns it on or off right now.
+    var canStartTurningOn: Bool {
+        unavailableReason == nil && !isEnabled && !isTurningOn && turnOffInProgress == nil && !isDeletingFromICloud
+    }
+
+    /// Turns on with what it needs (the place, the Google account) set by
+    /// `prepare`, in one step with taking the turn: two windows can choose
+    /// at once, and the one that comes second changes nothing. `undo` runs
+    /// before anyone else can start, when turning on failed.
+    func turnOn(prepare: () throws -> Void, undo: () -> Void) async -> NoteSyncTurnOnOutcome {
+        guard canStartTurningOn else { return .superseded }
+        guard store?.isReadyForSync == true else { return .failed(.notReady) }
+        do {
+            try prepare()
+        } catch {
+            return .notPrepared
+        }
         isTurningOn = true
-        status = .starting
         defer { isTurningOn = false }
+        guard let failure = await performTurnOn() else { return .turnedOn }
+        undo()
+        return .failed(failure)
+    }
+
+    private func performTurnOn() async -> NoteSyncTurnOnFailure? {
+        let previousStatus = status
+        status = .starting
         clearTagsLeftFromADelete()
         _ = await audioZoneDelete?.value
         let account = Task { await accountID() }
@@ -841,6 +882,12 @@ final class NoteSyncController: ObservableObject {
         coordinator.onStatusChange = { [weak self] status in
             self?.coordinatorStatusChanged(status)
         }
+        coordinator.onTrafficChange = { [weak self, weak coordinator] in
+            guard let self, let coordinator, self.coordinator === coordinator else { return }
+            self.sendingCount = coordinator.sendingCount
+            self.comingNotes = coordinator.comingNotes
+            self.isEngineBusy = coordinator.isEngineBusy
+        }
         coordinator.onNeedsFullRefetch = { [weak self] in
             // Restart after the engine's current event returns.
             DispatchQueue.main.async { self?.startOver() }
@@ -899,6 +946,9 @@ final class NoteSyncController: ObservableObject {
         engine?.stop(forgetState: forgetState)
         engine = nil
         coordinator = nil
+        sendingCount = 0
+        comingNotes = []
+        isEngineBusy = false
     }
 
     private func coordinatorStatusChanged(_ newStatus: NoteSyncStatus) {

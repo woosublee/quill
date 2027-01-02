@@ -95,6 +95,8 @@ extension NoteSyncLocalStore {
 /// The sync engine's pending changes, as the coordinator sees them.
 protocol NoteSyncEngineClient: AnyObject {
     func enqueueSaves(_ ids: [UUID])
+    /// Drops queued saves of notes that turned out to be there already.
+    func cancelSaves(_ ids: [UUID])
     func enqueueDeletes(_ ids: [UUID])
     /// Drops deletes still waiting to go up.
     func cancelDeletes(_ ids: [UUID])
@@ -106,6 +108,9 @@ protocol NoteSyncEngineClient: AnyObject {
     func pendingAudioDeletes() -> [NoteAudioPartID]
     /// Changes of any kind still waiting to go up.
     func pendingChangeCount() -> Int
+    /// The notes whose text, and whose recording parts, wait to go up, from
+    /// one read of the queue.
+    func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>)
     /// Note deletes waiting in the engine.
     func pendingNoteDeletes() -> [UUID]
     func cancelAudioSaves(noteID: UUID)
@@ -124,91 +129,6 @@ protocol NoteSyncEngineClient: AnyObject {
     /// What iCloud's copy of each of these notes says of its audio.
     /// `timeLimited` keeps a stalled request from holding up its caller.
     func audioOfNotesInICloud(_ ids: Set<UUID>, timeLimited: Bool) async throws -> [UUID: NoteAudioInICloud]
-}
-
-/// What iCloud said of each audio part asked about.
-struct NoteAudioPartsLookup {
-    /// Parts iCloud holds.
-    var found: Set<NoteAudioPartID> = []
-    /// Parts whose own read failed: iCloud said nothing about them.
-    var unread: Set<NoteAudioPartID> = []
-
-    /// The parts iCloud said it doesn't have. An unread part is neither
-    /// there nor missing (#846, #853).
-    func missing(of parts: [NoteAudioPartID]) -> [NoteAudioPartID] {
-        parts.filter { !found.contains($0) && !unread.contains($0) }
-    }
-
-    func hasUnread(in parts: [NoteAudioPartID]) -> Bool {
-        parts.contains(where: unread.contains)
-    }
-}
-
-/// What iCloud's copy of a note says of its audio.
-enum NoteAudioInICloud: Equatable {
-    case noNote
-    /// The record can't be read here (a newer version wrote it, say).
-    case unreadable
-    case noMarker
-    case marker(NoteAudioManifest)
-
-    /// From the record's payload, as fetched.
-    static func read(payload: Data?) -> NoteAudioInICloud {
-        guard let payload, let record = try? NoteSyncPayload.decode(payload), !record.hasUnreadableKnownFields else {
-            return .unreadable
-        }
-        // A newer build may name the note's audio in a way this one doesn't
-        // know: its record decides nothing here.
-        if case .int(let version)? = record.fields[NoteSyncRecord.schemaVersionKey], version > NoteSyncRecord.schemaVersion {
-            return .unreadable
-        }
-        switch record.fields[NoteSyncField.audioManifest.rawValue] {
-        case nil:
-            return .noMarker
-        case .data(let data)?:
-            return NoteAudioManifest.decode(data).map(NoteAudioInICloud.marker) ?? .unreadable
-        case _?:
-            return .unreadable
-        }
-    }
-}
-
-struct NoteAudioPartInICloud: Equatable {
-    let part: NoteAudioPartID
-    let saved: Date
-}
-
-enum NoteAudioSendFailure {
-    case quotaExceeded(NoteAudioPartID)
-    /// Offline; the engine retries these itself.
-    case network
-    /// The iCloud account needs attention. Says so only: the engine keeps
-    /// the part and sends it again itself.
-    case accountNeedsAttention
-    case failed(NoteAudioPartID)
-    case deleteFailed(NoteAudioPartID)
-}
-
-struct NoteSyncFetched {
-    let noteID: UUID
-    let payload: Data?
-    let systemFields: Data
-}
-
-enum NoteSyncSendFailure {
-    case serverChanged(noteID: UUID, serverPayload: Data?, serverSystemFields: Data)
-    case quotaExceeded(noteID: UUID)
-    case network(noteID: UUID)
-    /// The iCloud account needs attention. Says so only: the engine keeps
-    /// the change and sends it again itself.
-    case accountNeedsAttention
-    case unknownItemOnDelete(noteID: UUID)
-    /// iCloud has no record for the saved change tag (another Mac removed
-    /// it): the save is tried again without the tag.
-    case unknownItemOnSave(noteID: UUID)
-    /// Any other failed delete: retried as a delete.
-    case deleteFailed(noteID: UUID)
-    case other(noteID: UUID)
 }
 
 enum NoteSyncPauseReason: Equatable {
@@ -234,9 +154,67 @@ enum NoteSyncPauseReason: Equatable {
 enum NoteSyncStatus: Equatable {
     case off
     case starting
-    case uploading(done: Int, total: Int)
+    /// The first upload is running. How many notes go up or come down is
+    /// counted apart (`NoteSyncController.traffic`).
+    case uploading
     case upToDate(Date)
     case paused(NoteSyncPauseReason)
+}
+
+extension NoteSyncStatus {
+    /// What Settings shows at the right of the sync row (#1032): the counts
+    /// and the spinner while a pass runs, else the last sync's time (nil
+    /// before the first) with Sync Now. So a first sync that keeps failing
+    /// shows Sync Now between its tries. Nil while sync is off or paused,
+    /// whose sentence shows instead. With no pass running, what waits to go
+    /// up (its next try, say) and a recording that downloads show their
+    /// counts beside Sync Now, as on the iPhone: the time alone would read
+    /// as all sent.
+    func line(traffic: NoteSyncTraffic, isRunning: Bool, isSyncingNow: Bool) -> NoteSyncLine? {
+        let lastSynced: Date?
+        switch self {
+        case .off, .paused: return nil
+        case .starting, .uploading: lastSynced = nil
+        case .upToDate(let date): lastSynced = date
+        }
+        guard isRunning || isSyncingNow else {
+            return traffic.isEmpty ? .upToDate(lastSynced) : .syncing(traffic)
+        }
+        return .make(
+            accountNeedsAttention: false, isOnline: true, isStorageFull: false, failingNotes: 0,
+            pendingUploads: traffic.up, pendingDownloads: traffic.down,
+            isWorking: isSyncingNow || lastSynced == nil,
+            lastSynced: lastSynced
+        )
+    }
+}
+
+/// Whether CKSyncEngine is fetching or sending now. It says when its own
+/// passes begin and end; a fetch or send asked for here also ends when its
+/// call returns or throws, so one that failed without a word doesn't read as
+/// still running. A send the engine began itself also ends once a fetch
+/// asked for here finds nothing left to send.
+struct NoteSyncPassActivity {
+    private var askedFetches = 0
+    private var askedSends = 0
+    private var isFetching = false
+    private var isSending = false
+
+    var isRunning: Bool { askedFetches > 0 || askedSends > 0 || isFetching || isSending }
+
+    mutating func askedFetchBegan() { askedFetches += 1 }
+    mutating func askedFetchEnded(nothingToSend: Bool) {
+        askedFetches = max(0, askedFetches - 1)
+        if askedFetches == 0 { isFetching = false }
+        if nothingToSend { isSending = false }
+    }
+    mutating func askedSendBegan() { askedSends += 1 }
+    mutating func askedSendEnded() {
+        askedSends = max(0, askedSends - 1)
+        if askedSends == 0 { isSending = false }
+    }
+    mutating func fetching(_ isOn: Bool) { isFetching = isOn }
+    mutating func sending(_ isOn: Bool) { isSending = isOn }
 }
 
 struct NoteSyncRemoteChange: Equatable {
@@ -244,6 +222,20 @@ struct NoteSyncRemoteChange: Equatable {
     var purged: [DeletedPipelineHistoryAssets] = []
     /// Records that couldn't be read or applied.
     var skipped = 0
+    /// The notes of those records, so an engine knows which copies it may
+    /// not remove (a second Drive copy that wasn't merged).
+    var skippedNotes: Set<UUID> = []
+    /// What arrived wasn't (all) applied: sync stopped, the store wasn't
+    /// ready, or it couldn't save. An engine that keeps its own position
+    /// reads the same changes again rather than move past them.
+    var notTaken = false
+
+    /// What changed, so "nothing changed" (`== NoteSyncRemoteChange()`)
+    /// still reads true for changes not taken.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.changed == rhs.changed && lhs.purged == rhs.purged
+            && lhs.skipped == rhs.skipped && lhs.skippedNotes == rhs.skippedNotes
+    }
 }
 
 /// Decides what to send and applies what arrives. It knows nothing about
@@ -255,13 +247,12 @@ final class NoteSyncCoordinator {
     private let now: () -> Date
     private let localAudioURL: (String) -> URL?
     private let hashFile: (URL) async throws -> String
-    private var uploadTotal = 0
     /// Notes of the first upload whose text, or whose audio, isn't up yet.
     private var uploadWaitingText: Set<UUID> = []
     private var uploadWaitingAudio: Set<UUID> = []
-    private var uploadDone: Int { uploadTotal - uploadWaitingText.union(uploadWaitingAudio).count }
-    /// The first upload is running, whatever the line shows: its progress
-    /// is counted while notes that couldn't sync show first (#815), or a
+    var firstUploadWaiting: Set<UUID> { uploadWaitingText.union(uploadWaitingAudio) }
+    /// The first upload is running, whatever the line shows: what it waits
+    /// for is counted while notes that couldn't sync show first (#815), or a
     /// notice (offline, an account to look at) does. It ends once nothing
     /// is left to send, or when the account changes or iCloud data is
     /// deleted.
@@ -273,6 +264,33 @@ final class NoteSyncCoordinator {
         }
     }
     var onStatusChange: ((NoteSyncStatus) -> Void)?
+    /// How many notes this Mac still sends, with their recordings (#1032).
+    /// A recording only being checked against iCloud isn't one.
+    private(set) var sendingCount = 0 {
+        didSet {
+            if sendingCount != oldValue { onTrafficChange?() }
+        }
+    }
+    /// Notes the engine knows it is about to read. Only Drive lists them
+    /// first; CKSyncEngine hands notes over without saying how many come.
+    private(set) var comingNotes: Set<UUID> = [] {
+        didSet {
+            if comingNotes != oldValue { onTrafficChange?() }
+        }
+    }
+    /// The engine reads or sends right now; false between tries.
+    private(set) var isEngineBusy = false {
+        didSet {
+            if isEngineBusy != oldValue { onTrafficChange?() }
+        }
+    }
+    var onTrafficChange: (() -> Void)?
+    private var sendingText: Set<UUID> = []
+    private var sendingAudio: Set<UUID> = []
+    /// Notes whose last part is up and whose marker isn't written yet, so
+    /// the count doesn't drop and come back when the marker goes up.
+    private var finishingAudio: Set<UUID> = []
+    private var isCountScheduled = false
     /// A fetched record couldn't be saved locally while the engine moved
     /// past it, so sync must start over from the beginning.
     var onNeedsFullRefetch: (() -> Void)?
@@ -302,6 +320,12 @@ final class NoteSyncCoordinator {
     /// Marked notes of the first upload, held back until their marker is
     /// checked: a marker from another account must not reach this one.
     private var savesAfterCheck: Set<UUID> = []
+    /// Held notes whose copy there turned out to be the same as here: once
+    /// checked they go up only if their marker changed (#1033).
+    private var heldButSame: Set<UUID> = []
+    /// A check let such notes go without sending: no send will end the first
+    /// upload, so the check does.
+    private var settlesAfterCheck = false
     /// Set once the controller replaces or drops this coordinator: work
     /// still running (an audio check, a hash) must not touch the store.
     private var isRetired = false
@@ -336,27 +360,30 @@ final class NoteSyncCoordinator {
         try await Task.detached(priority: .utility) { try NoteAudioParts.sha256(of: url) }.value
     }
 
-    /// Queues every settled note on this Mac, for turning sync on. Audio
+    /// Queues every settled note on this Mac, for turning sync on. The ones
+    /// the first read finds there unchanged leave the queue again
+    /// (`alreadyThere`), so a read that fails never drops one. Audio
     /// is checked against iCloud first: parts already there aren't sent
     /// again, and a marker left from audio iCloud no longer has is cleared.
     func startInitialUpload() {
         let notes = store.audioSyncSnapshots()
         let ids = notes.map(\.id)
-        uploadTotal = ids.count
         uploadWaitingText = Set(ids)
         savesAfterCheck = Set(notes.filter { $0.manifest != nil }.map(\.id))
         engine.enqueueSaves(ids.filter { !savesAfterCheck.contains($0) })
         uploadWaitingAudio = Set(notes.filter { $0.manifest == nil && usableAudio($0) != nil }.map(\.id))
-        status = ids.isEmpty ? .starting : .uploading(done: 0, total: ids.count)
+        status = ids.isEmpty ? .starting : .uploading
         isFirstUploadRunning = !ids.isEmpty
+        countSending()
         print("[NoteSync] Queued \(ids.count) notes for the first upload")
         checkAudioSoon(ids, verifyMarked: true, snapshots: notes)
     }
 
     /// After a relaunch: audio that isn't marked as in iCloud and isn't
     /// waiting to go up, such as audio whose last part went up just before
-    /// the app quit.
+    /// the app quit. What the engine kept queued from before counts at once.
     func resumeAudioUploads() {
+        countSending()
         let notes = store.audioSyncSnapshots()
         checkAudioSoon(notes.map(\.id), verifyMarked: false, snapshots: notes)
     }
@@ -379,6 +406,49 @@ final class NoteSyncCoordinator {
             check.append(id)
         }
         checkAudioSoon(check, verifyMarked: false)
+    }
+
+    /// Counts again what waits to go up: note saves and recording parts in
+    /// the engine, ones that failed and wait for their next try, and notes
+    /// held until their marker is checked. Reading a
+    /// long queue takes a while, so everything that changes in one turn of
+    /// the main loop is counted once, after it.
+    private func countSending() {
+        guard !isCountScheduled else { return }
+        isCountScheduled = true
+        DispatchQueue.main.async { [weak self] in self?.countSendingNow() }
+    }
+
+    private func countSendingNow() {
+        isCountScheduled = false
+        if isStopped {
+            sendingText = []
+            sendingAudio = []
+        } else {
+            let waiting = engine.notesWaitingToGoUp()
+            sendingText = waiting.text.union(savesAfterCheck).union(saveRetries.waiting)
+            sendingAudio = waiting.audio.union(finishingAudio)
+                .union(audioSaveRetries.waiting.map(\.noteID))
+        }
+        sendingCount = sendingText.union(sendingAudio).count
+    }
+
+    /// A note's text went up: counted at once, without reading the engine's
+    /// queue for every note.
+    private func textSent(_ id: UUID) {
+        guard sendingText.remove(id) != nil, !sendingAudio.contains(id) else { return }
+        sendingCount -= 1
+    }
+
+    func handleEngineBusy(_ isBusy: Bool) {
+        guard !isRetired else { return }
+        isEngineBusy = isBusy
+    }
+
+    /// The notes the Drive engine still has to read; empty once it's done.
+    func handleNotesComing(_ ids: Set<UUID>) {
+        guard !isStopped else { return }
+        comingNotes = ids
     }
 
     /// Queues note saves, except notes held until their audio check ends.
@@ -420,7 +490,12 @@ final class NoteSyncCoordinator {
 
     private func checkAudioSoon(_ ids: [UUID], verifyMarked: Bool, snapshots: [NoteAudioSyncSnapshot]? = nil) {
         guard !ids.isEmpty, !isStopped else { return }
-        startAudioWork { await self.checkAudio(ids, verifyMarked: verifyMarked, snapshots: snapshots) }
+        startAudioWork {
+            await self.checkAudio(ids, verifyMarked: verifyMarked, snapshots: snapshots)
+            guard self.settlesAfterCheck else { return }
+            self.settlesAfterCheck = false
+            if self.engine.pendingChangeCount() == 0 { self.handleFetchFinished(pending: 0) }
+        }
     }
 
     /// One note's audio as a check sees it: the file here, or only the
@@ -605,7 +680,30 @@ final class NoteSyncCoordinator {
     private func releaseHeldNotes(_ ids: [UUID]) {
         guard !ids.isEmpty, !isStopped else { return }
         savesAfterCheck.subtract(ids)
-        engine.enqueueSaves(ids)
+        let same = heldButSame.intersection(ids)
+        heldButSame.subtract(ids)
+        let send = ids.filter { !same.contains($0) }
+        if !send.isEmpty { engine.enqueueSaves(send) }
+        if !same.isEmpty {
+            uploadWaitingText.subtract(same)
+            settlesAfterCheck = true
+            reportUploadProgress()
+        }
+        countSending()
+    }
+
+    /// Notes of the first upload the read found there exactly as they are
+    /// here: their text isn't sent (#1033). Held ones still wait for their
+    /// marker's check, which sends them if the marker changes.
+    private func alreadyThere(_ ids: [UUID]) {
+        let same = ids.filter(uploadWaitingText.contains)
+        guard !same.isEmpty else { return }
+        heldButSame.formUnion(same.filter(savesAfterCheck.contains))
+        let queued = same.filter { !savesAfterCheck.contains($0) }
+        guard !queued.isEmpty else { return }
+        engine.cancelSaves(queued)
+        uploadWaitingText.subtract(queued)
+        reportUploadProgress()
     }
 
     /// Looks the notes' parts up and acts on what is missing: sends it, or
@@ -699,6 +797,7 @@ final class NoteSyncCoordinator {
             print("[NoteSync] Queued \(send.count) audio parts iCloud doesn't have")
         }
         // The note goes up again so other Macs see its marker change.
+        heldButSame.subtract(marked + unmarked)
         enqueueNoteSaves(marked + unmarked)
         // A note held for an unread part goes up now: its marker is unchanged,
         // and a read that keeps failing mustn't keep its text from iCloud.
@@ -714,6 +813,7 @@ final class NoteSyncCoordinator {
             uploadWaitingAudio.subtract(marked)
             reportUploadProgress()
         }
+        countSending()
         return toRead
     }
 
@@ -841,14 +941,15 @@ final class NoteSyncCoordinator {
         let wasSending = !stopAudioWork(on: id, pending: pending).isEmpty
         audioToCheck.remove(id)
         savesAfterCheck.remove(id)
+        heldButSame.remove(id)
         uploadWaitingText.remove(id)
         uploadWaitingAudio.remove(id)
         return audioToDelete(of: id, audio, wasSending: wasSending)
     }
 
-    /// During the first upload, notes that couldn't sync show ahead of its
-    /// progress, the order both apps use (`NoteSyncLine`); the progress
-    /// shows again once they go up.
+    /// During the first upload, notes that couldn't sync show ahead of it,
+    /// the order both apps use (`NoteSyncLine`); it shows again once they
+    /// go up.
     private func reportUploadProgress() {
         guard isFirstUploadRunning else { return }
         // A notice (a full iCloud, an account, offline) stays until it clears.
@@ -859,7 +960,7 @@ final class NoteSyncCoordinator {
         status = firstUploadLine
     }
 
-    /// The first upload's line: notes that couldn't sync, else its progress.
+    /// The first upload's line: notes that couldn't sync, else that it runs.
     /// Failed notes stay shown while a retry of theirs is in flight, so the
     /// line doesn't flip back and forth at every retry.
     private var firstUploadLine: NoteSyncStatus {
@@ -871,13 +972,13 @@ final class NoteSyncCoordinator {
            !saveRetries.unconfirmed.isEmpty || !audioSaveRetries.unconfirmed.isEmpty {
             return status
         }
-        return .uploading(done: uploadDone, total: uploadTotal)
+        return .uploading
     }
 
     /// After a notice clears: the first upload's line while it still runs,
     /// else starting, until the next fetch settles the status.
     private func showUploadOrStarting() {
-        status = isFirstUploadRunning && uploadDone < uploadTotal ? firstUploadLine : .starting
+        status = isFirstUploadRunning && !firstUploadWaiting.isEmpty ? firstUploadLine : .starting
     }
 
     func handleLocalChanges(_ changes: [PipelineHistoryChange]) {
@@ -899,6 +1000,7 @@ final class NoteSyncCoordinator {
                 for part in audioSaveRetries.givenUp where part.noteID == id {
                     audioSaveRetries.forget(part)
                 }
+                heldButSame.remove(id)
                 let owed = saveRetries.unconfirmed.contains(id)
                 saveRetries.forget(id)
                 if store.isSyncable(id: id) {
@@ -939,6 +1041,7 @@ final class NoteSyncCoordinator {
         if !deletes.isEmpty { engine.enqueueDeletes(deletes) }
         if !audioDeletes.isEmpty { engine.enqueueAudioDeletes(audioDeletes) }
         reportFailedChanges()
+        countSending()
         var cleanUps = keyedLookUp
         for id in lookUp { cleanUps[id] = .some(nil) }
         cleanUpAudioSoon(cleanUps)
@@ -967,12 +1070,14 @@ final class NoteSyncCoordinator {
             saveRetries.forget(id)
             deleteRetries.remember(id)
             engine.enqueueDeletes([id])
+            textSent(id)
             return
         case nil:
             // Can't tell: it went up all the same, and the next save
             // records its change tag.
             saveRetries.forget(id)
             uploadWaitingText.remove(id)
+            textSent(id)
             reportUploadProgress()
             return
         case true?:
@@ -989,6 +1094,7 @@ final class NoteSyncCoordinator {
         }
         saveRetries.forget(id)
         uploadWaitingText.remove(id)
+        textSent(id)
         reportUploadProgress()
     }
 
@@ -1004,10 +1110,21 @@ final class NoteSyncCoordinator {
         return NoteSyncOutgoingAudio(part: part, fileURL: file.url, byteCount: file.bytes)
     }
 
+    /// These parts are up, and `handleAudioPartSaved` follows for each: their
+    /// notes stay counted until then.
+    func handleAudioPartsWentUp(_ parts: [NoteAudioPartID]) {
+        finishingAudio.formUnion(parts.map(\.noteID))
+    }
+
     /// After the last part of a note is up, checks that iCloud holds every
     /// part and writes the marker.
     func handleAudioPartSaved(_ part: NoteAudioPartID) async {
         let id = part.noteID
+        finishingAudio.insert(id)
+        defer {
+            finishingAudio.remove(id)
+            countSending()
+        }
         audioSaveRetries.forget(part)
         guard !isStopped else { return }
         reportUploadProgress()
@@ -1061,6 +1178,7 @@ final class NoteSyncCoordinator {
                 audioDeleteRetries.failed(part, at: time, keepTrying: true)
             }
         }
+        countSending()
         setFailureStatus(quotaCount: quotaCount, account: account, offline: offline)
         if !failures.isEmpty {
             print("[NoteSync] \(failures.count) audio changes failed to send")
@@ -1116,6 +1234,8 @@ final class NoteSyncCoordinator {
     /// that send's failures, which may show the notice again.
     func handleChangesWentThrough() {
         accountWorks()
+        // A stale part the engine dropped says no more than this.
+        countSending()
     }
 
     /// An audio part delete went through: a retry of it goes.
@@ -1202,6 +1322,7 @@ final class NoteSyncCoordinator {
         if !deletes.isEmpty { engine.enqueueDeletes(deletes) }
         reportFailedChanges()
         cleanUpAudioSoon(cleanUpsForClearedUploads())
+        countSending()
         setFailureStatus(quotaCount: quotaCount, account: account, offline: offline)
         if !failures.isEmpty {
             print("[NoteSync] \(failures.count) changes failed to send")
@@ -1212,19 +1333,25 @@ final class NoteSyncCoordinator {
         var change = NoteSyncRemoteChange()
         // After an account change or a deletion elsewhere, nothing that
         // arrives touches local notes.
-        guard !isStopped else { return change }
+        guard !isStopped else {
+            change.notTaken = true
+            return change
+        }
         guard store.isReadyForSync else {
             onNeedsFullRefetch?()
+            change.notTaken = true
             return change
         }
         var needsUpload: [UUID] = []
         var returned: [UUID] = []
+        var same: [UUID] = []
         var needsFullRefetch = false
         for fetched in records {
             guard let payload = fetched.payload,
                   let record = try? NoteSyncPayload.decode(payload),
                   record.noteID == fetched.noteID else {
                 change.skipped += 1
+                change.skippedNotes.insert(fetched.noteID)
                 continue
             }
             do {
@@ -1238,12 +1365,15 @@ final class NoteSyncCoordinator {
                     returned.append(record.noteID)
                 case .updated(needsUpload: false):
                     change.changed.append(record.noteID)
+                    same.append(record.noteID)
                 case .updated(needsUpload: true):
                     change.changed.append(record.noteID)
                     needsUpload.append(record.noteID)
+                    heldButSame.remove(record.noteID)
                 }
             } catch PipelineHistorySyncError.incompleteRecord, PipelineHistorySyncError.unreadableRecord {
                 change.skipped += 1
+                change.skippedNotes.insert(fetched.noteID)
             } catch {
                 // The store couldn't save it; the record would be lost once
                 // the engine saves its position.
@@ -1252,6 +1382,7 @@ final class NoteSyncCoordinator {
         }
         if needsFullRefetch {
             onNeedsFullRefetch?()
+            change.notTaken = true
             return change
         }
         var audioDeletes: [NoteAudioPartID] = []
@@ -1297,7 +1428,9 @@ final class NoteSyncCoordinator {
             }
         }
         reportFailedChanges()
+        alreadyThere(same)
         if !needsUpload.isEmpty, !isStopped { enqueueNoteSaves(needsUpload) }
+        countSending()
         // Another Mac may have cleared a marker for audio this Mac holds:
         // it is checked against iCloud and marked again when it's all there.
         // Notes with parts given up wait for an edit, Sync Now or a relaunch.
@@ -1495,7 +1628,10 @@ final class NoteSyncCoordinator {
     /// A fetch or send finished. With nothing left to send, sync is up to date.
     func handleFetchFinished(pending: Int) {
         // What saves and deletes went through since is now known.
-        defer { reportFailedChanges() }
+        defer {
+            reportFailedChanges()
+            countSending()
+        }
         guard !isStopped else { return }
         guard !isHoldingRetries else { return }
         let retriedForQuota = quotaRetryPending
@@ -1571,7 +1707,7 @@ final class NoteSyncCoordinator {
         if case .paused(.accountNeedsAttention) = status, busy { return }
         // Offline stays shown until the network comes back.
         if isOffline, case .paused(.offline) = status { return }
-        if isFirstUploadRunning, uploadDone < uploadTotal, busy {
+        if isFirstUploadRunning, !firstUploadWaiting.isEmpty, busy {
             // Back online: the upload's line again.
             if case .paused(.offline) = status { showUploadOrStarting() } else { reportUploadProgress() }
             return
@@ -1610,6 +1746,7 @@ final class NoteSyncCoordinator {
     /// A sent batch was applied: what went through is known now.
     func handleSendApplied() {
         reportFailedChanges()
+        countSending()
     }
 
     private func reportFailedChanges() {
@@ -1658,6 +1795,7 @@ final class NoteSyncCoordinator {
         if !saves.isEmpty { enqueueNoteSaves(saves) }
         if !deletes.isEmpty { engine.enqueueDeletes(deletes) }
         reportFailedChanges()
+        countSending()
     }
 
     /// Sync Now: every change that failed, given up or still waiting, is
@@ -1699,6 +1837,15 @@ final class NoteSyncCoordinator {
         // there, and turning sync on checks them against iCloud.
         store.clearChangeTags(forgettingAudio: false)
         print("[NoteSync] Paused: iCloud account \(signedOut ? "signed out" : "changed")")
+    }
+
+    /// Every syncable note with a change tag, and its tag.
+    func notesWithSyncTags() -> [UUID: Data] {
+        var tags: [UUID: Data] = [:]
+        for id in store.syncableNoteIDs() {
+            if let data = store.syncSystemFields(id: id) { tags[id] = data }
+        }
+        return tags
     }
 
     func handleZoneDeleted() {

@@ -1,6 +1,5 @@
 import AppKit
 import CloudKit
-import CryptoKit
 import Foundation
 import Network
 import QuillNoteSyncCore
@@ -25,13 +24,14 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     private let database: CKDatabase
     private var syncEngine: CKSyncEngine?
     private weak var coordinator: NoteSyncCoordinator?
-    /// Guards `syncEngine`, `isStopped`, `isFetching`, `deleteHold`,
+    /// Guards `syncEngine`, `isStopped`, `isFetching`, `activity`, `deleteHold`,
     /// `zoneDeleteFailed` and `deletedZones`, which
     /// CloudKit's queues and the main thread share.
     /// Timers and observers are touched on the main thread only.
     private let lock = NSLock()
     private var isStopped = false
     private var isFetching = false
+    private var activity = NoteSyncPassActivity()
     private var deleteHold = NoteSyncDeleteHold<CKSyncEngine.PendingRecordZoneChange>()
     private var zoneDeleteFailed = false
     /// Zones this Mac's delete removed, or found already gone.
@@ -128,6 +128,11 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         engine.state.add(pendingRecordZoneChanges: ids.map { .saveRecord(NoteSyncCloudRecord.recordID(for: $0)) })
     }
 
+    func cancelSaves(_ ids: [UUID]) {
+        guard let engine = activeEngine() else { return }
+        engine.state.remove(pendingRecordZoneChanges: ids.map { .saveRecord(NoteSyncCloudRecord.recordID(for: $0)) })
+    }
+
     func enqueueDeletes(_ ids: [UUID]) {
         guard let engine = activeEngine() else { return }
         engine.state.add(pendingRecordZoneChanges: ids.map { .deleteRecord(NoteSyncCloudRecord.recordID(for: $0)) })
@@ -150,6 +155,18 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
 
     func pendingChangeCount() -> Int {
         activeEngine()?.state.pendingRecordZoneChanges.count ?? 0
+    }
+
+    /// A part's record name begins with its note's ID; a note's is the ID.
+    func notesWaitingToGoUp() -> (text: Set<UUID>, audio: Set<UUID>) {
+        var text: Set<UUID> = [], audio: Set<UUID> = []
+        for change in activeEngine()?.state.pendingRecordZoneChanges ?? [] {
+            guard case .saveRecord(let recordID) = change else { continue }
+            let name = recordID.recordName
+            guard let id = UUID(uuidString: String(name.prefix(36))) else { continue }
+            if name.utf8.count == 36 { text.insert(id) } else { audio.insert(id) }
+        }
+        return (text, audio)
     }
 
     func pendingNoteDeletes() -> [UUID] {
@@ -196,46 +213,10 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         engine.state.remove(pendingRecordZoneChanges: parts.map { .saveRecord(NoteAudioCloudRecord.recordID(for: $0)) })
     }
 
-    /// Looks parts up a few hundred at a time, asking for one small field
-    /// only. A part iCloud doesn't have, or a missing zone, reads as absent;
-    /// a part whose own read failed is listed as unread (#846); any other
-    /// error throws.
+    /// A part iCloud's reply leaves out reads as absent.
     func lookUpAudioParts(_ parts: [NoteAudioPartID]) async throws -> NoteAudioPartsLookup {
         guard activeEngine() != nil else { throw NoteSyncEngineError.notRunning }
-        // A stalled lookup gives up rather than wait for CloudKit's long
-        // default, as `noteRecordsInICloud` does: it reads no audio.
-        let limit = CKOperation.Configuration()
-        limit.timeoutIntervalForRequest = 30
-        limit.timeoutIntervalForResource = 60
-        var lookup = NoteAudioPartsLookup()
-        var start = 0
-        while start < parts.count {
-            let chunk = parts[start..<min(start + 200, parts.count)]
-            start += 200
-            let results: [CKRecord.ID: Result<CKRecord, Error>]
-            do {
-                let recordIDs = chunk.map(NoteAudioCloudRecord.recordID(for:))
-                results = try await database.configuredWith(configuration: limit) { database in
-                    try await database.records(for: recordIDs, desiredKeys: NoteAudioCloudRecord.lookupKeys)
-                }
-            } catch let error as CKError where Self.isZoneGone(error.code) {
-                continue
-            }
-            for (recordID, result) in results {
-                switch result {
-                case .success:
-                    if let part = NoteAudioCloudRecord.part(from: recordID) { lookup.found.insert(part) }
-                case .failure(let error):
-                    if let code = (error as? CKError)?.code, code == .unknownItem || Self.isZoneGone(code) { continue }
-                    // Only an error about this record alone leaves it unread;
-                    // one about iCloud or the account says nothing of any part.
-                    guard Self.isAboutThisRecordOnly(error),
-                          let part = NoteAudioCloudRecord.part(from: recordID) else { throw error }
-                    lookup.unread.insert(part)
-                }
-            }
-        }
-        return lookup
+        return try await NoteSyncCloudReads.lookUpAudioParts(parts, in: database, unansweredIsUnread: false)
     }
 
     /// Where downloaded parts and partial audio wait, beside the outbox.
@@ -246,7 +227,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     /// Downloads one part, reporting progress, and copies its bytes to a new
     /// file under `Sync/downloads` before CloudKit removes its cached copy.
     func fetchAudioPart(_ part: NoteAudioPartID, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        guard activeEngine() != nil else { throw NoteAudioFetchError.failed }
+        guard activeEngine() != nil else { throw NoteAudioPartFetchError.failed }
         let destination = downloadsDirectory
             .appendingPathComponent("\(part.recordName)-\(UUID().uuidString).fetched")
         let operation = CKFetchRecordsOperation(recordIDs: [NoteAudioCloudRecord.recordID(for: part)])
@@ -258,7 +239,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
             switch result {
             case .success(let record):
                 guard let asset = record[NoteAudioCloudRecord.dataKey] as? CKAsset, let file = asset.fileURL else {
-                    outcome.result = .failure(NoteAudioFetchError.failed)
+                    outcome.result = .failure(NoteAudioPartFetchError.failed)
                     return
                 }
                 do {
@@ -269,7 +250,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
                     try FileManager.default.copyItem(at: file, to: destination)
                     outcome.result = .success(destination)
                 } catch {
-                    outcome.result = .failure(NoteAudioFetchError.failed)
+                    outcome.result = .failure(NoteAudioPartFetchError.failed)
                 }
             case .failure(let error):
                 outcome.result = .failure(Self.fetchError(error))
@@ -311,11 +292,11 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     /// operation's error says (offline fails the whole fetch).
     static func audioFetchResult(part: Result<URL, Error>?, operationError: Error?) -> Result<URL, Error> {
         if let part { return part }
-        guard let operationError else { return .failure(NoteAudioFetchError.failed) }
+        guard let operationError else { return .failure(NoteAudioPartFetchError.failed) }
         return .failure(fetchError(operationError))
     }
 
-    private static func fetchError(_ error: Error) -> NoteAudioFetchError {
+    private static func fetchError(_ error: Error) -> NoteAudioPartFetchError {
         if let error = error as? URLError {
             return [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost]
                 .contains(error.code) ? .offline : .failed
@@ -329,7 +310,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         case .networkUnavailable, .networkFailure:
             return .offline
         // Gone: a delete took the part, or the iCloud data was deleted.
-        case let code where code == .unknownItem || isZoneGone(code):
+        case let code where code == .unknownItem || NoteSyncCloudReads.isZoneGone(code):
             return .missing
         default:
             // Including a busy server, which isn't offline: try again.
@@ -342,56 +323,12 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     /// (The daily leftover search lists the whole zone too, so its cost
     /// grows with every part in iCloud.)
     func audioParts(ofNotes ids: Set<UUID>) async throws -> [NoteAudioPartID] {
-        try await listAudioParts().map(\.part).filter { ids.contains($0.noteID) }
+        try await allAudioParts().map(\.part).filter { ids.contains($0.noteID) }
     }
 
     func allAudioParts() async throws -> [NoteAudioPartInICloud] {
-        try await listAudioParts()
-    }
-
-    /// Every part in the audio zone, read from the start of its changes;
-    /// only part names and save dates, never the audio.
-    private func listAudioParts() async throws -> [NoteAudioPartInICloud] {
         guard activeEngine() != nil else { throw NoteSyncEngineError.notRunning }
-        // A stalled page gives up rather than wait for CloudKit's long
-        // default, as `noteRecordsInICloud` does.
-        let limit = CKOperation.Configuration()
-        limit.timeoutIntervalForRequest = 30
-        limit.timeoutIntervalForResource = 60
-        var parts: [NoteAudioPartInICloud] = []
-        var token: CKServerChangeToken?
-        var moreComing = true
-        while moreComing {
-            let changes: (
-                modificationResultsByID: [CKRecord.ID: Result<CKDatabase.RecordZoneChange.Modification, Error>],
-                deletions: [CKDatabase.RecordZoneChange.Deletion],
-                changeToken: CKServerChangeToken,
-                moreComing: Bool
-            )
-            do {
-                let since = token
-                changes = try await database.configuredWith(configuration: limit) { database in
-                    try await database.recordZoneChanges(
-                        inZoneWith: NoteAudioCloudRecord.zoneID(),
-                        since: since,
-                        desiredKeys: NoteAudioCloudRecord.lookupKeys
-                    )
-                }
-            } catch let error as CKError where Self.isZoneGone(error.code) {
-                return []
-            }
-            for (recordID, result) in changes.modificationResultsByID {
-                guard let part = NoteAudioCloudRecord.part(from: recordID) else { continue }
-                // The last save counts; without a date, a part counts as just
-                // saved, so it stays.
-                let record = try? result.get().record
-                let saved = record?.modificationDate ?? record?.creationDate ?? Date()
-                parts.append(NoteAudioPartInICloud(part: part, saved: saved))
-            }
-            token = changes.changeToken
-            moreComing = changes.moreComing
-        }
-        return parts
+        return try await NoteSyncCloudReads.allAudioParts(in: database)
     }
 
     /// A failure that goes away by itself: no network, a busy server, or
@@ -423,8 +360,8 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         return notes
     }
 
-    func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCopyInICloud] {
-        var notes: [UUID: NoteCopyInICloud] = [:]
+    func noteCopiesInICloud(_ ids: Set<UUID>) async throws -> [UUID: NoteCloudCopy] {
+        var notes: [UUID: NoteCloudCopy] = [:]
         for (id, result) in try await noteRecordsInICloud(ids, timeLimited: true) {
             switch result {
             case .success(let record?):
@@ -442,42 +379,46 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         return notes
     }
 
-    /// These notes' records in iCloud, payload only, in batches: nil for a
-    /// note iCloud doesn't hold (or no zone), or that one record's error.
-    /// `timeLimited` keeps a stalled request from holding up its caller.
     private func noteRecordsInICloud(_ ids: Set<UUID>, timeLimited: Bool) async throws -> [UUID: Result<CKRecord?, Error>] {
         guard activeEngine() != nil else { throw NoteSyncEngineError.notRunning }
-        let limit = CKOperation.Configuration()
-        limit.timeoutIntervalForRequest = 30
-        limit.timeoutIntervalForResource = 60
-        var notes: [UUID: Result<CKRecord?, Error>] = [:]
-        let all = Array(ids)
-        for start in stride(from: 0, to: all.count, by: 100) {
-            let batch = all[start..<min(start + 100, all.count)].map(NoteSyncCloudRecord.recordID(for:))
-            let results: [CKRecord.ID: Result<CKRecord, Error>]
-            do {
-                results = timeLimited
-                    ? try await database.configuredWith(configuration: limit) { database in
-                        try await database.records(for: batch, desiredKeys: NoteSyncCloudRecord.payloadKeys)
-                    }
-                    : try await database.records(for: batch, desiredKeys: NoteSyncCloudRecord.payloadKeys)
-            } catch let error as CKError where Self.isZoneGone(error.code) {
-                for recordID in batch { NoteSyncCloudRecord.noteID(from: recordID).map { notes[$0] = .success(nil) } }
-                continue
-            }
-            for (recordID, result) in results {
-                guard let id = NoteSyncCloudRecord.noteID(from: recordID) else { continue }
-                switch result {
-                case .success(let record):
-                    notes[id] = .success(record)
-                case .failure(let error as CKError) where error.code == .unknownItem || Self.isZoneGone(error.code):
-                    notes[id] = .success(nil)
-                case .failure(let error):
-                    notes[id] = .failure(error)
-                }
-            }
+        return try await NoteSyncCloudReads.noteRecords(ids, in: database, timeLimited: timeLimited)
+    }
+
+    private func fetchChanges(_ engine: CKSyncEngine) async throws {
+        await report { $0.askedFetchBegan() }
+        do {
+            try await engine.fetchChanges()
+        } catch {
+            await reportFetchEnded(engine)
+            throw error
         }
-        return notes
+        await reportFetchEnded(engine)
+    }
+
+    private func reportFetchEnded(_ engine: CKSyncEngine) async {
+        // A change stays in the queue until it is sent.
+        let nothingToSend = engine.state.pendingRecordZoneChanges.isEmpty && engine.state.pendingDatabaseChanges.isEmpty
+        await report { $0.askedFetchEnded(nothingToSend: nothingToSend) }
+    }
+
+    private func sendChanges(_ engine: CKSyncEngine) async throws {
+        await report { $0.askedSendBegan() }
+        do {
+            try await engine.sendChanges()
+        } catch {
+            await report { $0.askedSendEnded() }
+            throw error
+        }
+        await report { $0.askedSendEnded() }
+    }
+
+    /// Keeps what runs, and tells sync; read on the main actor as it is
+    /// told, so of two reports the later one always holds.
+    private func report(_ change: (inout NoteSyncPassActivity) -> Void) async {
+        lock.withLock { change(&activity) }
+        await MainActor.run {
+            coordinator?.handleEngineBusy(lock.withLock { activity.isRunning })
+        }
     }
 
     /// Sync Now: fetches, then sends what is waiting. The fetch reaches the
@@ -487,8 +428,8 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     func syncNow() async {
         guard let engine = activeEngine() else { return }
         do {
-            try await engine.fetchChanges()
-            try await engine.sendChanges()
+            try await fetchChanges(engine)
+            try await sendChanges(engine)
         } catch {
             print("[NoteSync] Sync Now didn't finish")
         }
@@ -503,7 +444,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     func fetchChangesAndWait() async -> Bool {
         guard let engine = activeEngine() else { return false }
         do {
-            try await engine.fetchChanges()
+            try await fetchChanges(engine)
             return true
         } catch {
             return false
@@ -522,7 +463,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         lock.unlock()
         Task {
             do {
-                try await engine.fetchChanges()
+                try await fetchChanges(engine)
             } catch {
                 print("[NoteSync] Fetch failed")
             }
@@ -549,7 +490,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         do {
             engine.state.remove(pendingRecordZoneChanges: droppedUploads)
             engine.state.add(pendingDatabaseChanges: [.deleteZone(notesZone)])
-            try await engine.sendChanges()
+            try await sendChanges(engine)
             let stillPending = engine.state.pendingDatabaseChanges.contains {
                 if case .deleteZone(let zoneID) = $0 { return zoneID == notesZone }
                 return false
@@ -567,7 +508,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
             // gone through all the same, and the zone missing later would
             // read as another Mac's delete.
             var gone = lock.withLock { deletedZones.contains(notesZone) }
-            if !gone { gone = await notesZoneExists() == false }
+            if !gone { gone = await NoteSyncCloudReads.notesZoneExists(in: database) == false }
             if !gone {
                 // Sync stays on: put back the dropped and held changes, and
                 // only then stop counting as deleting, so a send meanwhile
@@ -629,18 +570,15 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
 
     static var privateDatabase: CKDatabase { container.privateCloudDatabase }
 
-    /// Tells iCloud accounts apart, to know whose audio was left behind: a
-    /// hash of the account's record name, so the name itself isn't kept.
     static func accountID() async -> String? {
-        guard let name = try? await container.userRecordID().recordName else { return nil }
-        return SHA256.hash(data: Data(name.utf8)).map { String(format: "%02x", $0) }.joined()
+        await NoteSyncCloudReads.accountID(in: container)
     }
 
     /// Finishes deleting audio a Turn Off and Delete from iCloud left in
     /// the signed-in account, unless iCloud holds notes again (another Mac
     /// turned sync on and uses the audio zone).
     static func deleteLeftoverAudio() async -> NoteSyncLeftoverAudio {
-        switch await notesZoneExists(in: privateDatabase) {
+        switch await NoteSyncCloudReads.notesZoneExists(in: privateDatabase) {
         case true?: return .inUse
         case nil: return .failed
         case false?: return await deleteAudioZone() ? .deleted : .failed
@@ -654,16 +592,9 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
     static func deleteAllWithoutEngine() async throws -> Bool {
         let zoneID = NoteSyncCloudRecord.zoneID()
         let result = try await privateDatabase.modifyRecordZones(saving: [], deleting: [zoneID])
-        switch result.deleteResults[zoneID] {
-        case .success?:
-            break
-        case .failure(let error)? where (error as? CKError).map({ isZoneGone($0.code) }) ?? false:
-            break
-        case .failure(let error)?:
-            throw error
-        case nil:
-            throw NoteSyncEngineError.zoneDeleteFailed
-        }
+        if let refusal = NoteSyncCloudReads.zoneDeleteRefusal(
+            result.deleteResults[zoneID], unanswered: NoteSyncEngineError.zoneDeleteFailed
+        ) { throw refusal }
         return await deleteAudioZoneAfterNotes()
     }
 
@@ -672,14 +603,9 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         let database = privateDatabase
         let zoneID = NoteAudioCloudRecord.zoneID()
         guard let result = try? await database.modifyRecordZones(saving: [], deleting: [zoneID]) else { return false }
-        switch result.deleteResults[zoneID] {
-        case .success?:
-            return true
-        case .failure(let error)?:
-            return ((error as? CKError)?.code).map(Self.isZoneGone) ?? false
-        case nil:
-            return false
-        }
+        return NoteSyncCloudReads.zoneDeleteRefusal(
+            result.deleteResults[zoneID], unanswered: NoteSyncEngineError.zoneDeleteFailed
+        ) == nil
     }
 
     /// Call on the main thread.
@@ -764,7 +690,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
                 if sent.deletedZoneIDs.contains(zoneID) {
                     lock.withLock { _ = deletedZones.insert(zoneID) }
                 } else if let error = sent.failedZoneDeletes[zoneID] {
-                    if Self.isZoneGone(error.code) {
+                    if NoteSyncCloudReads.isZoneGone(error.code) {
                         lock.withLock { _ = deletedZones.insert(zoneID) }
                     } else {
                         lock.withLock { zoneDeleteFailed = true }
@@ -772,9 +698,20 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
                 }
             }
 
+        case .willFetchChanges:
+            await report { $0.fetching(true) }
+
+        case .willSendChanges:
+            await report { $0.sending(true) }
+
         case .didFetchChanges, .didSendChanges:
             let pending = syncEngine.state.pendingRecordZoneChanges.count
             await MainActor.run { coordinator?.handleFetchFinished(pending: pending) }
+            if case .didFetchChanges = event {
+                await report { $0.fetching(false) }
+            } else {
+                await report { $0.sending(false) }
+            }
 
         default:
             break
@@ -953,7 +890,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
             // another Mac deleted everything: stop rather than recreate it.
             // Otherwise this Mac turned sync on before audio synced: the
             // zone is made, and the parts tried again within the retry limit.
-            switch await notesZoneExists() {
+            switch await NoteSyncCloudReads.notesZoneExists(in: database) {
             case false?:
                 zoneDeletedElsewhere = true
             case true?:
@@ -969,6 +906,7 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
         let sendFailures = failures
         let stopForDeletion = zoneDeletedElsewhere
         let audioFailureList = audioFailures
+        let partsUp = savedParts
         let wentThrough = !saved.isEmpty || !deleted.isEmpty || !savedParts.isEmpty || !deletedParts.isEmpty
         await MainActor.run {
             guard let coordinator else { return }
@@ -976,6 +914,8 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
                 coordinator.handleZoneDeleted()
                 return
             }
+            // Before the count that follows, so it doesn't drop meanwhile.
+            coordinator.handleAudioPartsWentUp(partsUp)
             if wentThrough { coordinator.handleChangesWentThrough() }
             for (id, fields) in savedRecords { coordinator.handleSaved(id: id, systemFields: fields) }
             for id in deletedIDs { coordinator.handleDeleted(id: id) }
@@ -992,44 +932,6 @@ final class NoteSyncCloudKitEngine: NSObject, NoteSyncEngineHandle, NoteAudioPar
                 await coordinator.handleAudioPartSaved(part)
             }
         }
-    }
-
-    /// Whether iCloud has the notes zone; nil when it couldn't be asked.
-    private func notesZoneExists() async -> Bool? {
-        await Self.notesZoneExists(in: database)
-    }
-
-    private static func notesZoneExists(in database: CKDatabase) async -> Bool? {
-        do {
-            _ = try await database.recordZone(for: NoteSyncCloudRecord.zoneID())
-            return true
-        } catch let error as CKError where isZoneGone(error.code) {
-            return false
-        } catch {
-            return nil
-        }
-    }
-
-    /// The zone isn't there: never made, deleted by Quill, or deleted by
-    /// the user in System Settings.
-    /// A per-record lookup error that is about that record alone (#846), not
-    /// iCloud being busy, offline, or the account: those can come back on
-    /// every record and should fail the whole lookup.
-    static func isAboutThisRecordOnly(_ error: Error) -> Bool {
-        guard let code = (error as? CKError)?.code else { return false }
-        switch code {
-        case .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited,
-             .zoneBusy, .notAuthenticated, .accountTemporarilyUnavailable, .quotaExceeded,
-             .managedAccountRestricted, .operationCancelled, .badContainer, .missingEntitlement,
-             .internalError, .partialFailure, .serverResponseLost, .incompatibleVersion:
-            return false
-        default:
-            return true
-        }
-    }
-
-    private static func isZoneGone(_ code: CKError.Code) -> Bool {
-        code == .zoneNotFound || code == .userDeletedZone
     }
 
     /// The zone existed when sync started, so a missing one means another

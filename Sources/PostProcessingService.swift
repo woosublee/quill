@@ -54,11 +54,19 @@ struct PostProcessingResult {
     let transcript: String
     let prompt: String
     let skippedDueToCooldown: Bool
+    /// The warning for a cleaned transcript that kept parts of the original.
+    let userIssueRecord: QuillUserIssueRecord?
 
-    init(transcript: String, prompt: String, skippedDueToCooldown: Bool = false) {
+    init(
+        transcript: String,
+        prompt: String,
+        skippedDueToCooldown: Bool = false,
+        userIssueRecord: QuillUserIssueRecord? = nil
+    ) {
         self.transcript = transcript
         self.prompt = prompt
         self.skippedDueToCooldown = skippedDueToCooldown
+        self.userIssueRecord = userIssueRecord
     }
 }
 
@@ -69,30 +77,6 @@ private struct PostProcessingByteTokenCounter: LocalAITokenCounting {
 }
 
 final class PostProcessingService: @unchecked Sendable {
-    static func safeProviderErrorCode(from data: Data) -> String? {
-        let object = (try? JSONSerialization.jsonObject(with: data))
-            as? [String: Any]
-        let providerError = object?["error"] as? [String: Any]
-        for key in ["code", "type"] {
-            guard let value = providerError?[key] as? String else { continue }
-            let sanitized = value.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            )
-            guard !sanitized.isEmpty,
-                  sanitized.count <= 128,
-                  sanitized.unicodeScalars.allSatisfy({ scalar in
-                      CharacterSet.alphanumerics.contains(scalar)
-                          || scalar == "_"
-                          || scalar == "-"
-                          || scalar == "."
-                  }) else {
-                continue
-            }
-            return sanitized
-        }
-        return nil
-    }
-
     static let defaultSystemPrompt = PostProcessingPrompt.defaultSystemPrompt
     static let defaultSystemPromptDate = PostProcessingPrompt.defaultSystemPromptDate
     static let commandModeSystemPrompt = """
@@ -124,6 +108,8 @@ Behavior:
     private let fallbackExecutor: AIProcessingBackendExecutor?
     private let instructionExecutionGuardEnabled: Bool
     private let transport: Transport
+    /// How a local model's cleanup is read; nil reads it whole.
+    private let streamingTransport: ChatCompletionStream.Transport?
     private let defaultModel = AppState.defaultPostProcessingModel
     private let defaultModelReasoningEffort = "low"
     private let postProcessingMaxCompletionTokens = 4096
@@ -162,9 +148,8 @@ Behavior:
         backendExecutor: AIProcessingBackendExecutor,
         fallbackExecutor: AIProcessingBackendExecutor?,
         instructionExecutionGuardEnabled: Bool = true,
-        transport: @escaping Transport = { request in
-            try await LLMAPITransport.shared.data(for: request)
-        }
+        transport: Transport? = nil,
+        streamingTransport: ChatCompletionStream.Transport? = nil
     ) {
         self.backendExecutor = backendExecutor
         self.fallbackExecutor = fallbackExecutor.flatMap { executor in
@@ -176,8 +161,14 @@ Behavior:
             return executor
         }
         self.instructionExecutionGuardEnabled = instructionExecutionGuardEnabled
-        self.transport = transport
+        self.transport = transport ?? { try await LLMAPITransport.shared.data(for: $0) }
+        // A test's own transport stands for every request.
+        self.streamingTransport = streamingTransport
+            ?? (transport == nil ? { try await LLMAPITransport.shared.lines(for: $0) } : nil)
     }
+
+    /// Whether a local model that only repeats itself can be stopped.
+    var readsLocalRepliesAsWritten: Bool { streamingTransport != nil }
 
     private func postProcessingTimeoutSeconds(
         for endpoint: AIProcessingEndpoint
@@ -190,18 +181,69 @@ Behavior:
         )
     }
 
-    private func performTransport(
+    /// Sends a cleanup or Edit Mode request and returns the reply with
+    /// reasoning tags removed. A rate-limited cloud model rests; a connection
+    /// failure other than a timeout is thrown as it came. With `stopsRepeats`
+    /// a local model that only repeats itself is stopped there, instead of at
+    /// its response limit, and counts as an empty reply, as the output checks
+    /// would call it.
+    private func completionContent(
         for request: URLRequest,
-        endpoint: AIProcessingEndpoint
-    ) async throws -> (Data, URLResponse) {
+        endpoint: AIProcessingEndpoint,
+        stopsRepeats: Bool
+    ) async throws -> String {
+        let model = endpoint.selectedModelID
+        let client = ChatCompletionClient(
+            accepts: .ok,
+            errorCode: .codeOrType,
+            reportsLengthLimit: false,
+            transport: transport
+        )
+        let content: String
         do {
-            return try await transport(request)
-        } catch let error as URLError where error.code == .timedOut {
-            throw PostProcessingError.requestTimedOut(
-                request.timeoutInterval,
-                modelID: endpoint.selectedModelID
-            )
+            if stopsRepeats, endpoint.kind == .local, let streamingTransport {
+                var repetition = RepeatedTailDetector()
+                guard let written = try await client.streamedContent(
+                    for: request, through: streamingTransport, shouldStop: { repetition.append($0) }
+                ) else { throw PostProcessingError.emptyOutput }
+                content = written
+            } else {
+                content = try await client.content(for: request)
+            }
+        } catch let failure as ChatCompletionFailure {
+            switch failure {
+            case .timedOut:
+                throw PostProcessingError.requestTimedOut(
+                    request.timeoutInterval,
+                    modelID: model
+                )
+            case .rateLimited(let retryAfter, let isDaily, _):
+                if endpoint.kind == .cloud {
+                    let identity = LLMCooldownIdentity(baseURL: cloudBaseURL, model: model)
+                    await LLMCooldownManager.shared.setCooldown(
+                        identity,
+                        retryAfterSeconds: retryAfter,
+                        persist: isDaily
+                    )
+                }
+                throw PostProcessingError.rateLimited(model: model, retryAfter: retryAfter)
+            case .http(let statusCode, let providerCode):
+                throw PostProcessingError.requestFailed(
+                    statusCode: statusCode,
+                    providerCode: providerCode
+                )
+            case .invalidReply(.notHTTP):
+                throw PostProcessingError.invalidResponse("No HTTP response")
+            case .invalidReply(.notJSON):
+                throw PostProcessingError.invalidResponse("Response JSON could not be decoded")
+            case .invalidReply(.missingContent), .lengthLimited:
+                // `lengthLimited` isn't reported to this client.
+                throw PostProcessingError.invalidResponse("Missing choices[0].message.content")
+            }
         }
+        return ModelConfiguration.config(for: model).shouldStripThinkTags
+            ? ModelConfiguration.stripThinkTags(content)
+            : content
     }
 
     func userIssue(
@@ -648,7 +690,13 @@ Behavior:
         progress: (@Sendable (_ completed: Int, _ total: Int) -> Void)? = nil
     ) async throws -> PostProcessingResult {
         let result = try await PostProcessingChunkRunner(
-            instructionExecutionGuardEnabled: instructionExecutionGuardEnabled
+            instructionExecutionGuardEnabled: instructionExecutionGuardEnabled,
+            modelWindow: endpoint.kind == .local
+                ? LocalAIModelCatalog.capabilities(for: endpoint.selectedModelID)?.recommendedContextWindow
+                : PostProcessingChunkRunner.cloudModelWindow,
+            modelTokenCounter: endpoint.kind == .local
+                ? LocalAIEndpointTokenCounter(endpoint: endpoint, transport: transport)
+                : nil
         ).run(
             transcript: transcript,
             contextSummary: contextSummary,
@@ -672,7 +720,12 @@ Model: \(model)
 [User]
 \(prompt.user)
 """
-            }.joined(separator: "\n\n---\n\n")
+            }.joined(separator: "\n\n---\n\n"),
+            userIssueRecord: result.userIssueRecord(
+                providerHost: endpoint.kind == .local ? nil : URL(string: cloudBaseURL)?.host,
+                modelID: model,
+                localBackend: endpoint.kind == .local ? "Local AI" : nil
+            )
         )
     }
 
@@ -695,53 +748,12 @@ Model: \(model)
             localCompletionCeiling: localCompletionCeiling
         )
 
-        let (data, response) = try await performTransport(
+        return try await completionContent(
             for: request,
-            endpoint: endpoint
+            endpoint: endpoint,
+            // Speech that itself repeats may stay as it is.
+            stopsRepeats: !RepeatedTailDetector.finds(in: userMessage)
         )
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw PostProcessingError.invalidResponse("No HTTP response")
-        }
-
-        guard httpResponse.statusCode == 200 else {
-            if httpResponse.statusCode == 429 {
-                let cooldown = LLMCooldownManager.rateLimitCooldown(from: httpResponse)
-                if endpoint.kind == .cloud {
-                    let identity = LLMCooldownIdentity(baseURL: cloudBaseURL, model: model)
-                    await LLMCooldownManager.shared.setCooldown(
-                        identity,
-                        retryAfterSeconds: cooldown.seconds,
-                        persist: cooldown.isDaily
-                    )
-                }
-                throw PostProcessingError.rateLimited(model: model, retryAfter: cooldown.seconds)
-            }
-            throw PostProcessingError.requestFailed(
-                statusCode: httpResponse.statusCode,
-                providerCode: Self.safeProviderErrorCode(from: data)
-            )
-        }
-
-        let responseObject: Any
-        do {
-            responseObject = try JSONSerialization.jsonObject(with: data)
-        } catch {
-            throw PostProcessingError.invalidResponse("Response JSON could not be decoded")
-        }
-        guard let json = responseObject as? [String: Any],
-              let choices = json["choices"] as? [[String: Any]],
-              let firstChoice = choices.first,
-              let message = firstChoice["message"] as? [String: Any],
-              let rawContent = message["content"] as? String else {
-            throw PostProcessingError.invalidResponse("Missing choices[0].message.content")
-        }
-        
-        var content = rawContent
-        if config.shouldStripThinkTags {
-            content = ModelConfiguration.stripThinkTags(content)
-        }
-
-        return content
     }
 
     private func completionCeiling(
@@ -877,52 +889,8 @@ Model: \(model)
             localCompletionCeiling: localCompletionCeiling
         )
 
-        let (data, response) = try await performTransport(
-            for: request,
-            endpoint: endpoint
-        )
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw PostProcessingError.invalidResponse("No HTTP response")
-        }
-
-        guard httpResponse.statusCode == 200 else {
-            if httpResponse.statusCode == 429 {
-                let cooldown = LLMCooldownManager.rateLimitCooldown(from: httpResponse)
-                if endpoint.kind == .cloud {
-                    let identity = LLMCooldownIdentity(baseURL: cloudBaseURL, model: model)
-                    await LLMCooldownManager.shared.setCooldown(
-                        identity,
-                        retryAfterSeconds: cooldown.seconds,
-                        persist: cooldown.isDaily
-                    )
-                }
-                throw PostProcessingError.rateLimited(model: model, retryAfter: cooldown.seconds)
-            }
-            throw PostProcessingError.requestFailed(
-                statusCode: httpResponse.statusCode,
-                providerCode: Self.safeProviderErrorCode(from: data)
-            )
-        }
-
-        let responseObject: Any
-        do {
-            responseObject = try JSONSerialization.jsonObject(with: data)
-        } catch {
-            throw PostProcessingError.invalidResponse("Response JSON could not be decoded")
-        }
-        guard let json = responseObject as? [String: Any],
-              let choices = json["choices"] as? [[String: Any]],
-              let firstChoice = choices.first,
-              let message = firstChoice["message"] as? [String: Any],
-              let rawContent = message["content"] as? String else {
-            throw PostProcessingError.invalidResponse("Missing choices[0].message.content")
-        }
-        
-        var content = rawContent
-        if config.shouldStripThinkTags {
-            content = ModelConfiguration.stripThinkTags(content)
-        }
-
+        // Someone may ask for the same words many times over.
+        let content = try await completionContent(for: request, endpoint: endpoint, stopsRepeats: false)
         guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PostProcessingError.emptyOutput
         }

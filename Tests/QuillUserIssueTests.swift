@@ -21,6 +21,7 @@ struct QuillUserIssueTests {
         try testMeetingSummaryLanguageUnavailableAndProviderCodeDetails(bundle: bundle)
         try testMeetingSummaryFailureSubtypeUsesSafeLocalizedDetails(bundle: bundle)
         try testPostProcessingFailureReasonUsesLocalizedCopyAndDetails(bundle: bundle)
+        try testPartlyOriginalTranscriptIssue(bundle: bundle)
         try testPostProcessingDiagnosticFieldsRemainBackwardCompatible(bundle: bundle)
         try testFractionalPostProcessingTimeoutIsNotTruncated(bundle: bundle)
         try testMeetingSummaryIssueActionResolver()
@@ -267,6 +268,69 @@ struct QuillUserIssueTests {
             )
         )
         try expect(oversized.recoveryAction == .none, "oversized cleanup has no retry")
+    }
+
+    /// The issue context of builds from before `originalChunkCount`.
+    private struct OldContext: Decodable {
+        let modelID: String?
+        let operation: QuillUserIssueOperation?
+    }
+
+    private struct OldRecord: Decodable {
+        let schemaVersion: Int
+        let code: QuillUserIssueCode
+        let severity: QuillUserIssueSeverity
+        let context: OldContext
+    }
+
+    private static func testPartlyOriginalTranscriptIssue(bundle: Bundle) throws {
+        let context = QuillUserIssueContext(
+            providerHost: "api.example.com", modelID: "synthetic/model", operation: .postProcessing, originalChunkCount: 2
+        )
+        let record = QuillUserIssueRecord(code: .postProcessingGuardFallback, context: context)
+        let english = record.presentation(language: "en", bundle: bundle)
+        let korean = record.presentation(language: "ko", bundle: bundle)
+        try expect(english.title == "Part of this is the original", "English title")
+        try expect(
+            english.body == "Quill left parts as they were said where numbers or names might have changed.", "English body"
+        )
+        try expect(korean.title == "일부는 원본 그대로예요", "Korean title")
+        try expect(korean.body == "숫자나 이름이 달라질 수 있는 부분은 후처리하지 않고 원본을 표시해요.", "Korean body")
+        try expect(english.severity == .warning, "shown as a warning")
+        try expect(record.recoveryAction == .retryPostProcessing, "cleanup can be retried")
+        let none = QuillUserIssueRecord(
+            code: .postProcessingGuardFallback, context: QuillUserIssueContext(operation: .postProcessing)
+        )
+        try expect(!none.keepsPartOfOriginal && none.recoveryAction == .none, "a whole original is as before")
+        try expect(none.presentation(language: "en", bundle: bundle).title == "Original transcript kept", "with its own title")
+
+        // The count survives storage and the copy that syncs.
+        let stored = try QuillUserIssueRecord.decodePersistedStatus(record.persistedStatus)
+        try expect(stored == record, "round trip")
+        let synced = QuillUserIssueRecord.persistedStatusWithoutProviderHost(record.persistedStatus)
+        let received = try QuillUserIssueRecord.decodePersistedStatus(synced)
+        try expect(received == record.withoutProviderHost && received.keepsPartOfOriginal, "synced status keeps the count")
+        try expect(record.with(operation: .postProcessing) == record, "copies keep the count")
+
+        // An older build decodes the same payload and shows the code's copy.
+        var payload = String(record.persistedStatus.dropFirst(QuillUserIssueRecord.persistedStatusPrefix.count))
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
+        let old = try JSONDecoder().decode(OldRecord.self, from: Data(base64Encoded: payload)!)
+        try expect(
+            old.schemaVersion == 1 && old.code == .postProcessingGuardFallback && old.severity == .warning
+                && old.context.modelID == "synthetic/model" && old.context.operation == .postProcessing,
+            "an older build reads the issue"
+        )
+        // A status from before the count reads without one, and stays the same.
+        let earlier = #"{"code":"post-processing-guard-fallback","context":{"operation":"postProcessing"},"schemaVersion":1,"severity":"warning"}"#
+        let decoded = try JSONDecoder().decode(QuillUserIssueRecord.self, from: Data(earlier.utf8))
+        try expect(decoded == none, "the old shape decodes")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let written = String(decoding: try encoder.encode(none), as: UTF8.self)
+        try expect(written == earlier, "and is written as before")
     }
 
     private static func testPostProcessingDiagnosticFieldsRemainBackwardCompatible(

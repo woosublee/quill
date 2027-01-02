@@ -90,11 +90,6 @@ struct RecordingOverlayGeometryTests {
             hasErrorMessage: true
         ))
         assert(!RecordingOverlayGeometry.usesNotchSideLayout(
-            layout: .notchSides,
-            phase: .updateAvailable,
-            hasNotchGeometry: true
-        ))
-        assert(!RecordingOverlayGeometry.usesNotchSideLayout(
             layout: .centered,
             phase: .recording,
             hasNotchGeometry: true

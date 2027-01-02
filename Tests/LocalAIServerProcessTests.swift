@@ -8,6 +8,7 @@ struct LocalAIServerProcessTests {
         try testReservedPortCanBeRebound()
         try testRealProcessBuildsExpectedArguments()
         try testVisionProcessAddsValidatedProjectorArgument()
+        try testTwoSlotsKeepTheWholeContextEach()
         try testRealProcessReturnsBoundedRedactedDiagnostics()
         try testLateTerminationHandlerRunsExactlyOnceAfterFakeExits()
         try testRealProcessInitThrowsWhenRunnerMissing()
@@ -188,6 +189,41 @@ struct LocalAIServerProcessTests {
         let finalCallbackCount = callbackCount
         lock.unlock()
         assert(finalCallbackCount == 1)
+    }
+
+    /// Slots share the context, so two ask for twice the window. A Mac with
+    /// less than 16 GB keeps one slot and the same arguments as before.
+    private static func testTwoSlotsKeepTheWholeContextEach() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let runnerURL = directory.appendingPathComponent("fake-llama-server")
+        try "#!/bin/sh\nexit 0\n".write(to: runnerURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: runnerURL.path)
+        let modelURL = directory.appendingPathComponent("model.gguf")
+        FileManager.default.createFile(atPath: modelURL.path, contents: Data([1]))
+        for (gigabytes, slots, context) in [(16, "2", "8192"), (8, "1", "4096")] {
+            let process = try RealLocalAIServerProcess(
+                runnerURL: runnerURL,
+                model: LocalAIModel(
+                    id: "speech-model",
+                    displayName: "Speech model",
+                    description: "Test model",
+                    artifacts: [artifact(named: "model.gguf")],
+                    approximateResidentRAMBytes: 16,
+                    allowsTwoServerSlots: true
+                ),
+                modelURL: modelURL,
+                port: 51_235,
+                contextSize: 4096,
+                physicalMemory: UInt64(gigabytes) * 1024 * 1024 * 1024
+            )
+            assert(process.launchArguments == [
+                "--host", "127.0.0.1", "--port", "51235", "--model", modelURL.path,
+                "--ctx-size", context, "--parallel", slots, "--cache-ram", "0", "--no-ui"
+            ])
+            try waitForProcessExit(process)
+        }
     }
 
     private static func textModel() -> LocalAIModel {

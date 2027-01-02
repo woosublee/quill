@@ -292,7 +292,7 @@ struct SettingsLocalizationTests {
         assert(settings.contains("Image(systemName: \"applelogo\")"))
         assert(settings.contains("GoogleLogoMark()"))
         let calendarSettings = settings.components(separatedBy: "struct CalendarSettingsView: View")[1]
-            .components(separatedBy: "private struct CalendarSelectionSheet")[0]
+            .components(separatedBy: "struct CalendarSelectionSheet")[0]
         assert(calendarSettings.components(separatedBy: "Image(systemName: \"arrow.clockwise\")").count - 1 == 2, "each source row has a refresh button")
     }
 
@@ -300,6 +300,11 @@ struct SettingsLocalizationTests {
         let bundle = try compiledLocalizationBundle()
         let expected: [String: String] = [
             "iCloud Sync": "iCloud 동기화",
+            "Sync": "동기화",
+            "Where should notes sync?": "어디로 동기화할까요?",
+            "Sign in with Google and Turn On": "Google로 로그인하고 켜기",
+            "Turn Off and Delete from Google Drive": "끄고 Google Drive에서도 지우기",
+            "Google Drive storage is full, so uploads are paused": "Google Drive 저장 공간이 부족해서 올리기를 멈췄어요",
             "Sync this Mac's notes with iCloud": "이 Mac의 노트를 iCloud로 동기화",
             "Keeps your notes the same on your devices with this iCloud account.": "같은 iCloud 계정의 다른 기기와 노트를 맞춰요.",
             "Sync Now": "지금 동기화",
@@ -307,9 +312,8 @@ struct SettingsLocalizationTests {
             "%lld notes": "노트 %lld개",
             "Off": "끔",
             "Checking iCloud…": "iCloud 확인 중…",
-            "Up to date · %@": "최신 상태 · %@",
-            "Uploading · %lld of %lld notes": "올리는 중 · 노트 %lld/%lld",
-            "You can keep using Quill while it uploads.": "그동안 Quill은 평소처럼 쓸 수 있어요.",
+            NoteSyncTraffic.uploadingKey: "올리는 중 %lld개",
+            NoteSyncTraffic.downloadingKey: "받는 중 %lld개",
             "Paused · Syncs again when you're online": "잠시 멈춤 · 인터넷에 연결되면 이어서 맞춰요",
             "Notes on this Mac still work as usual.": "노트는 이 Mac에서 그대로 쓸 수 있어요.",
             "iCloud storage is full, so uploads are paused": "iCloud 저장 공간이 부족해서 올리기를 멈췄어요",
@@ -326,7 +330,7 @@ struct SettingsLocalizationTests {
             "Turn on iCloud sync?": "iCloud 동기화를 켤까요?",
             "Upload 1 note from this Mac to iCloud. Notes from your other devices download too, and the lists merge into one.": "이 Mac의 노트 1개를 iCloud에 올려요. 다른 기기에서 올린 노트도 받아서 하나의 목록으로 합쳐요.",
             "Upload %lld notes from this Mac to iCloud. Notes from your other devices download too, and the lists merge into one.": "이 Mac의 노트 %lld개를 iCloud에 올려요. 다른 기기에서 올린 노트도 받아서 하나의 목록으로 합쳐요.",
-            "Screenshots, window titles, selected text, and AI instructions aren't uploaded. You can keep using Quill while it uploads.": "스크린샷, 창 제목, 선택했던 텍스트, AI 지시문은 올리지 않아요. 올리는 동안에도 Quill을 평소처럼 쓸 수 있어요.",
+            "Screenshots, window titles, selected text, and AI instructions aren't uploaded.": "스크린샷, 창 제목, 선택했던 텍스트, AI 지시문은 올리지 않아요.",
             "Turn On and Upload": "켜고 올리기",
             "Turn off iCloud sync?": "iCloud 동기화를 끌까요?",
             "Notes on this Mac stay. Turn Off Sync keeps notes in iCloud for your other devices. Turn Off and Delete from iCloud deletes all Quill data in iCloud: sync stops on every device, and each device keeps its notes.": "이 Mac의 노트는 그대로 남아요. 동기화만 끄면 iCloud의 노트는 다른 기기를 위해 남겨 둬요. 끄고 iCloud에서도 지우면 iCloud의 Quill 데이터를 모두 지워요. 모든 기기의 동기화가 멈추고, 각 기기의 노트는 남아요.",
@@ -334,11 +338,12 @@ struct SettingsLocalizationTests {
             "Turn Off and Delete from iCloud": "끄고 iCloud에서도 지우기",
             "Couldn't delete from iCloud": "iCloud에서 지우지 못했어요",
             "Couldn't turn on iCloud sync": "iCloud 동기화를 켜지 못했어요",
-            "This includes %@ of audio.": "오디오 %@도 함께 올라가요.",
+            "%lld notes and %@ of audio will upload.": "노트 %lld개와 오디오 %@가 올라가요.",
+            "Choose the same place on your other devices.": "다른 기기에서도 같은 곳을 골라 주세요.",
             "It can be downloaded once the device that recorded it uploads it to iCloud.": "녹음한 기기에서 iCloud로 올리면 받을 수 있어요.",
             "Waiting for upload": "업로드 대기 중",
             "Sync off": "동기화 꺼짐",
-            "Turn on iCloud sync to download this audio.": "이 오디오를 받으려면 iCloud 동기화를 켜 주세요.",
+            "Turn on sync to download this audio.": "이 오디오를 받으려면 동기화를 켜 주세요.",
             "Connect to the internet to download this audio.": "이 오디오를 받으려면 인터넷에 연결해 주세요.",
             "Couldn't download this audio. Try again.": "오디오를 받지 못했어요. 다시 시도해 주세요.",
             "Download Audio": "오디오 받기",
@@ -372,18 +377,20 @@ struct SettingsLocalizationTests {
         let orderedTabs = SettingsTab.orderedCases
         let calendarIndex = orderedTabs.firstIndex(of: .calendar)!
         assert(orderedTabs[calendarIndex + 1] == .sync, "the iCloud Sync tab comes right after Calendar")
-        assert(SettingsTab.sync.title == "iCloud Sync" && SettingsTab.sync.icon == "icloud")
+        assert(SettingsTab.sync.title == "Sync" && SettingsTab.sync.icon == "arrow.triangle.2.circlepath")
         // #528: AI Tools comes right after iCloud Sync.
         assert(orderedTabs[calendarIndex + 2] == .aiTools)
         assert(SettingsTab.aiTools.title == "AI Tools" && SettingsTab.aiTools.icon == "link")
         assert(localizedCatalogString("AI Tools", language: "ko", bundle: bundle) == "AI 도구")
         assert(localizedCatalogString("Allow AI tools like Claude Code to connect to Quill", language: "ko", bundle: bundle) == "Claude Code 같은 AI 도구가 Quill에 연결하도록 허용")
+        // Turning on is shared with setup (#1029).
         let view = try String(contentsOfFile: "Sources/SyncSettingsView.swift", encoding: .utf8)
-        assert(localizedCatalogString("Just now", language: "ko", bundle: bundle) == "방금 전")
+            + String(contentsOfFile: "Sources/SyncTurnOn.swift", encoding: .utf8)
+        assert(localizedCatalogString("Just now", language: "ko", bundle: bundle) == "방금")
         // A sync that just finished reads "Just now", never "in 0 seconds",
         // and later times stay in the same language as "Just now".
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        for (language, justNow) in [("en", "Just now"), ("ko", "방금 전")] {
+        for (language, justNow) in [("en", "Just now"), ("ko", "방금")] {
             let text = { (offset: TimeInterval) in
                 NoteSyncStatusText.relativeTime(now.addingTimeInterval(offset), now: now, language: language, bundle: bundle)
             }
@@ -398,7 +405,7 @@ struct SettingsLocalizationTests {
         // The shared rule (#283) follows the locale it's given, not the
         // system's: the same date reads in Korean and in English.
         let sharedKo = NoteSyncStatusPresentation.relativeTime(
-            now.addingTimeInterval(-180), now: now, locale: Locale(identifier: "ko"), justNow: "방금 전"
+            now.addingTimeInterval(-180), now: now, locale: Locale(identifier: "ko"), justNow: "방금"
         )
         assert(sharedKo == threeMinutesKo, sharedKo)
         let sharedEn = NoteSyncStatusPresentation.relativeTime(
@@ -416,24 +423,31 @@ struct SettingsLocalizationTests {
         assert(NoteSyncProblem.accountNeedsAttention.outranks(.offline))
         assert(!NoteSyncProblem.offline.outranks(.storageFull) && !NoteSyncProblem.offline.outranks(.offline))
         // One fixed order on both apps (decision y2): storage > account >
-        // offline > failed notes > Wi-Fi > uploading > fetch failure > up to date.
+        // offline > failed notes > Wi-Fi > syncing > fetch failure > up to date.
         func line(
             account: Bool = false, online: Bool = true, full: Bool = false, failing: Int = 0, wifi: Int = 0,
-            pending: Int = 0, total: Int = 0, fetch: NoteSyncLine.FetchFailure? = nil, moved: Bool = false
+            up: Int = 0, down: Int = 0, working: Bool = false, fetch: NoteSyncLine.FetchFailure? = nil, moved: Bool = false
         ) -> NoteSyncLine {
             NoteSyncLine.make(
                 accountNeedsAttention: account, isOnline: online, isStorageFull: full, failingNotes: failing,
-                waitingForWiFi: wifi, pendingUploads: pending, uploadTotal: total, fetchFailure: fetch,
+                waitingForWiFi: wifi, pendingUploads: up, pendingDownloads: down, isWorking: working, fetchFailure: fetch,
                 uploadsMovedSinceFetchFailure: moved, lastSynced: now
             )
         }
         precondition(line(account: true, online: false, full: true, failing: 2) == .storageFull)
         precondition(line(account: true, online: false, failing: 2) == .accountNeedsAttention)
-        precondition(line(online: false, failing: 2, pending: 3) == .offline)
-        precondition(line(failing: 2, wifi: 1, pending: 3, total: 5) == .notesFailed(2))
-        precondition(line(wifi: 1, pending: 3, total: 5) == .waitingForWiFi(1))
-        precondition(line(pending: 3, total: 5, fetch: .network, moved: true) == .uploading(done: 2, total: 5))
-        precondition(line(pending: 3, total: 5, fetch: .network) == .couldNotReachICloud)
+        precondition(line(online: false, failing: 2, up: 3) == .offline)
+        precondition(line(failing: 2, wifi: 1, up: 3) == .notesFailed(2))
+        precondition(line(wifi: 1, up: 3) == .waitingForWiFi(1))
+        precondition(line(up: 3, down: 1, fetch: .network, moved: true) == .syncing(.init(up: 3, down: 1)))
+        precondition(line(up: 3, fetch: .network) == .couldNotReachICloud)
+        precondition(line(down: 3, fetch: .network, moved: true) == .couldNotReachICloud)
+        // A new device that only receives never reads as uploading (#1032).
+        precondition(line(down: 24) == .syncing(.init(up: 0, down: 24)))
+        precondition(NoteSyncTraffic(up: 0, down: 24).text == "↓24" && NoteSyncTraffic(up: 2, down: 5).text == "↑2 ↓5")
+        precondition(NoteSyncTraffic(up: 2, down: 5).spokenParts.map(\.copyKey) == NoteSyncTraffic.allCopyKeys)
+        // Working before a count is known: the spinner alone.
+        precondition(line(working: true) == .syncing(.init(up: 0, down: 0)) && NoteSyncTraffic(up: 0, down: 0).text.isEmpty)
         precondition(line(fetch: .other) == .couldNotSync)
         precondition(line(fetch: .account) == .accountNeedsAttention)
         precondition(line() == .upToDate(now))
@@ -455,19 +469,37 @@ struct SettingsLocalizationTests {
         assert(view.contains("NoteSyncStatusText.relativeTime(date, now: context.date)"))
         assert(view.contains("TimelineView(.periodic(from: .now, by: 30))"))
         // Turning on waits for iCloud and says so when it can't be reached.
-        assert(view.contains("turnOnFailure = await controller.turnOn()"))
-        assert(view.contains(".alert(\"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
-        // The switch already says off, and the status sits beside the title,
-        // dropping below it only when the line is too narrow.
-        assert(view.contains("case .off:\n            EmptyView()"))
-        assert(view.contains("ViewThatFits(in: .horizontal) {\n                        HStack(alignment: .firstTextBaseline, spacing: 8) {\n                            title\n                            statusLine\n                        }"))
+        // The alert names the place that was tried, not the one restored.
+        assert(view.contains("return await controller.turnOn(prepare: { try change.prepare() }, undo: { change.undo() })"))
+        assert(view.contains("failedPlace = destination\n                turnOnFailure = failure"))
+        assert(view.contains(".alert(model.failedOnDrive ? \"Couldn't turn on Google Drive sync\" : \"Couldn't turn on iCloud sync\", isPresented: isShowingTurnOnFailure)"))
+        // The counts read in words (#1032), and the row draws them with the
+        // spinner, or the last sync's time with Sync Now: no progress bar,
+        // no "Up to date", no middle dots.
+        let traffic = NoteSyncTraffic(up: 2, down: 5)
+        assert(NoteSyncStatusText.spoken(traffic, language: "en", bundle: bundle) == "Uploading 2, Downloading 5")
+        assert(NoteSyncStatusText.spoken(traffic, language: "ko", bundle: bundle) == "올리는 중 2개, 받는 중 5개")
+        assert(NoteSyncStatusText.spoken(NoteSyncTraffic(up: 0, down: 5), language: "ko", bundle: bundle) == "받는 중 5개")
+        assert(view.contains("switch controller.line(downloading: downloader.downloadingNotes) {"))
+        // Without a pass running, Sync Now stays beside the count.
+        assert(view.contains("if controller.isPassRunning {\n                    ProgressView()"))
+        assert(view.contains("Text(verbatim: traffic.text)") && view.contains("Text(verbatim: NoteSyncStatusText.spoken(traffic))"))
+        assert(!view.contains("Up to date") && !view.contains("\"Uploading") && !view.contains("Text(verbatim: \"·"))
+        // The switch already says off; while sync is off, why it stopped sits
+        // beside the title, dropping below it when the line is too narrow.
+        assert(view.contains("case .off, .starting, .uploading, .upToDate:\n            EmptyView()"))
+        assert(view.contains("ViewThatFits(in: .horizontal) {\n                        HStack(alignment: .firstTextBaseline, spacing: 8) {\n                            title\n                            if !showsPlace { statusLine }\n                        }"))
         // On, the card is the status line and Sync Now; what goes to iCloud
         // is said once, when turning on. Off, one line says what it does.
         assert(!view.contains("Screenshots and window details stay on this Mac."))
-        assert(view.contains("Text(\"Keeps your notes the same on your devices with this iCloud account.\")"))
+        assert(view.contains("Text(\"Keeps your notes the same on your devices.\")"))
+        // Turning on asks where (#1007): iCloud turns on at once, Google
+        // Drive signs in first; the place picks the engine.
+        assert(view.contains("Text(\"Where should notes sync?\")"))
+        assert(view.contains("Button(turningOn.chosenPlace == .googleDrive ? \"Sign in with Google and Turn On\" : \"Turn On and Upload\")"))
         assert(view.contains("await controller.syncNow()"))
         assert(view.contains(".help(\"Sync Now\")"))
-        assert(view.contains("Button(\"Turn Off and Delete from iCloud\", role: .destructive) {\n                deleteFromICloudPressed()"))
+        assert(view.contains("Button(usesDrive ? \"Turn Off and Delete from Google Drive\" : \"Turn Off and Delete from iCloud\", role: .destructive) {\n                deleteFromICloudPressed()"))
         // Recordings only in iCloud: a second prompt offers to download them
         // first (the default), or to delete without them, as before.
         assert(view.contains("NoteAudioICloudDeleteCopy.downloadThenDeleteKey"))
@@ -480,8 +512,15 @@ struct SettingsLocalizationTests {
         assert(view.contains("} else if audioOnlyInICloud != nil, controller.canCheckRecordingsInICloud {\n            Task { @MainActor in await downloadThenDelete.run(asksBeforeDownloading: true) }\n        } else {\n            turnOff(deleteFromICloud: true)"))
         assert(view.contains("case .foundRecordings?:"))
         // A check that keeps failing still leaves a way to delete.
-        assert(view.contains("if downloadThenDelete.notice == .cannotCheck {\n                Button(localizedCatalogString(NoteAudioICloudDeleteCopy.deleteWithoutRecordingsKey), role: .destructive) {"))
-        assert(view.contains("case .cannotCheck?:\n            return localizedCatalogString(NoteAudioICloudDeleteCopy.cannotCheckTitleKey)"))
+        assert(view.contains("} else if downloadThenDelete.notice == .cannotCheck {\n                Button(localizedCatalogString(NoteAudioICloudDeleteCopy.deleteWithoutRecordingsKey), role: .destructive) {"))
+        assert(view.contains("turnsOffAfterDownloads ? NoteAudioTurnOffCopy.cannotCheckTitleKey : deleteCopy.cannotCheckTitleKey"))
+        // The delete's recording copy names the place sync goes (#1007).
+        assert(view.contains("private var deleteCopy: NoteAudioPlaceDeleteCopy { usesDrive ? .googleDrive : .iCloud }"))
+        // Turn Off Sync asks to download recordings that aren't here first,
+        // when a running sync can download them (#1007).
+        assert(view.contains("Button(\"Turn Off Sync\") {\n                turnOffPressed()"))
+        assert(view.contains("guard let recordings = audioOnlyInICloud, !recordings.isEmpty, controller.canConfirmAudioInICloud else {\n            turnOff(deleteFromICloud: false)"))
+        assert(view.contains("if await downloadThenDelete.run(then: .turnOff) == .turnedOff {"))
         // No Optimize Storage row where sync can't be turned on at all. It
         // sits in its own Storage card on the same page, greyed with its
         // switch while sync is off.
@@ -493,12 +532,39 @@ struct SettingsLocalizationTests {
         // same alert as the other notices; the default button stays.
         assert(view.contains("case .notEnoughSpace?, .downloadFailed?, .cannotCheck?, .syncPaused?:"))
         assert(view.contains("case .syncPaused?:\n            return localizedCatalogString(NoteAudioICloudDeleteCopy.syncPausedTitleKey)"))
-        assert(view.contains("case .syncPaused?:\n            return localizedCatalogString(NoteAudioICloudDeleteCopy.syncPausedMessageKey)"))
-        assert(view.contains("Button(\"Turn Off Sync\") {\n                turnOff(deleteFromICloud: false)"))
+        assert(view.contains("return localizedCatalogString(turnsOff ? NoteAudioTurnOffCopy.syncPausedMessageKey : deleteCopy.syncPausedMessageKey)"))
         // The confirmations say how much audio goes up, and what deleting
         // from iCloud would lose.
-        assert(view.contains("Text(turnOnMessage) + audioSizeText + Text(\"\\n\\n\")"))
-        assert(view.contains("each device keeps its notes.\") + audioOnlyInICloudText"))
+        assert(view.contains("(turnOnSummary + Text(verbatim: \" \") + Text(\"Choose the same place on your other devices.\"))"))
+        // What is stored shows where the place is chosen: turning on is the
+        // consent (#530), with every field the privacy policy lists.
+        assert(view.contains("SyncTurnOnDisclosure(model: turningOn, place: turningOn.chosenPlace)"))
+        assert(view.contains("Text(place == .googleDrive ? Self.driveCalendarDisclosure : ConnectionsChoices.iCloudCalendarDisclosure)"))
+        // Turning the switch off cancels the choice, and a sign-in.
+        assert(view.contains("get: { controller.isEnabled || turningOn.isChoosingPlace || turningOn.isStartingSync },"))
+        assert(view.contains("} else if turningOn.isChoosingPlace {\n                    turningOn.cancelChoosing()"))
+        assert(view.contains("func cancelChoosing() {\n        signIn?.cancel()"))
+        assert(view.contains("stillCounts: { signInAttempt == attempt && isChoosingPlace && canMoveNow() }"))
+        // Both disclosures name every field the privacy policy lists, in
+        // English and Korean.
+        let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "Resources/Localization/Localizable.xcstrings"))) as? [String: Any]
+        let strings = catalog?["strings"] as? [String: Any] ?? [:]
+        let disclosures = [
+            "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your private iCloud too.",
+            "Calendar events matched to notes (title, times, calendar and event IDs (a Google calendar ID can be an email address), your calendar account's email, and each attendee's name, email, response, and whether they're optional or you) are stored in your Google Drive too, in a folder only Quill can open.",
+        ]
+        let connections = try String(contentsOfFile: "Sources/ConnectionsChoicesView.swift", encoding: .utf8)
+        for key in disclosures {
+            assert(view.contains(key) || connections.contains(key), key)
+            let ko = ((((strings[key] as? [String: Any])?["localizations"] as? [String: Any])?["ko"] as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String ?? ""
+            for field in ["제목", "시간", "일정 ID", "이메일 주소", "캘린더 계정 이메일", "참석자별 이름·이메일·응답", "선택 참석·본인 여부"] {
+                assert(ko.contains(field), "\(field) in the Korean disclosure")
+            }
+        }
+        assert(view.contains("Text(\"Screenshots, window titles, selected text, and AI instructions aren't uploaded.\")"))
+        // Turning the switch off cancels; no Cancel button in the choice.
+        assert(!view.contains("Button(\"Cancel\") { cancelChoosing() }"))
+        assert(view.contains("each device keeps its notes.\")) + audioOnlyInICloudText"))
         let settings = try String(contentsOfFile: "Sources/SettingsView.swift", encoding: .utf8)
         assert(settings.contains("case .sync:\n                    SyncSettingsView()"))
     }
@@ -709,10 +775,10 @@ struct SettingsLocalizationTests {
             "What do you want to delete?": "무엇을 삭제할까요?",
             "Delete Summary Only": "요약만 삭제",
             "Delete Entire Note": "노트 전체 삭제",
-            "Deleting the entire note removes its recording, transcript, and summary, and cannot be undone.":
-                "노트 전체를 삭제하면 녹음, 전사문, 요약이 모두 지워지고 되돌릴 수 없어요.",
-            "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. You can restore it for 30 days.":
-                "노트 전체를 삭제하면 녹음, 전사문, 요약이 최근 삭제로 옮겨져요. 30일 동안 복구할 수 있어요.",
+            "Deleting the entire note removes its recording, transcript, and summary. Neither can be undone.":
+                "노트 전체를 지우면 녹음, 전사문, 요약이 모두 지워져요. 어느 쪽이든 되돌릴 수 없어요.",
+            "Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. Deleting only the summary can't be undone.":
+                "노트 전체를 지우면 녹음, 전사문, 요약이 모두 최근 삭제로 가요. 요약만 지우면 되돌릴 수 없어요.",
             "Note deleted": "노트를 삭제했어요",
             "%lld notes deleted": "노트 %lld개를 삭제했어요",
             "You can restore it from Recently Deleted for 30 days.": "30일 동안 최근 삭제에서 복구할 수 있어요.",
@@ -734,7 +800,11 @@ struct SettingsLocalizationTests {
             "The provider returned a response Quill could not use for the summary.":
                 "제공자가 Quill에서 요약에 사용할 수 없는 응답을 보냈어요.",
             "Try Regenerate again. If it continues, check the provider configuration.":
-                "다시 만들기를 시도하세요. 계속되면 제공자 설정을 확인하세요."
+                "다시 만들기를 시도하세요. 계속되면 제공자 설정을 확인하세요.",
+            "The on-device model couldn't make a usable summary.":
+                "기기 안의 모델이 쓸 수 있는 요약을 만들지 못했어요.",
+            "Try Regenerate again. If it continues, choose another model in Meeting Summary settings.":
+                "다시 만들기를 시도하세요. 계속되면 회의 요약 설정에서 다른 모델을 선택하세요."
         ]
 
         for (key, korean) in expected {

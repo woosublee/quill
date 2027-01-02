@@ -17,14 +17,6 @@ enum LocalizedUserMessage {
         formatted("%@\n\nQuill requires Screen Recording permission to capture screenshots for context-aware transcription.\n\nGo to System Settings > Privacy & Security > Screen Recording and enable Quill.", detail, language: language, bundle: bundle)
     }
 
-    static func screenshotFailure(detail: String) -> String {
-        screenshotFailure(detail: detail, language: preferredLocalizedStringLanguage(), bundle: .main)
-    }
-
-    static func screenshotFailure(detail: String, language: String, bundle: Bundle) -> String {
-        formatted("Failed to capture screenshot: %@\n\nA screenshot is required for context-aware transcription. Recording has been stopped.", detail, language: language, bundle: bundle)
-    }
-
     static func providerFailure(prefix: String, providerDetail: String) -> String {
         providerFailure(prefix: prefix, providerDetail: providerDetail, language: preferredLocalizedStringLanguage(), bundle: .main)
     }

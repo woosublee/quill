@@ -8,6 +8,109 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.11.0] - 2027-01-02
+
+### Added
+
+- **Set every model from the note window.** The model button opens a panel for transcription, cleanup, summaries, and speakers: turn each on or off, pick its model, or download one.
+- **Cohere Transcribe 2 Nano transcribes on your Mac.** It is a 473 MB download that is small, fast, and accurate in 14 languages, including Korean and English.
+
+### Changed
+
+- **Model lists start with the smallest download.** Models on your Mac come first, and cloud models are at the bottom.
+- **With transcription off, the model button says "Record only".**
+
+## [1.10.2] - 2027-01-01
+
+### Changed
+
+- **Deleting a summary says first that it can't be undone.** It is then deleted at once, without a Cancel button afterwards.
+
+### Fixed
+
+- **A model on your Mac stops as soon as it only repeats itself.** Transcription, cleanup, and summaries used to wait for the whole repeated reply.
+- **A long transcript scrolls to its end.** The last lines no longer hide behind the toolbar.
+
+## [1.10.1] - 2026-12-29
+
+### Changed
+
+- **Cleanup and summaries on your Mac are about twice as fast.** This is for Gemma 4 and Qwen3.5, with no new download.
+- **Qwen3-ASR transcribes about a third faster** on Macs with 16 GB of memory or more.
+- **A long meeting's summary keeps more of what was said.** With a model on your Mac, Quill now joins the parts of a long summary itself, so fewer points are lost. The lists can be longer.
+- **Summaries read like notes.** Key points, decisions, tasks, and open questions are short notes, and the same thing no longer shows in several lists.
+
+### Fixed
+
+- **Long meetings are summarized again.** One part the model couldn't write used to throw the whole summary away. Now that part is tried again in smaller pieces, and Quill says so if something is still missing.
+- **A long note keeps its cleanup.** When one part failed its checks, the whole cleanup was thrown away. Now only that part stays as it was transcribed.
+- **A model that repeats itself no longer fills your note.** Quill tries that part again, or keeps the original text.
+- **Numbers and Korean units stay together.** Models on your Mac wrote "11 월 26 일" for "11월 26일".
+- **A summary in the wrong language is asked for once more** instead of failing.
+- **VoiceOver reads the menu bar's chosen items as checked.**
+
+## [1.10.0] - 2026-12-25
+
+### Added
+
+- **Google Drive sync in setup.** The first setup can now turn on sync with Google Drive as well as iCloud, and shows what is stored there first.
+
+### Changed
+
+- **A new setup, one question per screen.** Every model that runs on your Mac is listed when you choose how speech becomes text, and optional steps have Later. If macOS reopens Quill after you allow Screen Recording, setup goes on from the same step. To see it again, choose Re-run Setup in the menu bar.
+- **Connecting AI tools (MCP) is no longer part of setup.** Turn it on in Settings.
+- **Turning on sync sends less.** Notes that iCloud or Google Drive already has, just as they are on this Mac, aren't sent again.
+
+### Fixed
+
+- **A long dictation with decimals or web addresses is cleaned up again.** Quill could split it inside one, such as 3.5 or example.com, and then the cleanup was thrown away.
+- **Cleanup works with a long vocabulary.** With about 200 terms or more, a dictation could be left without cleanup.
+
+## [1.9.1] - 2026-12-24
+
+### Changed
+
+- **See what sync is moving.** While notes and recordings sync, arrows show how many are going up and how many are coming down.
+- **Google Drive changes show up within half a minute even behind other apps.** Quill used to check every five minutes while another app was in front.
+
+### Fixed
+
+- **A deleted note could stay in Google Drive.** When Drive held two copies of a note, deleting it could be undone while Quill put the copies together.
+- **The message for a recording that isn't on this Mac yet now says sync.** It used to say iCloud sync, even with Google Drive.
+
+## [1.9.0] - 2026-12-23
+
+### Added
+
+- **Sync through Google Drive.** When you turn sync on, choose iCloud or Google Drive. With Google Drive, notes and recordings go to a folder in your Google Drive that only Quill can open, so they match on your Mac and iPhone signed in to the same Google account. Quill asks only for that folder and never reads your other Drive files. Only one place syncs at a time.
+- **Download recordings before turning sync off.** When some recordings aren't on this Mac, Turn Off Sync offers to download them first.
+
+### Changed
+
+- **A simpler Sync page.** Choosing where notes sync is a short list with a checkmark, and while sync is on, one line shows where, how it's going, and for Google Drive the account.
+- **Google Drive changes show up within half a minute** while Quill is in front. Behind other apps, Quill checks every five minutes, and right away when you come back to it.
+
+### Fixed
+
+- **Google Calendar no longer asks you to reconnect after the Mac wakes.** When the Keychain couldn't be read for a moment, a working account showed "needs reconnecting".
+
+
+## [1.8.1] - 2026-12-19
+
+### Changed
+
+- **A cleaner app icon.** The same Quill icon, with a smooth outline, an even background, and no stray mark in the corner.
+
+### Fixed
+
+- **One press stops a recording you started from the menu bar.** The first press of the toggle shortcut now stops it. Before, that press did nothing.
+- **Edit Mode is ready for selected text in Chromium browsers and Electron apps.** While Edit Mode is on, Quill asks browsers such as Chrome and Edge, and apps such as VS Code, to share the text you select. It turns that off again when you turn Edit Mode off or quit Quill, unless VoiceOver is on.
+- **Cleanup no longer pastes long passages it was only shown.** When the AI model repeats 12 or more words in a row from Quill's instructions or from what's on your screen, Quill uses your dictation as transcribed instead.
+- **Fewer made-up subtitle credits.** When nobody spoke, cloud transcription no longer returns a subtitle credit in more languages, Korean included.
+- **A provider's rate limit lasts a day at most.** An extremely long one could make Quill quit unexpectedly.
+- **The recording waveform stays flat in silence.**
+
+
 ## [1.8.0] - 2026-12-19
 
 ### Added

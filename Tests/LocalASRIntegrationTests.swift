@@ -48,24 +48,26 @@ struct LocalASRIntegrationTests {
             fileURL: fileURL,
             layout: layout
         )
-        let plan = try CloudTranscriptionChunkPlanner().planLocal(
-            fileURL: fileURL,
-            source: source,
-            wavLayout: layout
-        )
-        for chunk in plan.chunks {
-            guard chunk.endFrame - chunk.startFrame
-                <= LocalTranscriptionChunkLimits.maximumFrameCount else {
-                throw IntegrationFailure("\(fileURL.lastPathComponent): chunk over 60 s")
-            }
-        }
-
         let modelID = ProcessInfo.processInfo.environment["QUILL_ASR_MODEL_ID"]
             ?? LocalAIModelCatalog.gemma4E4B.id
         guard let model = LocalAIModelCatalog.model(id: modelID),
               let format = model.transcriptionRequestFormat else {
             throw IntegrationFailure("\(modelID) is not a transcription model")
         }
+        let plan = try CloudTranscriptionChunkPlanner().planLocal(
+            fileURL: fileURL,
+            source: source,
+            wavLayout: layout,
+            maximumFrameCount: format.maximumChunkFrameCount,
+            silenceSearchFrameCount: format.silenceSearchFrameCount
+        )
+        for chunk in plan.chunks {
+            guard chunk.endFrame - chunk.startFrame
+                <= format.maximumChunkFrameCount else {
+                throw IntegrationFailure("\(fileURL.lastPathComponent): chunk over the model's limit")
+            }
+        }
+
         let client = LocalASRTranscriptionClient()
         let language = languageCode(for: fileURL)
         let core = CloudTranscriptionCore(

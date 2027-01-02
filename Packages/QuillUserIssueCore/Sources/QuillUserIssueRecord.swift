@@ -121,6 +121,7 @@ public struct QuillUserIssueContext: Codable, Equatable, Sendable {
         case operation
         case postProcessingFailureReason
         case requestTimeoutSeconds
+        case originalChunkCount
     }
 
     public let httpStatus: Int?
@@ -134,6 +135,9 @@ public struct QuillUserIssueContext: Codable, Equatable, Sendable {
     public let operation: QuillUserIssueOperation?
     public let postProcessingFailureReason: PostProcessingFailureReason?
     public let requestTimeoutSeconds: TimeInterval?
+    /// How many parts of a cleaned transcript kept their original text. Older
+    /// builds ignore it and read the issue as its code alone.
+    public let originalChunkCount: Int?
 
     public init(
         httpStatus: Int? = nil,
@@ -146,7 +150,8 @@ public struct QuillUserIssueContext: Codable, Equatable, Sendable {
         meetingSummaryFailureSubtype: MeetingSummaryFailureSubtype? = nil,
         operation: QuillUserIssueOperation? = nil,
         postProcessingFailureReason: PostProcessingFailureReason? = nil,
-        requestTimeoutSeconds: TimeInterval? = nil
+        requestTimeoutSeconds: TimeInterval? = nil,
+        originalChunkCount: Int? = nil
     ) {
         self.httpStatus = httpStatus
         self.providerHost = providerHost
@@ -159,6 +164,7 @@ public struct QuillUserIssueContext: Codable, Equatable, Sendable {
         self.operation = operation
         self.postProcessingFailureReason = postProcessingFailureReason
         self.requestTimeoutSeconds = requestTimeoutSeconds
+        self.originalChunkCount = originalChunkCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -186,6 +192,10 @@ public struct QuillUserIssueContext: Codable, Equatable, Sendable {
             requestTimeoutSeconds: try? container.decodeIfPresent(
                 TimeInterval.self,
                 forKey: .requestTimeoutSeconds
+            ),
+            originalChunkCount: try? container.decodeIfPresent(
+                Int.self,
+                forKey: .originalChunkCount
             )
         )
     }
@@ -230,7 +240,8 @@ public extension QuillUserIssueRecord {
                 meetingSummaryFailureSubtype: context.meetingSummaryFailureSubtype,
                 operation: operation,
                 postProcessingFailureReason: context.postProcessingFailureReason,
-                requestTimeoutSeconds: context.requestTimeoutSeconds
+                requestTimeoutSeconds: context.requestTimeoutSeconds,
+                originalChunkCount: context.originalChunkCount
             )
         )
     }
@@ -251,8 +262,23 @@ public extension QuillUserIssueContext {
             meetingSummaryFailureSubtype: meetingSummaryFailureSubtype,
             operation: operation,
             postProcessingFailureReason: postProcessingFailureReason,
-            requestTimeoutSeconds: requestTimeoutSeconds
+            requestTimeoutSeconds: requestTimeoutSeconds,
+            originalChunkCount: originalChunkCount
         )
+    }
+}
+
+public extension QuillUserIssueRecord {
+    /// The transcript was cleaned, but parts of it kept their original text.
+    /// Every other cleanup issue means the whole transcript is the original.
+    var keepsPartOfOriginal: Bool {
+        code == .postProcessingGuardFallback && context.keepsPartOfOriginal
+    }
+}
+
+extension QuillUserIssueContext {
+    var keepsPartOfOriginal: Bool {
+        operation == .postProcessing && (originalChunkCount ?? 0) > 0
     }
 }
 

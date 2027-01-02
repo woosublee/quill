@@ -9,6 +9,7 @@ import QuillAudioLevelCore
 import QuillNoteCore
 import QuillNoteSyncCore
 import QuillNoteUI
+import QuillProviderCore
 import QuillDesignTokens
 
 // MARK: - Audio Import
@@ -149,11 +150,11 @@ struct TranscriptionChoiceSheet: View {
     }
 
     private var cloudRows: [TranscriptionChoiceDisplay] {
-        options.displayRows.filter { $0.choice.usesCloudAPI }
+        options.displayRows.inListOrder(section: "Cloud")
     }
 
     private var onThisMacRows: [TranscriptionChoiceDisplay] {
-        options.displayRows.filter { !$0.choice.usesCloudAPI }
+        options.displayRows.inListOrder(section: "On This Mac")
     }
 
     var body: some View {
@@ -207,11 +208,11 @@ struct TranscriptionChoiceSheet: View {
                 Text("Transcription Method")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
-                if !cloudRows.isEmpty {
-                    section("Cloud", rows: cloudRows)
-                }
                 if !onThisMacRows.isEmpty {
                     section("On This Mac", rows: onThisMacRows)
+                }
+                if !cloudRows.isEmpty {
+                    section("Cloud", rows: cloudRows)
                 }
             }
 
@@ -356,6 +357,7 @@ struct NoteBrowserView: View {
     /// Shown once the import sheet closes, so the sheet doesn't hide it.
     @State private var audioDropSkippedNotice: String?
     @State private var isSearchOpen = false
+    @State private var showsModelPopover = false
     @FocusState private var isSearchFieldFocused: Bool
     @State private var noteListTopOffset: CGFloat = 0
     @State private var sidebarHeaderHeight: CGFloat = 0
@@ -763,6 +765,7 @@ struct NoteBrowserView: View {
             isSearchOpen = true
             searchText = query
         }
+        if state.showsModels { showsModelPopover = true }
     }
     #endif
 
@@ -810,17 +813,13 @@ struct NoteBrowserView: View {
     private var transcriptionSelectionLabel: String {
         appState.transcriptionEnabled
             ? appState.noteBrowserTranscriptionChoiceLabel
-            : localizedCatalogString("Off")
+            : localizedCatalogString(ModelFeatureTab.transcriptionOffKey)
     }
 
     private var transcriptionSelectionDetailLabel: String {
         appState.transcriptionEnabled
             ? appState.noteBrowserTranscriptionChoiceDetailLabel
-            : localizedCatalogString("Off")
-    }
-
-    private func transcriptionChoiceDisplays(in section: String) -> [TranscriptionChoiceDisplay] {
-        appState.noteBrowserTranscriptionChoiceDisplays.filter { $0.section == section }
+            : localizedCatalogString(ModelFeatureTab.transcriptionOffKey)
     }
 
     var body: some View {
@@ -853,17 +852,6 @@ struct NoteBrowserView: View {
                 .overlay(alignment: .top) {
                     WindowDragArea()
                         .frame(height: 16)
-                }
-                .onChange(of: appState.pendingSummaryDeletion?.id) { _ in
-                    guard appState.pendingSummaryDeletion != nil else { return }
-                    NSAccessibility.post(
-                        element: NSApplication.shared,
-                        notification: .announcementRequested,
-                        userInfo: [
-                            .announcement: localizedCatalogString("Summary deleted"),
-                            .priority: NSAccessibilityPriorityLevel.medium.rawValue
-                        ]
-                    )
                 }
         }
         .onAppear {
@@ -1178,79 +1166,44 @@ struct NoteBrowserView: View {
         }
     }
 
-    /// The transcription model control. It fills the space beside the source
-    /// control, so its size never changes with the selected model. Like the
-    /// source control, the whole pill opens the menu, not only its label.
-    private var transcriptionModelMenu: some View {
-        let isEnabled = !appState.isRecording && !appState.isTranscribing
-        return HStack(spacing: 6) {
-            Image(systemName: "waveform")
-            Text(transcriptionSelectionLabel)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(.secondary)
+    /// The model button. It fills the space beside the source control, so its
+    /// size never changes with the selected model, and names the transcription
+    /// model. It opens the model popover, also while recording: cleanup and
+    /// summaries can change then, and the popover locks transcription.
+    private var modelButton: some View {
+        Button { showsModelPopover.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "waveform")
+                Text(transcriptionSelectionLabel)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 8)
+            .frame(height: 26)
+            .frame(maxWidth: .infinity)
+            .background(
+                Color.primary.opacity(QuillContrast.fillOpacity(0.06, increased: increasesContrast)),
+                in: RoundedRectangle(cornerRadius: 7)
+            )
+            .contentShape(Rectangle())
         }
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 8)
-        .frame(height: 26)
-        .frame(maxWidth: .infinity)
-        .background(
-            Color.primary.opacity(QuillContrast.fillOpacity(0.06, increased: increasesContrast)),
-            in: RoundedRectangle(cornerRadius: 7)
-        )
-        .opacity(isEnabled ? 1 : 0.45)
-        .contentShape(Rectangle())
-        // The overlay below is the control VoiceOver reads.
-        .accessibilityHidden(true)
-        .overlay {
-            TranscriptionMenuCatcher(configuration: TranscriptionMenuConfiguration(
-                off: TranscriptionMenuOption(
-                    id: Self.transcriptionOffMenuID,
-                    title: localizedCatalogString("Off"),
-                    isSelected: !appState.transcriptionEnabled,
-                    isEnabled: true
-                ),
-                sections: ["Cloud", "On This Mac"].map { section in
-                    TranscriptionMenuSection(
-                        title: localizedCatalogString(section),
-                        options: transcriptionChoiceDisplays(in: section)
-                            .map(transcriptionMenuOption)
-                    )
-                },
-                isEnabled: isEnabled,
-                accessibilityLabel: localizedCatalogString("Transcription Method"),
-                accessibilityValue: transcriptionSelectionDetailLabel,
-                onSelect: selectTranscriptionMenuOption
-            ))
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Models"))
+        .accessibilityValue(Text(verbatim: transcriptionSelectionDetailLabel))
         .help(Text(verbatim: transcriptionSelectionDetailLabel))
         .overrideCursor(.arrow)
-    }
-
-    private static let transcriptionOffMenuID = "transcription-off"
-
-    private func transcriptionMenuOption(
-        _ display: TranscriptionChoiceDisplay
-    ) -> TranscriptionMenuOption {
-        TranscriptionMenuOption(
-            id: display.choice.id,
-            title: display.localizedCompactLabel(),
-            isSelected: appState.transcriptionEnabled
-                && appState.currentNoteBrowserTranscriptionChoice == display.choice,
-            isEnabled: appState.isNoteBrowserTranscriptionChoiceReady(display.choice)
-        )
-    }
-
-    private func selectTranscriptionMenuOption(_ id: String) {
-        if id == Self.transcriptionOffMenuID {
-            appState.setNoteBrowserTranscriptionSelection(nil)
-        } else if let display = appState.noteBrowserTranscriptionChoiceDisplays
-            .first(where: { $0.choice.id == id }) {
-            appState.setNoteBrowserTranscriptionSelection(display.choice)
+        .dropdownPanel(isPresented: $showsModelPopover, label: localizedCatalogString("Models")) {
+            ModelPopoverView(speakers: appState.speakerLabels) {
+                showsModelPopover = false
+                appState.openProviderSettings()
+            }
+            .environmentObject(appState)
         }
     }
 
@@ -1369,7 +1322,7 @@ struct NoteBrowserView: View {
                         .overrideCursor(.arrow)
                 } else {
                     inputPickerMenu
-                    transcriptionModelMenu
+                    modelButton
                 }
             }
             .frame(height: 26)
@@ -1451,25 +1404,13 @@ struct NoteBrowserView: View {
     @State private var deletionCapsuleHeight: CGFloat = 36
 
     private var isShowingDeletionCapsule: Bool {
-        appState.pendingSummaryDeletion != nil
-            || deletionNotice != nil
+        deletionNotice != nil
     }
 
     @ViewBuilder
     private var deletionCapsule: some View {
         Group {
-            if let pending = appState.pendingSummaryDeletion {
-                NoteDeletionCapsule(
-                    message: localizedCatalogString("Summary deleted"),
-                    cancel: { appState.cancelPendingSummaryDeletion() },
-                    countdown: (
-                        startedUptime: pending.startedUptime,
-                        duration: AppState.summaryDeletionCancelWindow
-                    )
-                )
-                // A new deletion restarts the countdown.
-                .id(pending.id)
-            } else if let deletionNotice {
+            if let deletionNotice {
                 NoteDeletionCapsule(message: deletionNotice)
             }
         }
@@ -1481,7 +1422,6 @@ struct NoteBrowserView: View {
             }
         )
         .transition(.move(edge: .bottom).combined(with: .opacity))
-        .animation(QuillCurve.reveal.animation, value: appState.pendingSummaryDeletion?.id)
     }
 
     private var sidebarPanel: some View {
@@ -2807,7 +2747,9 @@ private struct NoteDetailView: View {
         item.userIssueRecord.map {
             NoteBrowserRecoveryPresentation.presentation(
                 for: $0,
-                actionState: actionState
+                actionState: actionState,
+                isTranscriptEdited: $0.recoveryAction == .retryPostProcessing
+                    && appState.postProcessingRetryBlocker(for: item) == .transcriptEdited
             )
         }
     }
@@ -3243,9 +3185,9 @@ private struct NoteDetailView: View {
                 .keyboardShortcut(.defaultAction)
         } message: {
             if appState.canMoveHistoryEntryToRecentlyDeleted(id: item.id) {
-                Text("Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. You can restore it for 30 days.")
+                Text("Deleting the entire note moves its recording, transcript, and summary to Recently Deleted. Deleting only the summary can't be undone.")
             } else {
-                Text("Deleting the entire note removes its recording, transcript, and summary, and cannot be undone.")
+                Text("Deleting the entire note removes its recording, transcript, and summary. Neither can be undone.")
             }
         }
     }
@@ -3540,7 +3482,7 @@ private struct NoteDetailView: View {
                     hiddenSpeakersRow
                     NoteTextView(
                         text: displayContent,
-                        bottomPadding: 36,
+                        bottomInset: Self.floatingToolbarClearance,
                         highlightedSourceQuote: highlightedSourceQuote,
                         focusRequest: transcriptFocusRequest,
                         onFocusChange: { isTranscriptEditorFocused = $0 }
@@ -3776,20 +3718,33 @@ private struct NoteDetailView: View {
     private var summaryContentArea: some View {
         Group {
             if let summaryEnvelope, let summaryCandidate {
-                MeetingSummaryComparisonView(
-                    current: summaryEnvelope,
-                    candidate: summaryCandidate.envelope,
-                    sourceQuoteIsValid: { quote in
-                        MeetingSummarySourceLocator.range(
-                            of: quote,
-                            in: displayContent
-                        ) != nil
-                    },
-                    onKeepCurrent: {
-                        appState.discardMeetingSummaryCandidate(noteID: item.id)
-                    },
-                    onUseNew: { useNewSummary() }
-                )
+                VStack(spacing: 0) {
+                    // Said before the choice: the current summary may be whole.
+                    if summaryCandidate.envelope.isIncomplete == true {
+                        QuillStatusBanner(
+                            systemImage: NoteSummaryNotice.incomplete.systemImage,
+                            tint: summaryNoticeTint(.incomplete),
+                            title: localizedCatalogString("Part of this meeting is missing from the new summary."),
+                            detail: localizedCatalogString(NoteSummaryNotice.incomplete.detailKey ?? "")
+                        )
+                        .padding(.horizontal, QuillSpacing.space40)
+                        .padding(.top, QuillSpacing.space12)
+                    }
+                    MeetingSummaryComparisonView(
+                        current: summaryEnvelope,
+                        candidate: summaryCandidate.envelope,
+                        sourceQuoteIsValid: { quote in
+                            MeetingSummarySourceLocator.range(
+                                of: quote,
+                                in: displayContent
+                            ) != nil
+                        },
+                        onKeepCurrent: {
+                            appState.discardMeetingSummaryCandidate(noteID: item.id)
+                        },
+                        onUseNew: { useNewSummary() }
+                    )
+                }
                 .id(item.id)
             } else if let summaryEnvelope {
                 MeetingSummaryView(
@@ -3892,7 +3847,7 @@ private struct NoteDetailView: View {
             return "\(currentSummaryAttempt?.occurredAt.timeIntervalSince1970 ?? 0)"
         case .stale:
             return appState.meetingSummarySourceFingerprint(for: item)
-        case .unverifiedEvidence, .featureDisabled, .modelUnavailable:
+        case .incomplete, .unverifiedEvidence, .featureDisabled, .modelUnavailable:
             return "\(summaryEnvelope?.generatedAt.timeIntervalSince1970 ?? 0)"
         }
     }
@@ -3944,6 +3899,7 @@ private struct NoteDetailView: View {
             ) == true,
             hasCurrentFailure: summaryFailureNoticePresentation != nil,
             isStale: isSummaryStale,
+            isIncomplete: summaryEnvelope.isIncomplete == true,
             isUnverifiedEvidence: summaryEnvelope.effectiveEvidenceVerification == .unverified,
             setting: setting
         )
@@ -4557,6 +4513,9 @@ private struct NoteDetailView: View {
                 showToast(localizedCatalogString(
                     "There is no transcript to post-process."
                 ))
+            case .transcriptEdited:
+                // The banner has no Retry then.
+                break
             case nil:
                 appState.retryPostProcessing(item: item)
             }
@@ -4836,6 +4795,14 @@ private struct NoteDetailView: View {
             appState.forgetSummaryNoticeDismissals(noteID: item.id)
             summaryIssue = nil
             isSummaryIssueBannerDismissed = false
+            NSAccessibility.post(
+                element: NSApplication.shared,
+                notification: .announcementRequested,
+                userInfo: [
+                    .announcement: localizedCatalogString("Summary deleted"),
+                    .priority: NSAccessibilityPriorityLevel.medium.rawValue
+                ]
+            )
         } catch {
             showToast(localizedCatalogString("Could not delete summary."))
         }
@@ -5246,80 +5213,44 @@ private struct NoteBrowserToastView: View {
 }
 
 /// A deletion notice at the bottom of the note list, in the same glass
-/// capsule as the note toolbar. With `cancel`, a small Cancel button whose
-/// fill drains over the Cancel window shows the time left (#434, #440).
+/// capsule as the note toolbar (#440).
 private struct NoteDeletionCapsule: View {
     let message: String
-    var cancel: (() -> Void)?
-    var countdown: (startedUptime: TimeInterval, duration: TimeInterval)?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        HStack(spacing: 10) {
-            // Notices like "Wait for … then delete the note" wrap instead of
-            // being cut off in the narrow sidebar.
-            Text(message)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.primary)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-            if let cancel {
-                Button(action: cancel) {
-                    Text("Cancel")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .lineLimit(1)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background {
-                            ZStack(alignment: .leading) {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(Color.primary.opacity(0.08))
-                                if let countdown {
-                                    CancelCountdownFill(
-                                        startedUptime: countdown.startedUptime,
-                                        duration: countdown.duration
-                                    )
-                                }
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .overrideCursor(.pointingHand)
-            }
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, cancel == nil ? 14 : 6)
-        .padding(.vertical, 8)
-        .frame(minHeight: 36)
-        .background {
-            // Opaque under Reduce Transparency, like the note toolbar.
-            if reduceTransparency {
-                shape.fill(QuillTransparency.opaqueBackgroundColor)
-            } else {
-                #if compiler(>=6.2)
-                if #available(macOS 26.0, *) {
-                    Color.clear.glassEffect(.regular, in: shape)
+        // Notices like "Wait for … then delete the note" wrap instead of
+        // being cut off in the narrow sidebar.
+        Text(message)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.primary)
+            .lineLimit(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 36)
+            .background {
+                // Opaque under Reduce Transparency, like the note toolbar.
+                if reduceTransparency {
+                    shape.fill(QuillTransparency.opaqueBackgroundColor)
                 } else {
+                    #if compiler(>=6.2)
+                    if #available(macOS 26.0, *) {
+                        Color.clear.glassEffect(.regular, in: shape)
+                    } else {
+                        shape.fill(.ultraThinMaterial)
+                    }
+                    #else
                     shape.fill(.ultraThinMaterial)
+                    #endif
                 }
-                #else
-                shape.fill(.ultraThinMaterial)
-                #endif
             }
-        }
-        .overlay(shape.strokeBorder(strokeColor, lineWidth: 0.6))
-        .compositingGroup()
-        .quillShadow(.glass)
-        .accessibilityElement(children: .contain)
+            .overlay(shape.strokeBorder(strokeColor, lineWidth: 0.6))
+            .compositingGroup()
+            .quillShadow(.glass)
+            .accessibilityElement(children: .contain)
     }
 
     /// A capsule on one line; a longer notice keeps the rounded ends.
@@ -5332,58 +5263,14 @@ private struct NoteDeletionCapsule: View {
     }
 }
 
-/// The part of the Cancel button still filled, from full at `startedUptime`
-/// to empty after `duration`. With Reduce Motion it steps once per second.
-/// Elapsed time is system awake time, the clock that ends the Cancel window.
-private struct CancelCountdownFill: View {
-    let startedUptime: TimeInterval
-    let duration: TimeInterval
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Group {
-            if reduceMotion {
-                // Checks a few times a second; the fill itself changes only
-                // on whole seconds of the countdown, even after the Mac sleeps.
-                TimelineView(.animation(minimumInterval: 0.25)) { _ in
-                    fill(remaining: ToastCountdown.steppedRemainingFraction(
-                        elapsed: elapsed,
-                        duration: duration
-                    ))
-                }
-            } else {
-                TimelineView(.animation) { _ in
-                    fill(remaining: ToastCountdown.remainingFraction(
-                        elapsed: elapsed,
-                        duration: duration
-                    ))
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private var elapsed: TimeInterval {
-        ToastCountdown.elapsed(
-            sinceUptime: startedUptime,
-            now: ProcessInfo.processInfo.systemUptime
-        )
-    }
-
-    private func fill(remaining: Double) -> some View {
-        GeometryReader { geometry in
-            Rectangle()
-                .fill(Color.primary.opacity(0.12))
-                .frame(width: geometry.size.width * remaining)
-        }
-    }
-}
-
 // MARK: - Native Text View
 
 struct NoteTextView: NSViewRepresentable {
     let text: String
-    let bottomPadding: CGFloat
+    /// How much of the bottom a floating toolbar covers. The text runs on
+    /// behind it, and its end scrolls up to above it. It is room on screen,
+    /// not blank lines in the text, which could be deleted.
+    let bottomInset: CGFloat
     let highlightedSourceQuote: String?
     /// A new value puts the cursor in the text.
     let focusRequest: Int
@@ -5393,14 +5280,14 @@ struct NoteTextView: NSViewRepresentable {
 
     init(
         text: String,
-        bottomPadding: CGFloat = 0,
+        bottomInset: CGFloat = 0,
         highlightedSourceQuote: String? = nil,
         focusRequest: Int = 0,
         onFocusChange: ((Bool) -> Void)? = nil,
         onCommit: ((String) -> Void)? = nil
     ) {
         self.text = text
-        self.bottomPadding = bottomPadding
+        self.bottomInset = bottomInset
         self.highlightedSourceQuote = highlightedSourceQuote
         self.focusRequest = focusRequest
         self.onFocusChange = onFocusChange
@@ -5431,7 +5318,11 @@ struct NoteTextView: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.allowsUndo = true
-        textView.layoutManager?.allowsNonContiguousLayout = true
+        // Non-contiguous layout guesses the height of text it hasn't laid out,
+        // which for a long transcript of many lines stopped the scroller far
+        // before the end. Without it, the rest is laid out in the background
+        // right after opening (about 0.3 s for three hours of speech).
+        textView.layoutManager?.allowsNonContiguousLayout = false
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -5444,7 +5335,9 @@ struct NoteTextView: NSViewRepresentable {
         // SwiftUI lays this out below the note header; don't let AppKit add
         // the transparent title bar's height as an extra top inset.
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsetsZero
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: bottomInset, right: 0)
+        // The scroller still runs the whole height.
+        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: -bottomInset, right: 0)
 
         let textView = CursorDeferringTextView()
         configureForTranscriptDisplay(textView)
@@ -5462,7 +5355,7 @@ struct NoteTextView: NSViewRepresentable {
         textView.delegate = context.coordinator
 
         scrollView.documentView = textView
-        applyText(text, to: textView, bottomPadding: bottomPadding)
+        applyText(text, to: textView)
         context.coordinator.applyHighlight(
             highlightedSourceQuote,
             to: textView
@@ -5501,7 +5394,7 @@ struct NoteTextView: NSViewRepresentable {
            !context.coordinator.hasPendingEdit,
            !textView.hasMarkedText() {
             let selection = textView.selectedRange()
-            applyText(text, to: textView, bottomPadding: bottomPadding)
+            applyText(text, to: textView)
             // Earlier typing's undo steps point into the old text, and undoing
             // them in the new text could garble it. The editor has its own
             // undo manager, so the title's undo history stays.
@@ -5532,12 +5425,9 @@ struct NoteTextView: NSViewRepresentable {
         ]
     }
 
-    private func applyText(_ text: String, to textView: NSTextView, bottomPadding: CGFloat) {
+    private func applyText(_ text: String, to textView: NSTextView) {
         let attrs = Self.transcriptAttributes
-        let lineCount = bottomPadding > 0 ? max(1, Int(bottomPadding / 18)) : 0
-        let padding = String(repeating: "\n", count: lineCount)
-        let newText = text + padding
-        let attrStr = NSMutableAttributedString(string: newText, attributes: attrs)
+        let attrStr = NSAttributedString(string: text, attributes: attrs)
         textView.textStorage?.setAttributedString(attrStr)
         textView.typingAttributes = attrs
     }
@@ -5583,7 +5473,16 @@ struct NoteTextView: NSViewRepresentable {
                 range: nsRange
             )
             highlightedRange = nsRange
-            scrollHighlightIntoView(nsRange, in: textView)
+            guard textView.enclosingScrollView?.frame.isEmpty == true else {
+                scrollHighlightIntoView(nsRange, in: textView)
+                return
+            }
+            // An editor opened at a quote has no size yet, so its lines break
+            // elsewhere. Scroll once SwiftUI has laid it out.
+            RunLoop.main.perform { [weak self, weak textView] in
+                guard let self, let textView, self.highlightedRange == nsRange else { return }
+                self.scrollHighlightIntoView(nsRange, in: textView)
+            }
         }
 
         /// Scrolls the quote into view with room above it, so it never sits
@@ -5696,27 +5595,6 @@ private struct AudioInputMenuConfiguration {
     let onSelectMicrophone: (String) -> Void
 }
 
-private struct TranscriptionMenuOption {
-    let id: String
-    let title: String
-    let isSelected: Bool
-    let isEnabled: Bool
-}
-
-private struct TranscriptionMenuSection {
-    let title: String
-    let options: [TranscriptionMenuOption]
-}
-
-private struct TranscriptionMenuConfiguration {
-    let off: TranscriptionMenuOption
-    let sections: [TranscriptionMenuSection]
-    let isEnabled: Bool
-    let accessibilityLabel: String
-    let accessibilityValue: String
-    let onSelect: (String) -> Void
-}
-
 /// A transparent control over a custom pill that opens a native menu. The
 /// pill is drawn in SwiftUI; this view makes the whole pill clickable and
 /// gives it what a pop-up button has: a Tab stop when keyboard navigation
@@ -5778,67 +5656,6 @@ class MenuButtonCatcherView: NSView {
     override func accessibilityPerformShowMenu() -> Bool {
         showMenu()
         return true
-    }
-}
-
-/// Transparent click target over the whole model pill that pops up a native
-/// NSMenu of transcription choices, matching the source control beside it.
-private struct TranscriptionMenuCatcher: NSViewRepresentable {
-    let configuration: TranscriptionMenuConfiguration
-
-    func makeNSView(context: Context) -> CatcherView {
-        let view = CatcherView()
-        view.configuration = configuration
-        return view
-    }
-
-    func updateNSView(_ nsView: CatcherView, context: Context) {
-        nsView.configuration = configuration
-    }
-
-    final class CatcherView: MenuButtonCatcherView {
-        var configuration: TranscriptionMenuConfiguration? {
-            didSet {
-                isMenuEnabled = configuration?.isEnabled ?? false
-                menuAccessibilityLabel = configuration?.accessibilityLabel ?? ""
-                menuAccessibilityValue = configuration?.accessibilityValue ?? ""
-            }
-        }
-
-        override func makeMenu() -> NSMenu? {
-            guard let configuration, configuration.isEnabled else { return nil }
-            let menu = NSMenu()
-            menu.autoenablesItems = false
-            menu.addItem(makeItem(configuration.off))
-            for section in configuration.sections where !section.options.isEmpty {
-                menu.addItem(.separator())
-                let header = NSMenuItem(title: section.title, action: nil, keyEquivalent: "")
-                header.isEnabled = false
-                menu.addItem(header)
-                for option in section.options {
-                    menu.addItem(makeItem(option))
-                }
-            }
-            return menu
-        }
-
-        private func makeItem(_ option: TranscriptionMenuOption) -> NSMenuItem {
-            let item = NSMenuItem(
-                title: option.title,
-                action: #selector(pick(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = option.id
-            item.state = option.isSelected ? .on : .off
-            item.isEnabled = option.isEnabled
-            return item
-        }
-
-        @objc private func pick(_ sender: NSMenuItem) {
-            guard let id = sender.representedObject as? String else { return }
-            configuration?.onSelect(id)
-        }
     }
 }
 

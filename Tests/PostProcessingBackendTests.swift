@@ -50,7 +50,7 @@ struct PostProcessingBackendTests {
         try await testAutomaticKoreanTranscriptRejectsEnglishResponse()
         try await testResolvedKoreanLanguageRejectsEnglishShortTranscript()
         try await testChunkedKoreanTranscriptRejectsEnglishReplacement()
-        try await testChunkedKoreanTranscriptRejectsMinorityEnglishReplacement()
+        try await testChunkedKoreanTranscriptKeepsATranslatedChunkOriginal()
         try await testChunkedMixedLanguageTranscriptPreservesEnglishParagraph()
         try await testStandaloneRawTranscriptionWordIsNotTreatedAsLeak()
         try await testDelimiterInjectionCannotReplaceTheRawTranscript()
@@ -58,6 +58,9 @@ struct PostProcessingBackendTests {
         try await testLocalEmptyReplyForLongTranscriptIsReaskedOnceWithReminder()
         try await testCloudEmptyReplyForLongTranscriptIsReaskedWithSameModel()
         try await testRepeatedEmptyReplyKeepsEmptyOutputAfterOneReask()
+        try await testLocalReplyThatRepeatsItselfIsStoppedAndReasked()
+        try await testLocalCleanupKeepsSpeechThatRepeats()
+        try await testLocalCommandMayRepeatItself()
         try await testShortTranscriptEmptyReplyIsNotReasked()
         try await testProviderErrorForLongTranscriptIsNotReasked()
         try await testMalformedCleanupResponseUsesInvalidResponseIssue()
@@ -154,8 +157,19 @@ struct PostProcessingBackendTests {
             vocabulary: caseOnly.terms,
             correctionHeardForms: caseOnly.outputCheckExemptHeardForms
         )
-        guard case .failure(.protectedAtomMissing) = accepted else {
-            throw PostProcessingBackendTestFailure("a case-only correction must still require Quill, got \(accepted)")
+        // The source wrote it in lower case, so the case alone isn't a loss.
+        guard case .success = accepted else {
+            throw PostProcessingBackendTestFailure("the source's own case is accepted, got \(accepted)")
+        }
+        let lost = PostProcessingOutputValidator().validate(
+            source: "I use quill daily.",
+            output: "I use it daily.",
+            outputLanguage: "en",
+            vocabulary: caseOnly.terms,
+            correctionHeardForms: caseOnly.outputCheckExemptHeardForms
+        )
+        guard case .failure(.protectedAtomMissing) = lost else {
+            throw PostProcessingBackendTestFailure("a case-only correction must still require Quill, got \(lost)")
         }
     }
 
@@ -226,7 +240,7 @@ struct PostProcessingBackendTests {
             plainData["vocabulary"] as? [String] == ["Kubernetes", "Quill"],
             "plain vocabulary is unchanged"
         )
-        try expect(recorder.count() == 2, "only the stubbed transport is called")
+        try expect(recorder.promptCount() == 2, "only the stubbed transport is called")
     }
 
     private static func testCommandPromptNeverIncludesCorrections() async throws {
@@ -271,7 +285,7 @@ struct PostProcessingBackendTests {
             plain.contains("Use these spellings exactly in the output when relevant:\nKubernetes"),
             "plain command vocabulary is unchanged"
         )
-        try expect(recorder.count() == 2, "only the stubbed transport is called")
+        try expect(recorder.promptCount() == 2, "only the stubbed transport is called")
     }
 
     private static func envelopeData(from userMessage: String) throws -> [String: Any] {
@@ -646,6 +660,55 @@ struct PostProcessingBackendTests {
             ),
             "cleanup request uses the shared app-owned instruction"
         )
+    }
+
+    /// A small model can write the same words up to its limit. It is stopped
+    /// there, and the piece is asked for once more, as an empty reply is.
+    private static func testLocalReplyThatRepeatsItselfIsStoppedAndReasked() async throws {
+        let requests = WrittenCounter()
+        let service = makeLocalService(
+            transport: { _ in throw URLError(.unsupportedURL) },
+            streamingTransport: { request in
+                let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+                guard body?["stream"] as? Bool == true, body?["max_tokens"] != nil else { throw URLError(.badURL) }
+                return requests.next() == 0
+                    ? writtenReply(request, ["Same words. "], finish: nil)
+                    : writtenReply(request, ["We ship the new library app on Friday, ", "after one more look."], finish: "stop")
+            }
+        )
+        let result = try await service.postProcess(
+            transcript: "um we ship the new library app on friday uh after one more look",
+            context: testContext,
+            customVocabulary: ""
+        )
+        guard result.transcript == "We ship the new library app on Friday, after one more look.", requests.value == 2 else {
+            throw PostProcessingBackendTestFailure("a repeating reply is stopped and asked for once more: \(requests.value)")
+        }
+    }
+
+    /// A chant or a drill repeats, in the middle here, and so does a faithful
+    /// reply to it.
+    private static func testLocalCleanupKeepsSpeechThatRepeats() async throws {
+        let text = "We begin. " + String(repeating: "Row the boat. ", count: 50) + "That was all for today."
+        let service = makeLocalService(
+            transport: { request in try successResponse(request: request, content: text) },
+            streamingTransport: { _ in throw URLError(.badURL) }
+        )
+        let result = try await service.postProcess(transcript: text, context: testContext, customVocabulary: "")
+        guard result.transcript == text else { throw PostProcessingBackendTestFailure("the speech stays whole") }
+    }
+
+    /// Edit Mode can be asked for the same words many times over.
+    private static func testLocalCommandMayRepeatItself() async throws {
+        let text = String(repeating: "Same words. ", count: 60)
+        let service = makeLocalService(
+            transport: { request in try successResponse(request: request, content: text) },
+            streamingTransport: { _ in throw URLError(.badURL) }
+        )
+        let result = try await service.commandTransform(
+            selectedText: "Same words.", voiceCommand: "Write it sixty times", context: testContext, customVocabulary: ""
+        )
+        guard result.transcript == text.trimmingCharacters(in: .whitespacesAndNewlines) else { throw PostProcessingBackendTestFailure("the text is kept") }
     }
 
     private static func testLocalFailureDoesNotInvokeCloudFallbackOrSetCooldown() async throws {
@@ -1932,7 +1995,7 @@ struct PostProcessingBackendTests {
         }
     }
 
-    private static func testChunkedKoreanTranscriptRejectsMinorityEnglishReplacement() async throws {
+    private static func testChunkedKoreanTranscriptKeepsATranslatedChunkOriginal() async throws {
         let marker = "언어불일치확인문단"
         let koreanParagraph = "회의에서 제품 출시 일정과 품질 점검 절차를 다시 검토하고 관련 부서에 변경 사항을 공유하기로 했습니다."
         let source = "\(String(repeating: "\(koreanParagraph)\n\n", count: 4))\(marker) 이 문단도 원래 언어인 한국어로 유지해야 합니다."
@@ -1945,28 +2008,17 @@ struct PostProcessingBackendTests {
                 : chunk
             return try successResponse(request: request, content: output)
         }
-        var receivedLanguageMismatch = false
-
-        do {
-            _ = try await service.postProcess(
-                transcript: source,
-                context: testContext,
-                customVocabulary: ""
-            )
-        } catch let error as PostProcessingError {
-            guard case .outputRejected(.languageMismatch) = error else {
-                throw PostProcessingBackendTestFailure(
-                    "Expected minority chunk language mismatch, got \(error)"
-                )
-            }
-            receivedLanguageMismatch = true
-        }
+        let result = try await service.postProcess(
+            transcript: source,
+            context: testContext,
+            customVocabulary: ""
+        )
 
         try expect(recorder.count() > 1, "minority translation scenario uses multiple chunks")
-        try expect(
-            receivedLanguageMismatch,
-            "Korean-majority output rejects an English replacement in one Korean chunk"
-        )
+        try expect(result.transcript == source, "only the translated chunk keeps its original text")
+        try expect(result.userIssueRecord?.keepsPartOfOriginal == true, "the note says part of it is the original")
+        try expect(result.userIssueRecord?.context.originalChunkCount == 1, "one chunk is the original")
+        try expect(result.userIssueRecord?.context.localBackend == "Local AI", "the warning names the backend")
     }
 
     private static func testChunkedMixedLanguageTranscriptPreservesEnglishParagraph() async throws {
@@ -2072,7 +2124,12 @@ struct PostProcessingBackendTests {
                 )
             }
         }
-        try expect(recorder.count() == 2, "long EMPTY is re-asked at most once per run")
+        // Every chunk is tried, since one that works would keep its cleanup.
+        let reminded = try recorder.capturedRequests().filter {
+            try systemPrompt(from: $0).contains(PostProcessingPrompt.emptyReplyReminder)
+        }
+        try expect(recorder.count() > 2, "the transcript is several chunks")
+        try expect(reminded.count == 1, "long EMPTY is re-asked at most once per run")
     }
 
     private static let longReaskTranscript =
@@ -2395,7 +2452,8 @@ struct PostProcessingBackendTests {
         cloudBaseURL: String = "https://api.example.com/openai/v1",
         localAIAvailability: LocalAIProcessingAvailability = supportedLocalAIAvailability,
         fallbackExecutor: AIProcessingBackendExecutor? = nil,
-        transport: @escaping PostProcessingService.Transport
+        transport: @escaping PostProcessingService.Transport,
+        streamingTransport: ChatCompletionStream.Transport? = nil
     ) -> PostProcessingService {
         PostProcessingService(
             backendExecutor: makeLocalExecutor(
@@ -2404,7 +2462,8 @@ struct PostProcessingBackendTests {
             ),
             fallbackExecutor: fallbackExecutor,
             instructionExecutionGuardEnabled: false,
-            transport: transport
+            transport: transport,
+            streamingTransport: streamingTransport
         )
     }
 
@@ -2700,6 +2759,12 @@ private final class PostProcessingRequestRecorder: @unchecked Sendable {
         return requests.count
     }
 
+    /// Without the questions about a prompt's length a local model may also
+    /// be asked (#1003).
+    func promptCount() -> Int {
+        capturedRequests().filter { $0.url?.lastPathComponent != "tokenize" }.count
+    }
+
     func capturedRequests() -> [URLRequest] {
         lock.lock()
         defer { lock.unlock() }
@@ -2736,4 +2801,27 @@ private struct PostProcessingBackendTestFailure: Error, CustomStringConvertible 
     init(_ description: String) {
         self.description = description
     }
+}
+
+/// A local server's reply as it writes it: `pieces`, then the reason it ended.
+/// Without one it goes on with the last piece for as long as someone reads.
+private func writtenReply(_ request: URLRequest, _ pieces: [String], finish: String?) -> (ChatCompletionStream.Lines, URLResponse) {
+    func line(_ choice: [String: Any]) -> String {
+        "data: " + String(decoding: try! JSONSerialization.data(withJSONObject: ["choices": [choice]]), as: UTF8.self)
+    }
+    let next = WrittenCounter()
+    let lines = ChatCompletionStream.Lines {
+        let index = next.next()
+        if index < pieces.count { return line(["delta": ["content": pieces[index]]]) }
+        guard let finish else { return line(["delta": ["content": pieces.last ?? ""]]) }
+        return index == pieces.count ? line(["delta": [String: Any](), "finish_reason": finish]) : nil
+    }
+    return (lines, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+}
+
+private final class WrittenCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func next() -> Int { lock.withLock { defer { count += 1 }; return count } }
 }

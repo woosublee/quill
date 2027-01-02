@@ -1,4 +1,5 @@
 import Foundation
+import QuillAITextCore
 import QuillProviderCore
 
 /// Sends one WAV chunk to the bundled `llama-server` and returns its text.
@@ -6,13 +7,10 @@ import QuillProviderCore
 struct LocalASRTranscriptionClient: Sendable {
     static let maximumOutputTokens = 1_536
 
-    let send: @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    /// Sends a request and gives its reply's lines as they are written.
+    let send: ChatCompletionStream.Transport
 
-    init(
-        send: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
-            try await LLMAPITransport.shared.data(for: request)
-        }
-    ) {
+    init(send: @escaping ChatCompletionStream.Transport = { try await LLMAPITransport.shared.lines(for: $0) }) {
         self.send = send
     }
 
@@ -31,8 +29,13 @@ struct LocalASRTranscriptionClient: Sendable {
             languageCode: languageCode,
             timeoutSeconds: timeoutSeconds
         )
-        let (data, response) = try await send(request)
-        return try Self.parseResponse(data: data, response: response, format: format)
+        let (lines, response) = try await send(request)
+        return try await Self.readReply(
+            lines,
+            response: response,
+            format: format,
+            instruction: format == .chatCompletionsInputAudio ? Self.instruction(languageCode: languageCode) : nil
+        )
     }
 
     static func instruction(languageCode: String?) -> String {
@@ -82,6 +85,11 @@ struct LocalASRTranscriptionClient: Sendable {
                     "content": "language \(name)<asr_text>"
                 ])
             }
+        case .cohereTranscribeChatCompletions:
+            messages = [
+                ["role": "system", "content": CohereTranscribeRequest.systemText(languageCode: languageCode)],
+                ["role": "user", "content": [audioPart]]
+            ]
         }
         var request = URLRequest(
             url: baseURL
@@ -95,7 +103,9 @@ struct LocalASRTranscriptionClient: Sendable {
             "model": "local",
             "temperature": 0,
             "max_tokens": maximumOutputTokens,
-            "stream": false,
+            // Read as it is written, so a reply that only repeats itself is
+            // stopped there instead of at the token limit.
+            "stream": true,
             "messages": messages
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -117,57 +127,48 @@ struct LocalASRTranscriptionClient: Sendable {
         return Locale(identifier: "en").localizedString(forLanguageCode: languageCode)
     }
 
-    static func parseResponse(
-        data: Data,
+    static func readReply(
+        _ lines: ChatCompletionStream.Lines,
         response: URLResponse,
-        format: LocalASRRequestFormat = .chatCompletionsInputAudio
-    ) throws -> String {
+        format: LocalASRRequestFormat = .chatCompletionsInputAudio,
+        instruction: String? = nil
+    ) async throws -> String {
         guard let http = response as? HTTPURLResponse else {
             throw CloudTranscriptionInvalidResponseFailure()
         }
         guard http.statusCode == 200 else {
             throw CloudTranscriptionHTTPFailure(statusCode: http.statusCode)
         }
-        guard let decoded = try? JSONDecoder().decode(ChatResponse.self, from: data),
-              let choice = decoded.choices.first else {
+        var repetition = RepeatedTailDetector()
+        let written: ChatCompletionStream.Reply
+        do {
+            written = try await ChatCompletionStream.read(lines) { repetition.append($0) }
+        } catch let failure as ChatCompletionFailure {
+            if case .http(let statusCode, _) = failure {
+                throw CloudTranscriptionHTTPFailure(statusCode: statusCode)
+            }
             throw CloudTranscriptionInvalidResponseFailure()
         }
-        if choice.finishReason == "length" {
-            throw TranscriptionChunkTruncatedFailure()
-        }
-        var text = choice.message.content ?? ""
+        var text = written.content
         // The re-uploaded Qwen3-ASR GGUF's template reads "language <Name>"
         // as reasoning (#922); if its transcript lands there too, take it.
         if format == .qwen3ASRChatCompletions,
            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           let reasoning = choice.message.reasoningContent,
-           reasoning.contains("<asr_text>") {
-            text = reasoning
+           written.reasoning.contains("<asr_text>") {
+            text = written.reasoning
         }
         if format == .qwen3ASRChatCompletions,
            let tag = text.range(of: "<asr_text>") {
             text = String(text[tag.upperBound...])
         }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private struct ChatResponse: Decodable {
-        struct Choice: Decodable {
-            struct Message: Decodable {
-                let content: String?
-                let reasoningContent: String?
-                enum CodingKeys: String, CodingKey {
-                    case content
-                    case reasoningContent = "reasoning_content"
-                }
-            }
-            let message: Message
-            let finishReason: String?
-            enum CodingKeys: String, CodingKey {
-                case message
-                case finishReason = "finish_reason"
-            }
+        let reply = TranscriptionPieceReply(
+            text: text,
+            hitLimit: written.isStopped || written.finishReason == "length",
+            instruction: instruction
+        )
+        guard !reply.isIncomplete else {
+            throw TranscriptionChunkTruncatedFailure(partialText: reply.text)
         }
-        let choices: [Choice]
+        return reply.text
     }
 }

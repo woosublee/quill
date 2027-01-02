@@ -8,7 +8,10 @@ import QuillProviderCore
 struct TranscriptionServiceLocalAITests {
     static func main() async throws {
         try await routesWAVThroughChunkedLocalAI()
+        try loopAsksAsManyAtOnceAsTheServerHasSlots()
+        try await twoSlotModelGetsTheNextChunkEarly()
         try await silentChunksAreNotSentToTheModel()
+        try await pieceTooShortForNanoIsNotSent()
         try await missingModelStopsBeforeAudioPreparation()
         try await convertedImportUsesInMemoryCheckpointAndCleansUp()
         try await runtimeFailureMapsToLocalIssueWithoutContent()
@@ -43,6 +46,54 @@ struct TranscriptionServiceLocalAITests {
         try expectEqual(store.savedCount(), 3, "durable checkpoint used for canonical WAV")
     }
 
+    /// The loop and the server's launch follow the same memory-based choice.
+    private static func loopAsksAsManyAtOnceAsTheServerHasSlots() throws {
+        for gigabytes: UInt64 in [8, 16] {
+            let memory = gigabytes * 1024 * 1024 * 1024
+            for model in LocalAIModelCatalog.transcriptionModels {
+                let execution = LocalAITranscriptionExecutionSnapshot.live(
+                    model: model,
+                    isReady: true,
+                    serverManager: LocalAIServerManager(),
+                    physicalMemory: memory
+                )
+                try expectEqual(
+                    execution?.transcribesTwoChunksAtOnce,
+                    model.serverSlotCount(physicalMemory: memory) == 2,
+                    "\(model.id) with \(gigabytes) GB"
+                )
+            }
+        }
+    }
+
+    /// Only a model whose server has two slots gets the next chunk early.
+    private static func twoSlotModelGetsTheNextChunkEarly() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let audio = try writeTone(in: root, seconds: 150)
+        for twoAtOnce in [true, false] {
+            let calls = CallLog()
+            let execution = makeExecution(
+                transcribesTwoChunksAtOnce: twoAtOnce,
+                prepareAudio: { url in .init(fileURL: url, cleanup: {}) },
+                transcribeChunk: { _, _, _ in
+                    calls.append("start")
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                    calls.append("end")
+                    return "part"
+                }
+            )
+            let service = try makeService(execution: execution, checkpointStore: RecordingCheckpointStore())
+            let result = try await service.transcribe(fileURL: audio)
+            try expectEqual(result.text, "part part part", "joined chunks")
+            try expectEqual(
+                Array(calls.values().prefix(2)),
+                twoAtOnce ? ["start", "start"] : ["start", "end"],
+                "chunks at once: \(twoAtOnce)"
+            )
+        }
+    }
+
     /// #959: models make up text for a chunk with no sound, or loop until the
     /// whole transcription fails. Such a chunk counts as done with no text.
     private static func silentChunksAreNotSentToTheModel() async throws {
@@ -72,6 +123,32 @@ struct TranscriptionServiceLocalAITests {
             .transcribe(fileURL: silent)
         try expectEqual(empty.text, "", "a silent recording has no transcript")
         try expectEqual(calls.values().count, sent, "a silent recording sends nothing")
+    }
+
+    /// #918: loud all the way, so it is cut at exactly 30 s, with 100 samples
+    /// left over. The engine refuses those, which would fail the whole note.
+    private static func pieceTooShortForNanoIsNotSent() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let audio = try writeTone(in: root, seconds: 60, extraFrames: 100)
+        for (format, expected) in [
+            (LocalASRRequestFormat.cohereTranscribeChatCompletions, ["480000", "480000"]),
+            (.qwen3ASRChatCompletions, ["960000", "100"])
+        ] {
+            let calls = CallLog()
+            let execution = makeExecution(
+                requestFormat: format,
+                prepareAudio: { url in .init(fileURL: url, cleanup: {}) },
+                transcribeChunk: { url, _, _ in
+                    calls.append("\(try frameCount(url))")
+                    return "part"
+                }
+            )
+            let result = try await makeService(execution: execution, checkpointStore: RecordingCheckpointStore())
+                .transcribe(fileURL: audio)
+            try expectEqual(calls.values(), expected, "pieces sent for \(format.rawValue)")
+            try expectEqual(result.text, "part part", "the rest is kept")
+        }
     }
 
     private static func missingModelStopsBeforeAudioPreparation() async throws {
@@ -216,6 +293,8 @@ struct TranscriptionServiceLocalAITests {
 
     private static func makeExecution(
         isReady: Bool = true,
+        requestFormat: LocalASRRequestFormat = .chatCompletionsInputAudio,
+        transcribesTwoChunksAtOnce: Bool = false,
         prepareAudio: @escaping @Sendable (URL) async throws -> NativeWhisperExecutionSnapshot.PreparedAudio,
         transcribeChunk: @escaping @Sendable (URL, String?, TimeInterval) async throws -> String
     ) -> LocalAITranscriptionExecutionSnapshot {
@@ -223,9 +302,10 @@ struct TranscriptionServiceLocalAITests {
             modelID: "gemma-4-e4b-it",
             displayName: "Gemma 4 E4B",
             packageDigest: "digest",
-            requestFormat: .chatCompletionsInputAudio,
+            requestFormat: requestFormat,
             modelIsReady: { isReady },
             prepareAudio: prepareAudio,
+            transcribesTwoChunksAtOnce: transcribesTwoChunksAtOnce,
             transcribeChunk: transcribeChunk
         )
     }
@@ -260,9 +340,10 @@ struct TranscriptionServiceLocalAITests {
     private static func writeTone(
         in root: URL,
         seconds: Int,
-        silentSeconds: Range<Int> = 0..<0
+        silentSeconds: Range<Int> = 0..<0,
+        extraFrames: Int = 0
     ) throws -> URL {
-        let frames = seconds * 16_000
+        let frames = seconds * 16_000 + extraFrames
         var data = try CanonicalPCM16WAV.header(dataByteCount: UInt32(frames * 2))
         var payload = Data(count: frames * 2)
         payload.withUnsafeMutableBytes { raw in

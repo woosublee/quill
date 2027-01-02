@@ -117,6 +117,30 @@ extension PostProcessingError {
     }
 }
 
+public extension PostProcessingChunkResult {
+    /// The stored issue for a note whose cleanup kept some of the original,
+    /// the same on both apps, or nil when every part was cleaned. The note's
+    /// text is still the cleaned one, so its outcome is `succeeded`.
+    func userIssueRecord(
+        providerHost: String?,
+        modelID: String,
+        localBackend: String? = nil
+    ) -> QuillUserIssueRecord? {
+        guard originalChunkCount > 0 else { return nil }
+        return QuillUserIssueRecord(
+            code: .postProcessingGuardFallback,
+            severity: .warning,
+            context: QuillUserIssueContext(
+                providerHost: providerHost,
+                modelID: modelID,
+                localBackend: localBackend,
+                operation: .postProcessing,
+                originalChunkCount: originalChunkCount
+            )
+        )
+    }
+}
+
 public extension AIProcessingOutcome {
     /// What a failed transcript cleanup records, the same on both apps: a
     /// rejected output keeps the raw transcript for its reason, and other

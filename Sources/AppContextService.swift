@@ -904,16 +904,6 @@ Selected text: \(selectedText ?? "None")
         return nil
     }
 
-    private func boundsValue(_ value: Any?) -> CGSize? {
-        guard let bounds = value as? [String: Any],
-              let width = bounds["Width"] as? CGFloat,
-              let height = bounds["Height"] as? CGFloat else {
-            return nil
-        }
-
-        return CGSize(width: width, height: height)
-    }
-
     private func boundsRect(_ value: Any?) -> CGRect? {
         guard let bounds = value as? [String: Any],
               let x = bounds["X"] as? CGFloat,

@@ -29,7 +29,6 @@ final class RecordingOverlayState: ObservableObject {
     @Published var recordingTriggerMode: RecordingTriggerMode = .hold
     @Published var recordingOverlayLayout: RecordingOverlayLayout = .centered
     @Published var isCommandMode = false
-    @Published var updateVersion: String = ""
     @Published var errorMessage: String?
     @Published var toastID: UUID?
     @Published var inputOptions: [RecordingOverlayInputOption] = []
@@ -46,7 +45,6 @@ enum OverlayPhase {
     case recording
     case transcribing
     case feedback
-    case updateAvailable
 }
 
 /// Spoken VoiceOver confirmations for overlay state changes. Every case maps
@@ -432,8 +430,6 @@ struct RecordingOverlayGeometry {
             return true
         case .feedback:
             return !hasErrorMessage
-        case .updateAvailable:
-            return false
         }
     }
 }
@@ -475,7 +471,6 @@ final class RecordingOverlayManager {
     private static let overlayPillHeight: CGFloat = 38
 
     var onStopButtonPressed: (() -> Void)?
-    var onUpdateOverlayPressed: (() -> Void)?
     var onSelectInput: ((String) -> Void)?
 
     func updateInputOptions(_ options: [RecordingOverlayInputOption], selectedID: String) {
@@ -568,8 +563,7 @@ final class RecordingOverlayManager {
     }
 
     private var overlayAcceptsMouseEvents: Bool {
-        (overlayState.phase == .recording && overlayState.recordingTriggerMode == .toggle)
-            || overlayState.phase == .updateAvailable
+        overlayState.phase == .recording && overlayState.recordingTriggerMode == .toggle
     }
 
     func showInitializing(mode: RecordingTriggerMode = .hold, isCommandMode: Bool = false) {
@@ -1160,16 +1154,6 @@ final class RecordingOverlayManager {
         })
     }
 
-    func showUpdateAvailable(version: String) {
-        DispatchQueue.main.async {
-            self.lockedOverlayWidth = nil
-            self.overlayState.isCommandMode = false
-            self.overlayState.updateVersion = version
-            self.overlayState.phase = .updateAvailable
-            self.showOverlayPanel(animatedResize: true)
-        }
-    }
-
     func dismiss() {
         DispatchQueue.main.async {
             self.dismissAll()
@@ -1268,9 +1252,6 @@ final class RecordingOverlayManager {
                 onStopButtonPressed: { [weak self] in
                     self?.onStopButtonPressed?()
                 },
-                onUpdateOverlayPressed: { [weak self] in
-                    self?.onUpdateOverlayPressed?()
-                },
                 onSelectInput: { [weak self] id in
                     self?.onSelectInput?(id)
                 }
@@ -1358,12 +1339,6 @@ final class RecordingOverlayManager {
             return max(notchWidth, feedbackWidth)
         }
 
-        if overlayState.phase == .updateAvailable {
-            let updateWidth: CGFloat = 190
-            guard screenHasTopSafeArea else { return updateWidth }
-            return max(notchWidth, updateWidth)
-        }
-
         let commandModeWidth: CGFloat = 180
         let toggleWidth: CGFloat = 150
         let defaultWidth: CGFloat = 92
@@ -1381,16 +1356,9 @@ final class RecordingOverlayManager {
         return max(notchWidth, baseWidth)
     }
 
-    private func showFeedbackPanel() {
-        lockedOverlayWidth = nil
-        overlayState.phase = .feedback
-        showOverlayPanel(animatedResize: true)
-    }
-
     private func dismissAll(endingDegradedCaptureSession: Bool = true) {
         lockedOverlayWidth = nil
         overlayState.isCommandMode = false
-        overlayState.updateVersion = ""
         if let panel = overlayWindow {
             panel.orderOut(nil)
             // orderOut alone leaves the panel retained in NSApp.windows with its
@@ -1751,7 +1719,7 @@ private struct NotchSideOverlayView: View {
             case .transcribing:
                 CompactProcessingIndicatorView()
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
-            case .feedback, .updateAvailable:
+            case .feedback:
                 Color.clear
             }
         }
@@ -1775,7 +1743,7 @@ private struct NotchSideOverlayView: View {
                     .accessibilityLabel("Stop recording")
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
-            case .initializing, .transcribing, .feedback, .updateAvailable:
+            case .initializing, .transcribing, .feedback:
                 Color.clear
             }
         }
@@ -1785,7 +1753,6 @@ private struct NotchSideOverlayView: View {
 struct RecordingOverlayView: View {
     @ObservedObject var state: RecordingOverlayState
     let onStopButtonPressed: () -> Void
-    let onUpdateOverlayPressed: () -> Void
     let onSelectInput: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1810,8 +1777,6 @@ struct RecordingOverlayView: View {
         Group {
             if state.phase == .feedback, let message = state.errorMessage {
                 ErrorOverlayView(message: message)
-            } else if state.phase == .updateAvailable {
-                UpdateAvailableOverlayView(version: state.updateVersion, onPress: onUpdateOverlayPressed)
             } else {
                 ZStack {
                     Group {
@@ -2288,27 +2253,5 @@ private struct DegradedCaptureNoticeHoverCatcher: NSViewRepresentable {
             // dismiss button's own clicks.
             nil
         }
-    }
-}
-
-struct UpdateAvailableOverlayView: View {
-    let version: String
-    let onPress: () -> Void
-
-    var body: some View {
-        Button(action: onPress) {
-            HStack(spacing: QuillSpacing.space6) {
-                Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-
-                Text(verbatim: OverlayDisplayCopy.updateAvailable(version: version))
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .buttonStyle(.plain)
     }
 }

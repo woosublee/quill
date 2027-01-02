@@ -1,28 +1,17 @@
+import Combine
 import Foundation
 import QuillNoteCore
 
-/// Speaker labels for the Note Browser (#190): runs the helper, keeps each
-/// note's labels and corrections, and downloads the models. Everything here
-/// is separate from the note store; a note's transcript is never changed by
-/// labelling it.
+/// Speaker labels for the Note Browser (#190): runs the helper and keeps each
+/// note's labels and corrections. Finding speakers one note at a time, and
+/// downloading the models, is `NoteSpeakerRun`, shared with the iPhone app.
+/// Everything here is separate from the note store; a note's transcript is
+/// never changed by labelling it.
 @MainActor
 final class SpeakerLabelController: ObservableObject {
-    enum Notice: Equatable {
-        case failed
-        case singleSpeaker
-        case modelDownloadFailed(SpeakerLabelModelInstallError)
-    }
-
-    enum Model: Equatable {
-        case notInstalled
-        case downloading(bytes: Int64)
-        case installed
-    }
-
-    struct Work: Equatable {
-        /// Nil while it waits for the model or another note.
-        var progress: Double?
-    }
+    typealias Notice = NoteSpeakerRunNotice
+    typealias Model = SpeakerLabelModelState
+    typealias Work = NoteSpeakerRunWork
 
     /// What the controller needs from the app.
     struct Host {
@@ -47,15 +36,18 @@ final class SpeakerLabelController: ObservableObject {
         fileprivate let run: Int
     }
 
-    typealias Analyze = @Sendable (URL, String?, @escaping @Sendable (Double) -> Void) async throws -> SpeakerTimeline
+    typealias Analyze = NoteSpeakerRun<UUID>.Analyze
 
-    @Published private(set) var work: [UUID: Work] = [:]
-    @Published private(set) var notices: [UUID: Notice] = [:]
-    @Published private(set) var model: Model
+    /// Finding speakers. What it publishes, this controller publishes too.
+    private let finder: NoteSpeakerRun<UUID>
+    private var finderChanges: AnyCancellable?
+    var work: [UUID: Work] { finder.work }
+    var notices: [UUID: Notice] { finder.notices }
+    var model: Model { finder.model }
     /// A failed download, shown in Settings until the next try.
-    @Published private(set) var modelError: SpeakerLabelModelInstallError?
+    var modelError: SpeakerLabelModelInstallError? { finder.modelError }
     /// A failed download left files that the next try continues from.
-    @Published private(set) var hasPartialModel: Bool
+    var hasPartialModel: Bool { finder.hasPartialModel }
     /// What is kept for each note, its labels as last corrected, and those
     /// fitted to its transcript.
     @Published private var stored: [UUID: NoteSpeakerRecord] = [:]
@@ -78,13 +70,13 @@ final class SpeakerLabelController: ObservableObject {
     @Published private(set) var failedChanges: [UUID: FailedChange] = [:]
 
     /// False on macOS 13, Intel Macs, and builds without the helper.
-    let isSupported: Bool
+    var isSupported: Bool { finder.isAvailable }
     private let store: SpeakerLabelStore
-    private let modelStore: SpeakerLabelModelStore
-    private let installer: SpeakerLabelModelInstaller
     private let analyze: Analyze
     private let now: () -> Date
-    var host: Host?
+    var host: Host? {
+        didSet { finder.steps = host.map(steps) }
+    }
 
     /// Posted before labels are replaced or deleted: turns on screen save what
     /// was typed in them, which can't be placed afterwards. Its object is the
@@ -106,15 +98,6 @@ final class SpeakerLabelController: ObservableObject {
     @Published private(set) var runs: [UUID: Int] = [:]
     /// Notes whose recording is being downloaded for this only.
     private var downloadingAudio = Set<UUID>()
-    private var tasks: [UUID: Task<Void, Never>] = [:]
-    /// The last run in line, so only one note uses the models at a time.
-    private var lastRun: Task<Void, Never>?
-    private var installTask: Task<Void, Never>?
-    private var isStopping = false
-    /// The download was started for a note, so it ends with the last one
-    /// waiting. One started in Settings goes on.
-    private var installIsForNotes = false
-    private var waitingForModel = Set<UUID>()
     @Published private var fitting: [UUID: String] = [:]
 
     init(
@@ -130,16 +113,13 @@ final class SpeakerLabelController: ObservableObject {
             Self.notesFolderName, isDirectory: true))
         let modelStore = SpeakerLabelModelStore(
             rootDirectory: rootDirectory.appendingPathComponent("Models", isDirectory: true), files: files)
-        self.modelStore = modelStore
-        installer = SpeakerLabelModelInstaller(store: modelStore, download: download)
-        self.isSupported = isSupported
+        finder = NoteSpeakerRun(modelStore: modelStore, isAvailable: isSupported) { _ in download }
         self.analyze = analyze ?? { audio, language, progress in
             guard let runtime = SpeakerLabelRuntime.bundled() else { throw SpeakerLabelRuntimeError.unavailable }
             return try await runtime.timeline(
                 audioURL: audio, models: modelStore, languageCode: language, progress: progress)
         }
-        model = isSupported && modelStore.isInstalled ? .installed : .notInstalled
-        hasPartialModel = modelStore.hasPartial
+        finderChanges = finder.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
 
     // MARK: Reading
@@ -492,62 +472,49 @@ final class SpeakerLabelController: ObservableObject {
 
     // MARK: Labelling
 
-    func isBusy(_ noteID: UUID) -> Bool { work[noteID] != nil }
+    func isBusy(_ noteID: UUID) -> Bool { finder.isBusy(noteID) }
 
-    func isWaitingForModel(_ noteID: UUID) -> Bool { waitingForModel.contains(noteID) }
+    func isWaitingForModel(_ noteID: UUID) -> Bool { finder.isWaitingForModel(noteID) }
 
-    func dismissNotice(_ noteID: UUID) { notices[noteID] = nil }
+    func dismissNotice(_ noteID: UUID) { finder.dismissNotice(noteID) }
 
     /// Finds the note's speakers, downloading the models first when they
     /// aren't here.
-    func start(_ noteID: UUID) {
-        guard isSupported, work[noteID] == nil else { return }
-        notices[noteID] = nil
-        work[noteID] = Work(progress: nil)
-        guard model == .installed else {
-            waitingForModel.insert(noteID)
-            if installTask == nil {
-                installModel()
-                installIsForNotes = true
-            }
-            return
-        }
-        let previous = lastRun
-        let task = Task { [weak self] in
-            await previous?.value
-            await self?.run(noteID)
-        }
-        tasks[noteID] = task
-        lastRun = task
-    }
+    func start(_ noteID: UUID) { finder.start(noteID) }
 
-    func cancel(_ noteID: UUID) {
-        if waitingForModel.remove(noteID) != nil, waitingForModel.isEmpty, installIsForNotes { cancelModelInstall() }
-        tasks.removeValue(forKey: noteID)?.cancel()
-        // The next note waits for this run to end, so its download does too.
-        if downloadingAudio.remove(noteID) != nil { host?.cancelAudioDownload(noteID) }
-        work[noteID] = nil
-    }
+    func cancel(_ noteID: UUID) { finder.cancel(noteID) }
 
     /// Speakers were turned off in Settings: notes waiting for the model
     /// don't start later.
-    func cancelWaiting() {
-        for id in waitingForModel { cancel(id) }
+    func cancelWaiting() { finder.cancelWaiting() }
+
+    /// What the Mac does in a run.
+    private func steps(_ host: Host) -> NoteSpeakerRun<UUID>.Steps {
+        .init(
+            began: { host.holdAudio($0, true) },
+            ended: { noteID, _ in host.holdAudio(noteID, false) },
+            cancelled: { [weak self] noteID in
+                // The next note waits for this run to end, so its download
+                // does too.
+                if self?.downloadingAudio.remove(noteID) != nil { host.cancelAudioDownload(noteID) }
+            },
+            audio: { [weak self] in await self?.audio($0, from: host) },
+            languageCode: { host.languageCode($0) },
+            analyze: analyze,
+            transcript: { noteID in
+                Self.askToSaveTyping(in: noteID)
+                return host.transcript(noteID).map { .text($0) } ?? .gone
+            },
+            willFinish: { noteID in
+                guard host.transcript(noteID) != nil else { return false }
+                Self.askToSaveTyping(in: noteID)
+                return true
+            },
+            save: { [weak self] in self?.saveFound($1, for: $0, transcript: host.transcript) ?? false }
+        )
     }
 
-    private func run(_ noteID: UUID) async {
-        guard !Task.isCancelled, let host else { return }
-        let task = tasks[noteID]
-        // A cancelled run may end after the same note started again.
-        var isCurrent: Bool { !Task.isCancelled && tasks[noteID] == task && work[noteID] != nil }
-        host.holdAudio(noteID, true)
-        defer {
-            host.holdAudio(noteID, false)
-            if tasks[noteID] == task {
-                tasks[noteID] = nil
-                work[noteID] = nil
-            }
-        }
+    private func audio(_ noteID: UUID, from host: Host) async -> URL? {
         // A download someone else started isn't this run's to cancel.
         if !host.isDownloadingAudio(noteID) { downloadingAudio.insert(noteID) }
         // Someone else's download goes on after a cancel, but the next note
@@ -562,58 +529,29 @@ final class SpeakerLabelController: ObservableObject {
         }
         var audio: URL?
         for await url in waiting { audio = url }
-        if isCurrent { downloadingAudio.remove(noteID) }
-        guard let audio else {
-            if isCurrent { notices[noteID] = .failed }
-            return
-        }
-        guard isCurrent else { return }
-        work[noteID]?.progress = 0
-        let timeline: SpeakerTimeline
-        do {
-            timeline = try await analyze(audio, host.languageCode(noteID)) { [weak self] progress in
-                Task { @MainActor [weak self] in
-                    guard let self, tasks[noteID] == task, let shown = work[noteID]?.progress,
-                          progress > shown else { return }
-                    work[noteID]?.progress = progress
-                }
-            }
-        } catch {
-            if isCurrent { notices[noteID] = .failed }
-            return
-        }
-        guard isCurrent else { return }
-        // The transcript as it is now: it may have changed meanwhile.
-        Self.askToSaveTyping(in: noteID)
-        guard isCurrent, let transcript = host.transcript(noteID) else { return }
-        let outcome = await Task.detached(priority: .userInitiated) {
-            NoteSpeakerLabels.make(transcript: transcript, timeline: timeline)
-        }.value
-        guard isCurrent, host.transcript(noteID) != nil else { return }
-        Self.askToSaveTyping(in: noteID)
-        switch outcome {
-        case .labels(let labels):
-            load(noteID)
-            var record = stored[noteID] ?? NoteSpeakerRecord()
-            record.setLabels(labels, at: self.now())
-            // A notice, not a toast: the person may be in another note by now.
-            guard write(record, for: noteID) else { return notices[noteID] = .failed }
-            show(record, for: noteID)
-            runs[noteID, default: 0] += 1
-            if let now = host.transcript(noteID) { update(noteID, transcript: now) }
-        case .singleSpeaker:
-            // Labels someone already has stay; nothing better was found.
-            notices[noteID] = .singleSpeaker
-        case .noMatch:
-            notices[noteID] = .failed
-        }
+        // A cancel removed it already.
+        if !Task.isCancelled { downloadingAudio.remove(noteID) }
+        return audio
+    }
+
+    /// Saves the labels just found, then shows them.
+    private func saveFound(
+        _ labels: NoteSpeakerLabels, for noteID: UUID, transcript: @MainActor (UUID) -> String?
+    ) -> Bool {
+        load(noteID)
+        var record = stored[noteID] ?? NoteSpeakerRecord()
+        record.setLabels(labels, at: now())
+        guard write(record, for: noteID) else { return false }
+        show(record, for: noteID)
+        runs[noteID, default: 0] += 1
+        if let now = transcript(noteID) { update(noteID, transcript: now) }
+        return true
     }
 
     // MARK: The note's life
 
     func forget(_ noteID: UUID) {
-        cancel(noteID)
-        notices[noteID] = nil
+        finder.forget(noteID)
         failedChanges[noteID] = nil
         loaded.remove(noteID)
         // The note is gone. A file that stays is removed at the next launch.
@@ -622,76 +560,14 @@ final class SpeakerLabelController: ObservableObject {
     }
 
     /// When the app quits: the helper mustn't keep running without it.
-    func stopAll() {
-        isStopping = true
-        for id in Array(work.keys) { cancel(id) }
-        installTask?.cancel()
-    }
+    func stopAll() { finder.stopForQuit() }
 
     // MARK: The models
 
-    func installModel() {
-        guard isSupported, installTask == nil else { return }
-        guard model != .installed else { return }
-        modelError = nil
-        installIsForNotes = false
-        model = .downloading(bytes: 0)
-        installTask = Task { [weak self, installer] in
-            let result: Result<Void, Error>
-            do {
-                try await installer.install { [weak self] bytes in
-                    Task { @MainActor [weak self] in
-                        guard let self, case .downloading(let shown) = model, bytes > shown else { return }
-                        model = .downloading(bytes: bytes)
-                    }
-                }
-                result = .success(())
-            } catch { result = .failure(error) }
-            self?.installEnded(result)
-        }
-    }
+    func installModel() { finder.installModel() }
 
-    private func installEnded(_ result: Result<Void, Error>) {
-        let wasCancelled = installTask?.isCancelled ?? true
-        installTask = nil
-        let waiting = waitingForModel
-        waitingForModel = []
-        // Someone who cancels wants the space back.
-        if wasCancelled, !isStopping { modelStore.deletePartial() }
-        hasPartialModel = modelStore.hasPartial
-        model = modelStore.isInstalled ? .installed : .notInstalled
-        for id in waiting { work[id] = nil }
-        // Notes still waiting after a cancel asked for it since.
-        if model == .installed || (wasCancelled && !isStopping) {
-            for id in waiting { start(id) }
-        } else if !wasCancelled {
-            let error = (result.failure as? SpeakerLabelModelInstallError) ?? .download
-            modelError = error
-            for id in waiting { notices[id] = .modelDownloadFailed(error) }
-        }
-    }
-
-    func cancelModelInstall() {
-        guard let installTask else { return }
-        installTask.cancel()
-        // Also those that asked again since an earlier cancel.
-        for id in waitingForModel { work[id] = nil }
-        waitingForModel = []
-    }
+    func cancelModelInstall() { finder.cancelModelInstall() }
 
     /// Also what a failed download left. Labels already made stay.
-    func deleteModel() {
-        guard installTask == nil, work.isEmpty else { return }
-        try? modelStore.delete()
-        hasPartialModel = modelStore.hasPartial
-        modelError = nil
-        model = modelStore.isInstalled ? .installed : .notInstalled
-    }
-}
-
-private extension Result {
-    var failure: Failure? {
-        if case .failure(let error) = self { return error }
-        return nil
-    }
+    func deleteModel() { finder.deleteModel() }
 }

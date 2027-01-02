@@ -1,4 +1,5 @@
 import Foundation
+import QuillAITextCore
 import QuillAudioFormatCore
 import QuillProviderCore
 
@@ -9,6 +10,9 @@ struct CloudTranscriptionConfiguration: Equatable, Sendable {
     let encodedUploadCeilingBytes: UInt64
     let minimumAttemptTimeoutSeconds: TimeInterval
     let maximumAttemptTimeoutSeconds: TimeInterval
+    /// Asks for the next chunk while the current one runs, for a server with
+    /// a slot for each. Cloud transcription stays one at a time.
+    var requestsNextChunkAhead = false
 }
 
 struct CloudTranscriptionJobIdentity: Codable, Equatable, Sendable {
@@ -135,8 +139,6 @@ actor InMemoryCloudTranscriptionCheckpointStore: CloudTranscriptionCheckpointSto
 }
 
 struct CloudTranscriptionCore: Sendable {
-    static let maximumTruncationSplitDepth = 2
-
     let configuration: CloudTranscriptionConfiguration
     let materializer: CloudTranscriptionChunkMaterializer
     let retryPolicy: CloudTranscriptionRetryPolicy
@@ -212,50 +214,89 @@ struct CloudTranscriptionCore: Sendable {
             total: plan.chunks.count
         ))
 
-        for chunk in plan.chunks.dropFirst(completedRawTranscripts.count) {
-            var completedAttemptCount = 0
-            while true {
-                try Task.checkCancellation()
-                completedAttemptCount += 1
-                progress(.uploading(
-                    index: chunk.index,
-                    total: plan.chunks.count,
-                    attempt: completedAttemptCount
-                ))
-                do {
-                    let rawTranscript = try await transcribeRange(
-                        sourceURL: sourceURL,
-                        sourceLayout: sourceLayout,
-                        chunk: chunk,
-                        sizing: sizing,
-                        depth: 0,
-                        request: request
-                    )
-                    completedRawTranscripts.append(normalizedText(rawTranscript))
-                    try await checkpointStore.save(
-                        CloudTranscriptionCheckpoint(
-                            identity: identity,
-                            completedRawTranscripts: completedRawTranscripts,
-                            engineLanguageCode: await engineLanguageCode()
+        // The next chunk's first try, started early. Its result is read, saved,
+        // and reported only at its turn: a failure there counts as that chunk's
+        // first failed try, and a saved job never skips a chunk.
+        var aheadRequest: Task<String, Error>?
+        var startedRequest: Task<String, Error>?
+        do {
+            for chunk in plan.chunks.dropFirst(completedRawTranscripts.count) {
+                startedRequest = aheadRequest
+                aheadRequest = nil
+                if configuration.requestsNextChunkAhead,
+                   chunk.index + 1 < plan.chunks.count {
+                    let next = plan.chunks[chunk.index + 1]
+                    aheadRequest = Task {
+                        try await transcribeRange(
+                            sourceURL: sourceURL,
+                            sourceLayout: sourceLayout,
+                            chunk: next,
+                            sizing: sizing,
+                            depth: 0,
+                            request: request
                         )
-                    )
-                    break
-                } catch {
-                    let decision = retryPolicy.decision(
-                        for: error,
-                        completedAttemptCount: completedAttemptCount
-                    )
-                    guard decision.shouldRetry else {
-                        try await checkpointStore.recordFailure(
-                            category: decision.category
-                        )
-                        throw error
                     }
-                    if let delaySeconds = decision.delaySeconds {
-                        try await sleep(delaySeconds)
+                }
+                var completedAttemptCount = 0
+                while true {
+                    try Task.checkCancellation()
+                    completedAttemptCount += 1
+                    progress(.uploading(
+                        index: chunk.index,
+                        total: plan.chunks.count,
+                        attempt: completedAttemptCount
+                    ))
+                    do {
+                        let rawTranscript: String
+                        if let started = startedRequest {
+                            startedRequest = nil
+                            rawTranscript = try await withTaskCancellationHandler {
+                                try await started.value
+                            } onCancel: {
+                                started.cancel()
+                            }
+                        } else {
+                            rawTranscript = try await transcribeRange(
+                                sourceURL: sourceURL,
+                                sourceLayout: sourceLayout,
+                                chunk: chunk,
+                                sizing: sizing,
+                                depth: 0,
+                                request: request
+                            )
+                        }
+                        completedRawTranscripts.append(normalizedText(rawTranscript))
+                        try await checkpointStore.save(
+                            CloudTranscriptionCheckpoint(
+                                identity: identity,
+                                completedRawTranscripts: completedRawTranscripts,
+                                engineLanguageCode: await engineLanguageCode()
+                            )
+                        )
+                        break
+                    } catch {
+                        let decision = retryPolicy.decision(
+                            for: error,
+                            completedAttemptCount: completedAttemptCount
+                        )
+                        guard decision.shouldRetry else {
+                            try await checkpointStore.recordFailure(
+                                category: decision.category
+                            )
+                            throw error
+                        }
+                        if let delaySeconds = decision.delaySeconds {
+                            try await sleep(delaySeconds)
+                        }
                     }
                 }
             }
+        } catch {
+            for request in [startedRequest, aheadRequest] {
+                request?.cancel()
+                _ = await request?.result
+            }
+            throw error
         }
 
         progress(.completed(total: plan.chunks.count))
@@ -286,12 +327,20 @@ struct CloudTranscriptionCore: Sendable {
                 maximum: configuration.maximumAttemptTimeoutSeconds
             )
             return try await request(materialized.fileURL, timeout)
-        } catch is TranscriptionChunkTruncatedFailure
-            where depth < Self.maximumTruncationSplitDepth
-                && chunk.endFrame - chunk.startFrame >= 2 {
+        } catch let failure as TranscriptionChunkTruncatedFailure {
+            let frameCount = chunk.endFrame - chunk.startFrame
+            guard depth < TranscriptionPieceReply.maximumSplitDepth, frameCount >= 2 else {
+                // Keeps what was heard rather than losing the whole transcript.
+                guard let partial = failure.partialText else { throw failure }
+                return partial
+            }
             // Halves are requested in order and joined into this chunk's one
             // result; they are not checkpointed or reported as progress.
-            let middle = chunk.startFrame + (chunk.endFrame - chunk.startFrame) / 2
+            let middle = (try? CanonicalPCM16WAV.quietMiddle(
+                at: sourceURL,
+                layout: sourceLayout,
+                frames: chunk.startFrame..<chunk.endFrame
+            )) ?? chunk.startFrame + frameCount / 2
             var parts: [String] = []
             for (start, end) in [(chunk.startFrame, middle), (middle, chunk.endFrame)] {
                 let half = CloudTranscriptionChunk(
@@ -311,7 +360,7 @@ struct CloudTranscriptionCore: Sendable {
                     request: request
                 )))
             }
-            return parts.filter { !$0.isEmpty }.joined(separator: " ")
+            return TranscriptionPieceReply.joined(parts)
         }
     }
 

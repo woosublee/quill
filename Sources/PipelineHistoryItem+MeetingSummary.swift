@@ -39,21 +39,17 @@ extension PipelineHistoryItem {
     }
 }
 
-/// Matches notes against the Note Browser search text. It checks the title,
-/// calendar title, the transcript the detail view shows (processed, or raw
-/// when there is no processed text), and saved meeting summary.
+/// Matches notes against the Note Browser search text, with the search shared
+/// with the iPhone app (`NoteSearchFields`). It checks the title, calendar
+/// title, the transcript the detail view shows (processed, or raw when there
+/// is no processed text), and saved meeting summary.
 /// Decoded summary text is cached per note and reused while the stored JSON
 /// is unchanged, so typing does not decode every summary on each keystroke.
 final class NoteSearchMatcher {
     private var summaryTextCache: [UUID: (json: Data, text: String)] = [:]
 
     func matches(_ item: PipelineHistoryItem, query: String) -> Bool {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return true }
-        if Self.matchesOutsideSummary(item, query) {
-            return true
-        }
-        return Self.contains(summaryText(for: item), query)
+        item.searchFields.matches(Self.query(query), summary: summaryText(for: item))
     }
 
     /// True when a non-empty query matches the note only through its saved
@@ -61,11 +57,7 @@ final class NoteSearchMatcher {
     /// transcript. The Note Browser uses this to open such a note on the
     /// Summary tab, where the match is visible.
     func matchesOnlyInSummary(_ item: PipelineHistoryItem, query: String) -> Bool {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty, !Self.matchesOutsideSummary(item, query) else {
-            return false
-        }
-        return Self.contains(summaryText(for: item), query)
+        item.searchFields.matchesOnlyInSummary(Self.query(query), summary: summaryText(for: item))
     }
 
     /// Drops cached summary text for notes that no longer exist, so a
@@ -81,6 +73,10 @@ final class NoteSearchMatcher {
 
     var cachedNoteCount: Int { summaryTextCache.count }
 
+    private static func query(_ typed: String) -> NoteSearchQuery {
+        NoteSearchQuery(typed, whitespace: .titles)
+    }
+
     private func summaryText(for item: PipelineHistoryItem) -> String? {
         guard let json = item.meetingSummaryJSON else {
             summaryTextCache[item.id] = nil
@@ -93,32 +89,16 @@ final class NoteSearchMatcher {
         summaryTextCache[item.id] = (json, text)
         return text
     }
+}
 
-    private static func matchesOutsideSummary(
-        _ item: PipelineHistoryItem,
-        _ query: String
-    ) -> Bool {
-        // Titles match as they show: on one line, and so does the query
-        // they're compared with (a pasted "A\nB" finds the title "A B", #361).
-        let titleQuery = NoteTitleText.oneLine(query) ?? query
-        return contains(NoteTitleText.oneLine(item.customTitle), titleQuery)
-            || contains(NoteTitleText.oneLine(item.calendarMatch?.title), titleQuery)
-            || contains(searchableTranscript(of: item), query)
-    }
-
-    /// The transcript the note shows: the processed one, or the raw one
+private extension PipelineHistoryItem {
+    /// With the transcript the note shows: the processed one, or the raw one
     /// when there is no processed text.
-    private static func searchableTranscript(of item: PipelineHistoryItem) -> String {
-        item.postProcessedTranscript.isEmpty
-            ? item.rawTranscript
-            : item.postProcessedTranscript
-    }
-
-    private static func contains(_ text: String?, _ query: String) -> Bool {
-        guard let text, !text.isEmpty else { return false }
-        return text.range(
-            of: query,
-            options: [.caseInsensitive, .diacriticInsensitive]
-        ) != nil
+    var searchFields: NoteSearchFields {
+        NoteSearchFields(
+            customTitle: customTitle,
+            calendarTitle: calendarMatch?.title,
+            transcript: postProcessedTranscript.isEmpty ? rawTranscript : postProcessedTranscript
+        )
     }
 }

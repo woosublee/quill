@@ -19,4 +19,15 @@ enum NoteSyncStatusText {
             justNow: localizedCatalogString(NoteSyncStatusPresentation.justNowKey, language: language, bundle: bundle)
         )
     }
+
+    /// What VoiceOver reads for the counts: "Uploading 2, Downloading 5".
+    static func spoken(
+        _ traffic: NoteSyncTraffic,
+        language: String = preferredLocalizedStringLanguage(),
+        bundle: Bundle = .main
+    ) -> String {
+        traffic.spokenParts
+            .map { localizedCatalogFormat($0.copyKey, $0.count, language: language, bundle: bundle) }
+            .joined(separator: ", ")
+    }
 }

@@ -402,12 +402,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
         () -> CloudTranscriptionDependencies = {
             .live
         }
-    static var postProcessingTransport: PostProcessingService.Transport = { request in
-        try await LLMAPITransport.shared.data(for: request)
-    }
+    /// A test's stand-in for every cleanup request; nil in the app, where a
+    /// local model's reply is read as it is written.
+    static var postProcessingTransport: PostProcessingService.Transport?
 
-    static var googleCalendarTokenLoader: (_ accountKey: String, _ allowsAuthenticationUI: Bool) -> GoogleCalendarOAuthToken? = { accountKey, allowsAuthenticationUI in
-        GoogleCalendarTokenStore.load(accountKey: accountKey, allowsAuthenticationUI: allowsAuthenticationUI)
+    /// Nil when no token is saved; throws when the Keychain can't be read
+    /// right now, which isn't a reason to reconnect (#1021).
+    static var googleCalendarTokenLoader: (_ accountKey: String, _ allowsAuthenticationUI: Bool) throws -> GoogleCalendarOAuthToken? = { accountKey, allowsAuthenticationUI in
+        try GoogleCalendarTokenStore.read(accountKey: accountKey, allowsAuthenticationUI: allowsAuthenticationUI)
     }
     /// Saves a sign-in's token and the account list (#929).
     static var googleCalendarTokenKeychain = GoogleCalendarTokenKeychain.live
@@ -681,6 +683,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     @Published var transcriptionEnabled: Bool {
         didSet {
+            if !transcriptionEnabled, oldValue { modelPopoverTurnOnWhenReady[.transcription] = nil }
             UserDefaults.standard.set(
                 transcriptionEnabled,
                 forKey: transcriptionEnabledStorageKey
@@ -1315,6 +1318,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published var disablePostProcessing: Bool {
         didSet {
             UserDefaults.standard.set(disablePostProcessing, forKey: disablePostProcessingStorageKey)
+            if disablePostProcessing, !oldValue { modelPopoverTurnOnWhenReady[.postProcessing] = nil }
             noteWorkSettingChanged()
         }
     }
@@ -1332,6 +1336,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 disableMeetingSummary,
                 forKey: disableMeetingSummaryStorageKey
             )
+            if disableMeetingSummary, !oldValue { modelPopoverTurnOnWhenReady[.meetingSummary] = nil }
         }
     }
 
@@ -1380,11 +1385,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     var willAutoSelectNativeWhisperWhenReady: Bool {
         pendingNativeWhisperAutoSelectionModelID != nil
-    }
-
-    @MainActor
-    var noteBrowserTranscriptionModeLabel: String {
-        noteBrowserTranscriptionChoiceLabel
     }
 
     @MainActor
@@ -1692,14 +1692,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
-    @MainActor
-    var transcriptionLocalAIModelID: String? {
-        if case .localAI(let modelID) = currentNoteBrowserTranscriptionChoice {
-            return modelID
-        }
-        return nil
-    }
-
     private var nativeWhisperDisplayName: String {
         NativeWhisperModelCatalog.recommended.displayName
     }
@@ -1803,6 +1795,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @MainActor
     func cancelNativeWhisperInstall() {
         pendingNativeWhisperAutoSelectionModelID = nil
+        dropModelPopoverTurnOn(modelID: NativeWhisperModelCatalog.recommended.id)
         nativeWhisperWorkflow.cancelInstall()
     }
 
@@ -1833,10 +1826,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     setNoteBrowserTranscriptionChoice(
                         .nativeWhisper(modelID: NativeWhisperModelCatalog.recommended.id)
                     )
+                    if takeModelPopoverTurnOn(.transcription, modelID: NativeWhisperModelCatalog.recommended.id) {
+                        transcriptionEnabled = true
+                    }
                 }
                 pendingNativeWhisperAutoSelectionModelID = nil
             case .cancelled, .failed:
                 pendingNativeWhisperAutoSelectionModelID = nil
+                dropModelPopoverTurnOn(modelID: NativeWhisperModelCatalog.recommended.id)
             }
         }
     }
@@ -1948,6 +1945,292 @@ final class AppState: ObservableObject, @unchecked Sendable {
         transcriptionEnabled = true
     }
 
+    // MARK: Model popover
+
+    /// The model whose download turns its feature on when it finishes:
+    /// pressing Download in the model popover asks for the feature too. Turning
+    /// the feature off anywhere, Settings included, drops it.
+    private var modelPopoverTurnOnWhenReady: [ModelFeatureTab: String] = [:]
+
+    /// The transcription model stays as it is while it may be in use.
+    var isTranscriptionModelPickLocked: Bool { isRecording || isTranscribing }
+
+    @MainActor
+    func isModelPopoverFeatureOn(_ tab: ModelFeatureTab) -> Bool {
+        switch tab {
+        case .transcription: return transcriptionEnabled
+        case .postProcessing: return !disablePostProcessing
+        case .meetingSummary: return !disableMeetingSummary
+        case .speakers: return !disableSpeakerLabels
+        }
+    }
+
+    /// False when it can't turn on because its chosen model can't run yet.
+    @MainActor
+    @discardableResult
+    func setModelPopoverFeature(_ tab: ModelFeatureTab, isOn: Bool) -> Bool {
+        if tab == .transcription, isTranscriptionModelPickLocked { return true }
+        if !isOn {
+            // Off also means a download that finishes later doesn't turn it
+            // back on or change its model.
+            modelPopoverTurnOnWhenReady[tab] = nil
+            switch tab {
+            case .transcription:
+                cancelLocalAITranscriptionAutoSelection()
+                cancelNativeWhisperAutoSelection()
+                transcriptionEnabled = false
+            case .postProcessing:
+                discardPendingLocalAISelection(for: .postProcessing)
+                disablePostProcessing = true
+            case .meetingSummary:
+                discardPendingLocalAISelection(for: .meetingSummary)
+                disableMeetingSummary = true
+            case .speakers:
+                disableSpeakerLabels = true
+                speakerLabels.cancelWaiting()
+            }
+            return true
+        }
+        switch tab {
+        case .transcription:
+            guard isNoteBrowserTranscriptionChoiceReady(currentNoteBrowserTranscriptionChoice) else { return false }
+            transcriptionEnabled = true
+        case .postProcessing:
+            return turnOnWithCurrentChoice(.postProcessing)
+        case .meetingSummary:
+            return turnOnWithCurrentChoice(.meetingSummary)
+        case .speakers:
+            // The speaker button asks for the model when it's missing.
+            disableSpeakerLabels = false
+        }
+        return true
+    }
+
+    @MainActor
+    private func turnOnWithCurrentChoice(_ feature: AIProcessingFeature) -> Bool {
+        guard isAIProcessingChoiceReady(currentAIProcessingChoice(for: feature), for: feature) else { return false }
+        setAIProcessingFeatureEnabled(true, for: feature)
+        return true
+    }
+
+    @MainActor
+    func modelPopoverRows(for tab: ModelFeatureTab) -> [ModelPopoverRow] {
+        switch tab {
+        case .transcription:
+            let displays = noteBrowserTranscriptionChoiceDisplays
+            return ModelListSection.inOrder.flatMap(displays.inListOrder).map { display in
+                let download: (state: ModelPopoverRowState?, issue: QuillUserIssueRecord?)
+                switch display.choice {
+                case .nativeWhisper: download = nativeWhisperPopoverDownload
+                case .localAI(let modelID): download = localAIPopoverDownload(modelID)
+                case .apiStandard, .apiRealtime, .legacyMlxWhisper, .appleLive: download = (nil, nil)
+                }
+                let isReady = isNoteBrowserTranscriptionChoiceReady(display.choice)
+                return ModelPopoverRow(
+                    id: display.choice.id,
+                    title: display.localizedCompactLabel(),
+                    section: display.section,
+                    isSelected: transcriptionEnabled && currentNoteBrowserTranscriptionChoice == display.choice,
+                    state: download.state ?? (isReady ? .ready : .unavailable(
+                        reason: display.choice.usesCloudAPI && !hasTranscriptionAPIKey
+                            ? localizedCatalogString("API key required")
+                            : display.localizedUnavailableReason())),
+                    issue: download.issue
+                )
+            }
+        case .postProcessing: return aiProcessingPopoverRows(for: .postProcessing)
+        case .meetingSummary: return aiProcessingPopoverRows(for: .meetingSummary)
+        case .speakers:
+            let state: ModelPopoverRowState
+            switch speakerLabels.model {
+            case .installed: state = .ready
+            case .downloading(let bytes):
+                state = .downloading(LocalAIDownloadProgress(
+                    downloadedBytes: bytes, totalBytes: SpeakerLabelModel.totalBytes))
+            case .notInstalled: state = .needsDownload(bytes: SpeakerLabelModel.totalBytes)
+            }
+            return [ModelPopoverRow(
+                id: "speakers",
+                title: SpeakerLabelModel.displayName,
+                section: "On This Mac",
+                isSelected: !disableSpeakerLabels && state == .ready,
+                state: state,
+                errorMessage: speakerLabels.modelError.map(SpeakerLabelSettingsSection.message)
+            )]
+        }
+    }
+
+    @MainActor
+    private func aiProcessingPopoverRows(for feature: AIProcessingFeature) -> [ModelPopoverRow] {
+        let isOn = feature == .postProcessing ? !disablePostProcessing : !disableMeetingSummary
+        let displays = aiProcessingChoiceDisplays(for: feature)
+        return ModelListSection.inOrder.flatMap(displays.inListOrder).map { display in
+            var download: (state: ModelPopoverRowState?, issue: QuillUserIssueRecord?) = (nil, nil)
+            if display.isAvailable, case .localAI(let modelID) = display.choice {
+                download = localAIPopoverDownload(modelID)
+            }
+            let isReady = display.isAvailable && isAIProcessingChoiceReady(display.choice, for: feature)
+            let reason = display.choice.isLocal
+                ? display.unavailableReason
+                : localizedCatalogString("API key required")
+            return ModelPopoverRow(
+                id: display.choice.id,
+                title: display.title,
+                section: display.section,
+                isSelected: isOn && currentAIProcessingChoice(for: feature) == display.choice,
+                state: download.state ?? (isReady ? .ready : .unavailable(reason: reason)),
+                issue: download.issue
+            )
+        }
+    }
+
+    /// A Local AI model's download, or no state when it needs none or can't
+    /// be offered. Before the launch check ends, nothing offers a download.
+    @MainActor
+    private func localAIPopoverDownload(
+        _ modelID: String
+    ) -> (state: ModelPopoverRowState?, issue: QuillUserIssueRecord?) {
+        guard let model = LocalAIModelCatalog.model(id: modelID), isLocalAIModelAvailable(model) else {
+            return (nil, nil)
+        }
+        let install = localAIInstallState(for: model)
+        // An update keeps the earlier files working (#913), so it still picks.
+        guard !install.status.isUsable else { return (nil, nil) }
+        if install.isInstalling { return (.downloading(install.progress), nil) }
+        guard localAIWorkflow.state.hasCompletedInitialStatusRefresh,
+              !localAIWorkflow.isDeletionRequested(modelID) else {
+            return (nil, nil)
+        }
+        return (.needsDownload(bytes: model.approximateBytes), install.issue)
+    }
+
+    @MainActor
+    private var nativeWhisperPopoverDownload: (state: ModelPopoverRowState?, issue: QuillUserIssueRecord?) {
+        if isInstallingNativeWhisper {
+            let progress = nativeWhisperInstallProgress
+            return (.downloading(LocalAIDownloadProgress(
+                downloadedBytes: progress.downloadedBytes,
+                totalBytes: progress.totalBytes,
+                isCancelled: progress.isCancelled
+            )), nil)
+        }
+        guard !hasNativeLocalWhisperModel else { return (nil, nil) }
+        return (
+            .needsDownload(bytes: NativeWhisperModelCatalog.recommended.approximateBytes),
+            nativeWhisperInstallIssue
+        )
+    }
+
+    /// Picking a model that can run also turns its feature on.
+    @MainActor
+    func pickModelPopoverRow(_ rowID: String, for tab: ModelFeatureTab) {
+        guard modelPopoverRows(for: tab).first(where: { $0.id == rowID })?.state == .ready else { return }
+        switch tab {
+        case .transcription:
+            guard !isTranscriptionModelPickLocked,
+                  let display = noteBrowserTranscriptionChoiceDisplays.first(where: { $0.choice.id == rowID }) else {
+                return
+            }
+            modelPopoverTurnOnWhenReady[tab] = nil
+            setNoteBrowserTranscriptionSelection(display.choice)
+        case .postProcessing: pickAIProcessingPopoverRow(rowID, for: .postProcessing, tab: tab)
+        case .meetingSummary: pickAIProcessingPopoverRow(rowID, for: .meetingSummary, tab: tab)
+        case .speakers: disableSpeakerLabels = false
+        }
+    }
+
+    @MainActor
+    private func pickAIProcessingPopoverRow(
+        _ rowID: String,
+        for feature: AIProcessingFeature,
+        tab: ModelFeatureTab
+    ) {
+        guard let display = aiProcessingChoiceDisplays(for: feature).first(where: { $0.choice.id == rowID }) else {
+            return
+        }
+        modelPopoverTurnOnWhenReady[tab] = nil
+        selectAIProcessingBackendChoice(display.choice, for: feature)
+        guard currentAIProcessingChoice(for: feature) == display.choice else { return }
+        setAIProcessingFeatureEnabled(true, for: feature)
+    }
+
+    /// Downloads a model and, once it's ready, uses it and turns its feature
+    /// on. Until then the feature keeps its model and its switch.
+    @MainActor
+    func downloadModelPopoverRow(_ rowID: String, for tab: ModelFeatureTab) {
+        guard let row = modelPopoverRows(for: tab).first(where: { $0.id == rowID }),
+              case .needsDownload = row.state else { return }
+        switch tab {
+        case .transcription:
+            guard !isTranscriptionModelPickLocked,
+                  let choice = noteBrowserTranscriptionChoiceDisplays.first(where: { $0.choice.id == rowID })?.choice else {
+                return
+            }
+            // The last model asked for wins over one still downloading.
+            cancelLocalAITranscriptionAutoSelection()
+            cancelNativeWhisperAutoSelection()
+            switch choice {
+            case .nativeWhisper:
+                modelPopoverTurnOnWhenReady[tab] = NativeWhisperModelCatalog.recommended.id
+                installNativeWhisperModel()
+            case .localAI(let modelID):
+                modelPopoverTurnOnWhenReady[tab] = modelID
+                selectLocalAITranscriptionModel(modelID)
+            case .apiStandard, .apiRealtime, .legacyMlxWhisper, .appleLive:
+                break
+            }
+        case .postProcessing, .meetingSummary:
+            let feature: AIProcessingFeature = tab == .postProcessing ? .postProcessing : .meetingSummary
+            guard case .localAI(let modelID)? = aiProcessingChoiceDisplays(for: feature)
+                    .first(where: { $0.choice.id == rowID })?.choice,
+                  let model = LocalAIModelCatalog.model(id: modelID) else { return }
+            // A replaced model downloads its replacement (#917).
+            modelPopoverTurnOnWhenReady[tab] = LocalAIModelCatalog.replacement(for: model)?.id ?? modelID
+            installLocalAIModel(model, autoSelectFor: feature)
+        case .speakers:
+            disableSpeakerLabels = false
+            speakerLabels.installModel()
+        }
+    }
+
+    @MainActor
+    func cancelModelPopoverDownload(_ rowID: String, for tab: ModelFeatureTab) {
+        let localModelID: String?
+        switch tab {
+        case .transcription:
+            switch noteBrowserTranscriptionChoiceDisplays.first(where: { $0.choice.id == rowID })?.choice {
+            case .nativeWhisper?:
+                cancelNativeWhisperInstall()
+                return
+            case .localAI(let modelID)?: localModelID = modelID
+            default: localModelID = nil
+            }
+        case .postProcessing, .meetingSummary:
+            let feature: AIProcessingFeature = tab == .postProcessing ? .postProcessing : .meetingSummary
+            let choice = aiProcessingChoiceDisplays(for: feature).first { $0.choice.id == rowID }?.choice
+            if case .localAI(let modelID)? = choice { localModelID = modelID } else { localModelID = nil }
+        case .speakers:
+            speakerLabels.cancelModelInstall()
+            return
+        }
+        guard let model = localModelID.flatMap(LocalAIModelCatalog.model(id:)) else { return }
+        cancelLocalAIInstall(model)
+    }
+
+    /// Its download was cancelled or failed: a later one, which Settings may
+    /// start, leaves the switch as it is.
+    private func dropModelPopoverTurnOn(modelID: String) {
+        modelPopoverTurnOnWhenReady = modelPopoverTurnOnWhenReady.filter { $0.value != modelID }
+    }
+
+    /// Whether the model popover's Download asked for the feature too.
+    @MainActor
+    private func takeModelPopoverTurnOn(_ tab: ModelFeatureTab, modelID: String) -> Bool {
+        guard modelPopoverTurnOnWhenReady[tab] == modelID else { return false }
+        modelPopoverTurnOnWhenReady[tab] = nil
+        return true
+    }
+
     @MainActor
     func setSettingsTranscriptionEnabled(_ isEnabled: Bool) {
         guard isEnabled else {
@@ -2002,6 +2285,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
             selectLocalAITranscriptionModel(id)
             disablePostProcessing = true
             disableContextCapture = true
+        case .legacyMlxWhisper(let modelID):
+            // Only offered to someone already on it: AI cleanup and Context
+            // stay as they are.
+            transcriptionEnabled = true
+            setNoteBrowserTranscriptionChoice(.legacyMlxWhisper(model: TranscriptionModel.find(id: modelID)))
         case .apiStandard:
             transcriptionEnabled = true
             setNoteBrowserTranscriptionChoice(
@@ -2060,11 +2348,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             return
         }
         applyNoteBrowserTranscriptionChoice(normalizedChoice)
-    }
-
-    @MainActor
-    private func normalizedNoteBrowserTranscriptionMode(_ mode: NoteBrowserTranscriptionMode) -> NoteBrowserTranscriptionMode {
-        normalizedNoteBrowserTranscriptionChoice(preferredNoteBrowserTranscriptionChoice(for: mode)).mode
     }
 
     @MainActor
@@ -2137,11 +2420,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let sameLegacy = TranscriptionBackendChoice.legacyMlxWhisper(model: model)
             return [nativeWhisperChoice] + legacyChoices.filter { $0 != sameLegacy } + [apiStandardChoice, .appleLive, apiRealtimeChoice]
         }
-    }
-
-    @MainActor
-    private func applyNoteBrowserTranscriptionMode(_ mode: NoteBrowserTranscriptionMode) {
-        applyNoteBrowserTranscriptionChoice(preferredNoteBrowserTranscriptionChoice(for: mode))
     }
 
     private func update<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<AppState, Value>, to value: Value) {
@@ -2249,15 +2527,21 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     /// Asks for Calendar access when Quill does not have it yet; a declined
-    /// request shows the Ask Again state on the Apple row.
+    /// request shows the Ask Again state on the Apple row. `isWanted` is
+    /// asked after the prompt: setup may have moved on or closed meanwhile,
+    /// and then nothing is connected.
     @MainActor
-    func connectAppleCalendar() {
+    func connectAppleCalendar(isWanted: @escaping @MainActor () -> Bool = { true }) {
         Task { @MainActor in
             if AppleCalendarService.authorization() != .granted {
                 // Returns at once without a prompt when macOS already has a
                 // decision; a false result shows the Ask Again state.
                 let granted = await appleCalendarService.requestAccess()
                 appleCalendarLastRequestDeclined = !granted
+                guard isWanted() else {
+                    refreshAppleCalendarAuthorization()
+                    return
+                }
             }
             appleCalendarEnabled = true
             UserDefaults.standard.set(true, forKey: Self.appleCalendarEnabledStorageKey)
@@ -2271,14 +2555,21 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     /// After Don't Allow, macOS neither lists Quill in the Calendars pane nor
     /// shows the prompt again, so reset Quill's own decision and ask again.
-    /// Declining again leaves the row in the Ask Again state.
+    /// Declining again leaves the row in the Ask Again state. `isWanted` is
+    /// asked after the reset and after the prompt, before anything new
+    /// shows: setup may have moved on or closed.
     @MainActor
-    func askForAppleCalendarAccessAgain() {
+    func askForAppleCalendarAccessAgain(isWanted: @escaping @MainActor () -> Bool = { true }) {
         guard !isAskingForAppleCalendarAccess else { return }
         isAskingForAppleCalendarAccess = true
         Task { @MainActor in
             defer { isAskingForAppleCalendarAccess = false }
-            guard await AppleCalendarAccessReset.run() else {
+            let isReset = await AppleCalendarAccessReset.run()
+            guard isWanted() else {
+                refreshAppleCalendarAuthorization()
+                return
+            }
+            guard isReset else {
                 // Without a reset macOS will not prompt again.
                 guidePermission(.calendars)
                 return
@@ -2287,6 +2578,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let granted = await appleCalendarService.requestAccess()
             appleCalendarLastRequestDeclined = !granted
             refreshAppleCalendarAuthorization()
+            guard isWanted() else { return }
             if appleCalendarAuthorization == .granted, appleCalendarSelectedIDs.isEmpty {
                 calendarSelectionSheetProvider = .apple
             }
@@ -3487,15 +3779,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// opened later starts on the newest note anyway. An MCP start doesn't
     /// set it (#549).
     @Published private(set) var ownRecordingNoteToOpen: UUID?
-    /// How long a deleted summary can be put back (#440).
-    static let summaryDeletionCancelWindow: TimeInterval = 5
-    /// Runs the end of the summary deletion Cancel window. Tests replace it
-    /// to skip waiting.
-    var scheduleSummaryDeletionFinalization: (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, work in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            MainActor.assumeIsolated { work() }
-        }
-    }
     @Published private(set) var meetingSummaryGeneratingNoteIDs: Set<UUID> = []
     /// New transcripts from a retry, waiting to be compared (#457).
     @Published private(set) var transcriptionCandidates: [UUID: String] = [:]
@@ -3514,28 +3797,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// What the summary workflow last reported as unchanged, so only a new
     /// one is saved.
     private var workflowUnchangedMeetingSummaries: [UUID: Date] = [:]
-    /// A summary deleted in the last few seconds, kept so Cancel can put it
-    /// back (#440). Only one waits at a time, and
-    /// `finalizePendingSummaryDeletion()` (any deletion, clear, import, or
-    /// quit) ends its window.
-    @Published private(set) var pendingSummaryDeletion: PendingSummaryDeletion?
     private let meetingSummaryWorkflow: MeetingSummaryWorkflow
     private let transcriptionRetryWorkflow: TranscriptionRetryWorkflow
     private let nativeWhisperWorkflow: NativeWhisperModelWorkflow
     @Published var debugStatusMessage = "Idle"
-    @Published var debugShowsUpdateReminderAfterDictation = false
-    @Published var lastRawTranscript = ""
-    @Published var lastPostProcessedTranscript = ""
-    @Published var lastPostProcessingPrompt = ""
-    @Published var lastContextSummary = ""
-    @Published var lastPostProcessingStatus = ""
-    @Published var lastContextScreenshotDataURL: String? = nil
-    @Published var lastContextScreenshotStatus = "No screenshot"
-    @Published var lastContextAppName: String = ""
-    @Published var lastContextBundleIdentifier: String = ""
-    @Published var lastContextWindowTitle: String = ""
-    @Published var lastContextSelectedText: String = ""
-    @Published var lastContextLLMPrompt: String = ""
     @Published var hasScreenRecordingPermission = false
     @MainActor private lazy var permissionGuide = PermissionGuideController()
     @Published var speechRecognitionAuthorizationStatus: SFSpeechRecognizerAuthorizationStatus = .notDetermined
@@ -3812,7 +4077,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var pendingRecordingStartTask: Task<Void, Never>?
     private var physicalAudioStartLifecycle = RecordingStartLifecycle()
     private var isActiveInputSwitchPhysicalStopInProgress = false
-    private var isCancelConfirmationShowing = false
     private var overlayTranscriptionID: UUID = UUID()
     private var foregroundTranscriptionJobID: UUID?
     private var activeTranscriptionJobs: [UUID: TranscriptionJob] = [:]
@@ -3934,7 +4198,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var hasShownScreenshotPermissionAlert = false
     private var isEscapeCancelAlertPresented = false
     private var isModelDownloadQuitAlertPresented = false
-    private var isModelTerminationCleanupPending = false
+    private(set) var isModelTerminationCleanupPending = false
     private var shouldTerminateAfterTranscription = false
     private var pendingAudioOnlyStopIDs: Set<UUID> = []
     private var audioDeviceObservers: [NSObjectProtocol] = []
@@ -3981,9 +4245,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
             await self?.noteSyncController?.checkRecordingsInICloudBeforeDelete() ?? .cannotBeSure
         },
         freeBytes: { [weak self] in self?.noteAudioFreeBytes() },
-        download: { [weak self] id in await self?.downloadNoteAudio(noteID: id) ?? false },
+        download: { [weak self] id in await self?.downloadNoteAudio(noteID: id) == true ? .downloaded : .failed },
         cancelDownload: { [weak self] id in self?.noteAudioDownloader.cancel(noteID: id) },
-        deleteFromICloud: { [weak self] in await self?.noteSyncController?.turnOff(deleteFromICloud: true) ?? false }
+        deleteFromICloud: { [weak self] in
+            await self?.noteSyncController?.turnOff(deleteFromICloud: true) == true ? nil : NoteAudioDeleteFailed()
+        },
+        turnOff: { [weak self] in await self?.noteSyncController?.turnOff(deleteFromICloud: false) ?? false }
     ))
     /// Speaker labels (#190), kept in their own folder apart from the notes.
     @MainActor private(set) lazy var speakerLabels: SpeakerLabelController = {
@@ -4074,7 +4341,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var isAwaitingSpeechRecognitionPermission = false
     private var pendingMicrophonePermissionContext: PendingRecordingPermissionContext?
     private var pendingSpeechPermissionContext: PendingRecordingPermissionContext?
-    private let postTranscriptionUpdateReminderDuration: TimeInterval = 7
 
     init(dependencies: AppStateDependencies = .live) {
         self.dependencies = dependencies
@@ -5148,6 +5414,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
     @MainActor
     private func clearPendingLocalAISelections(forModelID modelID: String) {
+        dropModelPopoverTurnOn(modelID: modelID)
         if pendingLocalAITranscriptionModelID == modelID {
             pendingLocalAITranscriptionModelID = nil
         }
@@ -6013,8 +6280,12 @@ final class AppState: ObservableObject, @unchecked Sendable {
         if pendingLocalAITranscriptionModelID == model.id {
             // Like Native Whisper auto-selection, apply the model but leave
             // the transcription on/off setting as the user last set it.
+            // Download in the model popover asked for it on.
             pendingLocalAITranscriptionModelID = nil
             setNoteBrowserTranscriptionChoice(.localAI(modelID: model.id))
+            if takeModelPopoverTurnOn(.transcription, modelID: model.id) {
+                transcriptionEnabled = true
+            }
         }
         let choice = AIProcessingBackendChoice.localAI(modelID: model.id)
         for feature in waitingFeatures(for: model) {
@@ -6027,6 +6298,14 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 continue
             }
             applyAIProcessingChoice(choice, for: feature)
+            let tab: ModelFeatureTab? = switch feature {
+            case .postProcessing: .postProcessing
+            case .meetingSummary: .meetingSummary
+            case .context: nil
+            }
+            if let tab, takeModelPopoverTurnOn(tab, modelID: model.id) {
+                setAIProcessingFeatureEnabled(true, for: feature)
+            }
         }
     }
 
@@ -6609,7 +6888,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // Read before the token, so a sign-in that lands while it loads makes
         // this token out of date.
         let generation = await MainActor.run { googleAccountGenerations[accountKey, default: 0] }
-        guard let token = Self.googleCalendarTokenLoader(accountKey, allowsAuthenticationUI) else { return nil }
+        guard let token = try Self.googleCalendarTokenLoader(accountKey, allowsAuthenticationUI) else { return nil }
         guard token.needsRefresh else { return token }
         let oauthConfiguration = await MainActor.run { googleCalendarOAuthConfiguration }
         guard let refreshed = try await Self.googleCalendarTokenRefresher(token, oauthConfiguration) else { return nil }
@@ -6851,11 +7130,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         refreshAppleCalendarAuthorization()
         observeAppActivationForCalendarMatches()
         lookUpRecentCalendarMatches()
-    }
-
-    @MainActor
-    func stopCalendarRecordingReminderScheduling() {
-        stopCalendarRecordingReminderSchedulerIfNeeded()
     }
 
     @MainActor
@@ -7370,14 +7644,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         return true
     }
 
-    /// The running cleanup will report chunk progress, so the note's bar
-    /// holds at the transcription boundary until it does (#697). Edit Mode's
-    /// transform gets no stop switch and reports none.
-    @MainActor
-    func postProcessingReportsProgress(noteID: UUID) -> Bool {
-        postProcessingStopSwitches[noteID] != nil
-    }
-
     /// The cleanup step runs for this note and the person hasn't stopped it
     /// yet (#699).
     @MainActor
@@ -7708,7 +7974,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @discardableResult
     func importHistoryRecoverySnapshot(id: UUID) -> Bool {
         guard requireAvailableHistoryForMutation() else { return false }
-        finalizePendingSummaryDeletion()
         return historyWorkflow.requestImport(
             snapshotID: id,
             context: historyWorkflowAdmissionContext(),
@@ -9625,7 +9890,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         postAction: HistoryArchivePostAction = .startFresh
     ) -> Bool {
         synchronizeHistoryPersistenceState()
-        finalizePendingSummaryDeletion()
         let result = historyWorkflow.requestArchive(
             context: historyWorkflowAdmissionContext(),
             currentStore: pipelineHistoryStore,
@@ -9651,7 +9915,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             )
             return
         }
-        finalizePendingSummaryDeletion()
         let historyIDs = pipelineHistory.map(\.id)
         let unrecoveredRecordingIDs = pipelineHistory
             .filter { $0.unrecoveredRecordingContext != nil }
@@ -9705,12 +9968,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @MainActor
     func deleteHistoryEntry(id: UUID) {
         // A note being recovered again, or the note of the recording in
-        // progress, can't be deleted yet. Refuse before ending an earlier
-        // summary deletion's Cancel window.
+        // progress, can't be deleted yet.
         guard !recoveringRecordingIDs.contains(id), !isRecordingInProgress(noteID: id) else { return }
-        // An earlier summary deletion's Cancel window ends here, like any
-        // new deletion.
-        finalizePendingSummaryDeletion()
         // Mark the pieces first: if the app quits or stops before they are
         // removed, the next launch removes them instead of bringing the
         // note back.
@@ -9741,8 +10000,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @discardableResult
     func moveHistoryEntriesToRecentlyDeleted(ids: [UUID]) -> NoteBulkDeletionResult {
         var result = NoteBulkDeletionResult()
-        // A new deletion ends an earlier summary deletion's Cancel window.
-        finalizePendingSummaryDeletion()
         for id in ids {
             guard pipelineHistory.contains(where: { $0.id == id }) else { continue }
             guard canMoveHistoryEntryToRecentlyDeleted(id: id) else {
@@ -9780,8 +10037,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 immediate.deletedIDs.append(id)
             }
         }
-        // With none, an earlier summary deletion's Cancel window is left
-        // alone.
         let settledIDs = ids.filter { !unrecoveredIDs.contains($0) }
         var result = settledIDs.isEmpty
             ? NoteBulkDeletionResult()
@@ -9808,12 +10063,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         guard item.unrecoveredRecordingContext == nil else { return false }
         return transcriptStatus(for: item, retrying: retryingItemIDs, stoppedCloud: stoppedCloudTranscriptionIDs)
             .joinsSelection(isMakingSummary: meetingSummaryGeneratingNoteIDs.contains(id))
-    }
-
-    /// Ends the Cancel window of a deleted summary. Safe to call at any time.
-    @MainActor
-    func finalizePendingSummaryDeletion() {
-        pendingSummaryDeletion = nil
     }
 
     /// The note is being recorded, or saved after a record-only stop. Its
@@ -10529,6 +10778,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
         pipelineHistory[noteIndex] = updated
     }
 
+    /// Deletes the note's summary for good: the dialog said so first, as on
+    /// the iPhone.
     @MainActor
     func deleteMeetingSummary(noteID: UUID) throws {
         guard requireAvailableHistoryForMutation(),
@@ -10560,47 +10811,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         pipelineHistory[noteIndex] = updated
         invalidateMeetingSummaryWork(noteID: noteID)
-        // A new deletion ends any earlier Cancel window, then this summary
-        // can be put back for a few seconds.
-        finalizePendingSummaryDeletion()
-        let pending = PendingSummaryDeletion(
-            noteID: noteID,
-            summary: existing.meetingSummary,
-            attempt: existing.meetingSummaryAttempt
-        )
-        pendingSummaryDeletion = pending
-        scheduleSummaryDeletionFinalization(Self.summaryDeletionCancelWindow) { [weak self] in
-            guard let self, self.pendingSummaryDeletion?.id == pending.id else { return }
-            self.pendingSummaryDeletion = nil
-        }
-    }
-
-    /// Puts back the summary deleted in the current Cancel window, unless
-    /// the note is gone or has a summary or attempt of its own again.
-    @MainActor
-    func cancelPendingSummaryDeletion() {
-        guard let pending = pendingSummaryDeletion else { return }
-        pendingSummaryDeletion = nil
-        guard requireAvailableHistoryForMutation(),
-              let index = pipelineHistory.firstIndex(where: { $0.id == pending.noteID }) else {
-            return
-        }
-        let current = pipelineHistory[index]
-        // A summary being made again wins over the deleted one.
-        guard current.meetingSummaryJSON == nil,
-              current.meetingSummaryAttempt == nil,
-              !meetingSummaryGeneratingNoteIDs.contains(pending.noteID) else { return }
-        let restored = current
-            .withMeetingSummary(pending.summary)
-            .withMeetingSummaryAttempt(pending.attempt)
-        do {
-            try pipelineHistoryStore.update(restored, requiresDurableStore: true)
-        } catch {
-            errorMessage = QuillUserIssueRecord(code: .historyPersistenceUnavailable)
-                .presentation().compactMessage
-            return
-        }
-        pipelineHistory[index] = restored
     }
 
     @MainActor
@@ -11319,6 +11529,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     enum PostProcessingRetryBlocker: Equatable {
         case postProcessingOff
         case noTranscript
+        /// Cleanup runs on the original, so it would replace the edit.
+        case transcriptEdited
     }
 
     func postProcessingRetryBlocker(
@@ -11327,6 +11539,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         if disablePostProcessing { return .postProcessingOff }
         if item.rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .noTranscript
+        }
+        if pipelineHistoryStore.fieldClock(id: item.id)?.transcriptWasEditedByHand == true {
+            return .transcriptEdited
         }
         return nil
     }
@@ -11386,6 +11601,17 @@ final class AppState: ObservableObject, @unchecked Sendable {
                   let current = self.pipelineHistory.first(where: { $0.id == noteID }),
                   current.rawTranscript == storedRawTranscript,
                   current.postProcessedTranscript == storedEditedTranscript else { return }
+            // The note is already partly cleaned, and this cleanup failed or
+            // didn't run, so it has only the original text: keep the note and
+            // its warning.
+            // The same for one that left as many parts original, or more.
+            if let kept = current.userIssueRecord, kept.keepsPartOfOriginal {
+                if processing.prompt?.isEmpty != false { return }
+                if let new = NoteMachineStatus.userIssueRecord(
+                    postProcessingStatus: processing.postProcessingStatus
+                ), new.keepsPartOfOriginal,
+                    (new.context.originalChunkCount ?? 0) >= (kept.context.originalChunkCount ?? 0) { return }
+            }
             // Keep the note's raw transcript and audio; replace only the
             // cleaned text and its outcome.
             let replacement = PipelineHistoryTranscriptionReplacement(
@@ -14576,7 +14802,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let outcome: TranscriptProcessingOutcome = result.skippedDueToCooldown
                 ? .postProcessingSkippedCooldown
                 : .postProcessingSucceeded
-            return (result.transcript, outcome, result.prompt, nil, .succeeded)
+            return (result.transcript, outcome, result.prompt, result.userIssueRecord, .succeeded)
         } catch {
             let issue = postProcessingService.userIssue(for: error)
             os_log(
@@ -14843,19 +15069,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         deliversToCursor: Bool = true
     ) {
         guard overlayTranscriptionID == overlayID else { return }
-        lastContextSummary = context.contextSummary
-        lastContextScreenshotDataURL = context.screenshotDataURL
-        lastContextScreenshotStatus = context.screenshotError
-            ?? "available (\(context.screenshotMimeType ?? "image"))"
-        lastContextAppName = context.appName ?? ""
-        lastContextBundleIdentifier = context.bundleIdentifier ?? ""
-        lastContextWindowTitle = context.windowTitle ?? ""
-        lastContextSelectedText = context.selectedText ?? ""
-        lastContextLLMPrompt = context.contextPrompt ?? ""
-        lastPostProcessingPrompt = completion.prompt
-        lastRawTranscript = completion.rawTranscript
-        lastPostProcessedTranscript = completion.finalTranscript
-        lastPostProcessingStatus = completion.processingStatus
         lastTranscript = completion.finalTranscript
         debugStatusMessage = "Done"
         statusText = completionStatusText
@@ -15015,13 +15228,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         capturedContext = nil
         contextCaptureTask = nil
-        lastRawTranscript = ""
-        lastPostProcessedTranscript = ""
-        lastContextSummary = ""
-        lastPostProcessingStatus = ""
-        lastPostProcessingPrompt = ""
-        lastContextScreenshotDataURL = nil
-        lastContextScreenshotStatus = "No screenshot"
         let myOverlayID = UUID()
         overlayTranscriptionID = myOverlayID
         isRecording = false
@@ -15188,14 +15394,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
                         self.errorMessage = compactMessage
                         self.statusText = localizedCatalogString("Error")
                         self.overlayManager.showError(compactMessage)
-                        self.lastPostProcessedTranscript = ""
-                        self.lastRawTranscript = ""
-                        self.lastContextSummary = ""
-                        self.lastPostProcessingStatus = issue.persistedStatus
-                        self.lastPostProcessingPrompt = ""
-                        self.lastContextScreenshotDataURL = resolvedContext.screenshotDataURL
-                        self.lastContextScreenshotStatus = resolvedContext.screenshotError
-                            ?? "available (\(resolvedContext.screenshotMimeType ?? "image"))"
                         self.finishTranscriptionJob(jobID, overlayID: myOverlayID)
                     }
                 }
@@ -15470,14 +15668,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
                         self.errorMessage = compactMessage
                         self.statusText = localizedCatalogString("Error")
                         self.overlayManager.showError(compactMessage)
-                        self.lastPostProcessedTranscript = ""
-                        self.lastRawTranscript = ""
-                        self.lastContextSummary = ""
-                        self.lastPostProcessingStatus = issue.persistedStatus
-                        self.lastPostProcessingPrompt = ""
-                        self.lastContextScreenshotDataURL = resolvedContext.screenshotDataURL
-                        self.lastContextScreenshotStatus = resolvedContext.screenshotError
-                            ?? "available (\(resolvedContext.screenshotMimeType ?? "image"))"
                         self.finishTranscriptionJob(jobID, overlayID: myOverlayID)
                     }
                 }
@@ -17690,25 +17880,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
         guard isAIProcessingChoiceCompatible(contextBackendChoice, for: .context) else {
             disableContextCapture = true
             updateContextModelCapabilityWarning()
-            lastContextSummary = "Context unavailable"
-            lastPostProcessingStatus = "Context unavailable"
-            lastContextScreenshotDataURL = nil
-            lastContextScreenshotStatus = "Unavailable"
             return
         }
 
         guard !disableContextCapture else {
-            lastContextSummary = "Context capture disabled"
-            lastPostProcessingStatus = "Context capture disabled"
-            lastContextScreenshotDataURL = nil
-            lastContextScreenshotStatus = "Disabled"
             return
         }
 
-        lastContextSummary = "Collecting app context..."
-        lastPostProcessingStatus = ""
-        lastContextScreenshotDataURL = nil
-        lastContextScreenshotStatus = "Collecting screenshot..."
 
         let contextService = contextService
         contextCaptureTask = Task { [weak self] in
@@ -17718,17 +17896,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             await MainActor.run {
                 guard !Task.isCancelled else { return }
                 self.capturedContext = context
-                self.lastContextSummary = context.contextSummary
-                self.lastContextScreenshotDataURL = context.screenshotDataURL
-                self.lastContextScreenshotStatus = context.screenshotError
-                    ?? "available (\(context.screenshotMimeType ?? "image"))"
-                self.lastContextAppName = context.appName ?? ""
-                self.lastContextBundleIdentifier = context.bundleIdentifier ?? ""
-                self.lastContextWindowTitle = context.windowTitle ?? ""
-                self.lastContextSelectedText = context.selectedText ?? ""
-                self.lastContextLLMPrompt = context.contextPrompt ?? ""
-                self.lastPostProcessingStatus = context.userIssueRecord?.persistedStatus
-                    ?? "App context captured"
                 self.handleScreenshotCaptureIssue(context.screenshotError)
             }
             return context
@@ -17930,16 +18097,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
-    private func showScreenshotCaptureErrorAlert(message: String) {
-        let alert = NSAlert()
-        alert.messageText = localizedCatalogString("Screenshot Capture Failed")
-        alert.informativeText = LocalizedUserMessage.screenshotFailure(detail: message)
-        alert.alertStyle = .critical
-        alert.addButton(withTitle: localizedCatalogString("Dismiss"))
-        alert.icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: nil)
-        _ = alert.runModal()
-    }
-
     @MainActor
     func toggleDebugOverlay() {
         if isDebugOverlayActive {
@@ -17981,48 +18138,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     @MainActor
-    private func showPostTranscriptionUpdateReminderIfNeeded() -> Bool {
-        if debugShowsUpdateReminderAfterDictation {
-            showDebugUpdateAvailableOverlay()
-            return true
-        }
-
-        let updateManager = UpdateManager.shared
-        guard updateManager.shouldShowPostTranscriptionReminder() else { return false }
-
-        let dismissToken = UUID()
-        pendingOverlayDismissToken = dismissToken
-        updateManager.markPostTranscriptionReminderShown()
-        overlayManager.showUpdateAvailable(version: updateManager.latestReleaseVersion)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + postTranscriptionUpdateReminderDuration) { [weak self] in
-            guard let self, self.pendingOverlayDismissToken == dismissToken else { return }
-            self.pendingOverlayDismissToken = nil
-            self.overlayManager.dismiss()
-        }
-
-        return true
-    }
-
-    @MainActor
-    func showDebugUpdateAvailableOverlay() {
-        let updateManager = UpdateManager.shared
-        let version = updateManager.latestReleaseVersion.isEmpty ? "9.9.9" : updateManager.latestReleaseVersion
-        let dismissToken = UUID()
-        if isDebugOverlayActive || debugOverlayTimer != nil {
-            stopDebugOverlay()
-        }
-        pendingOverlayDismissToken = dismissToken
-        overlayManager.showUpdateAvailable(version: version)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + postTranscriptionUpdateReminderDuration) { [weak self] in
-            guard let self, self.pendingOverlayDismissToken == dismissToken else { return }
-            self.pendingOverlayDismissToken = nil
-            self.overlayManager.dismiss()
-        }
-    }
-
-    @MainActor
     func showDebugMeetingReminderOverlay() {
         let now = Date()
         let event = CalendarEvent(
@@ -18042,23 +18157,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         )
         Task { [weak self] in
             _ = await self?.meetingReminderOverlayManager.presentCalendarRecordingReminder(schedule) { _ in }
-        }
-    }
-
-    @MainActor
-    private func handleUpdateOverlayPressed() {
-        clearPendingOverlayDismissToken()
-        overlayManager.dismiss()
-        selectedSettingsTab = .general
-        NotificationCenter.default.post(name: .showSettings, object: nil)
-
-        DispatchQueue.main.async {
-            if UpdateManager.shared.hasPendingInstall {
-                // Already downloaded and verified: restart to install it.
-                UpdateManager.shared.installReadyUpdateNow()
-            } else if UpdateManager.shared.updateAvailable {
-                UpdateManager.shared.showUpdateAlert()
-            }
         }
     }
 
@@ -18085,11 +18183,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
         self.debugStatusMessage = debugStatus
         cancelTranscribingIndicatorTask()
         overlayManager.showTranscribing()
-    }
-
-    func toggleDebugPanel() {
-        selectedSettingsTab = .runLog
-        NotificationCenter.default.post(name: .showSettings, object: nil)
     }
 
     // MARK: Original-field insertion (upstream #340)
@@ -18607,32 +18700,5 @@ private extension ShortcutBinding {
         case .modifierKey:
             return pressedModifierKeyCodes.contains(keyCode)
         }
-    }
-}
-
-/// A deleted meeting summary, kept for its Cancel window (#440).
-struct PendingSummaryDeletion: Identifiable {
-    let id: UUID
-    let noteID: UUID
-    let summary: MeetingSummaryEnvelope?
-    let attempt: MeetingSummaryAttempt?
-    /// When the Cancel window started, in system awake time; the toast's
-    /// countdown runs from here, so reopening the Note Browser doesn't restart
-    /// it. Like the timer that ends the window, it pauses while the Mac sleeps,
-    /// so the countdown still matches the time left after waking (#436).
-    let startedUptime: TimeInterval
-
-    init(
-        id: UUID = UUID(),
-        noteID: UUID,
-        summary: MeetingSummaryEnvelope?,
-        attempt: MeetingSummaryAttempt?,
-        startedUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
-    ) {
-        self.id = id
-        self.noteID = noteID
-        self.summary = summary
-        self.attempt = attempt
-        self.startedUptime = startedUptime
     }
 }

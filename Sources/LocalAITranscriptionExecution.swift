@@ -16,6 +16,8 @@ struct LocalAITranscriptionExecutionSnapshot: Sendable {
     let modelIsReady: @Sendable () -> Bool
     let prepareAudio:
         @Sendable (URL) async throws -> NativeWhisperExecutionSnapshot.PreparedAudio
+    /// The model's server answers two requests at once.
+    var transcribesTwoChunksAtOnce = false
     let transcribeChunk:
         @Sendable (_ chunkURL: URL, _ languageCode: String?, _ timeoutSeconds: TimeInterval) async throws -> String
 
@@ -30,9 +32,9 @@ struct LocalAITranscriptionExecutionSnapshot: Sendable {
             language: language,
             responseFormat: requestFormat.rawValue,
             ceilingBytes: (try? TranscriptionChunkSizing.rawWAV.encodedByteCount(
-                frameCount: LocalTranscriptionChunkLimits.maximumFrameCount
+                frameCount: requestFormat.maximumChunkFrameCount
             )) ?? 0,
-            silenceSearchFrameCount: LocalTranscriptionChunkLimits.silenceSearchFrameCount
+            silenceSearchFrameCount: requestFormat.silenceSearchFrameCount
         )
     }
 }

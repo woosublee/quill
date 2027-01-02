@@ -15,6 +15,7 @@ struct LocalAIModelTests {
         try testCatalogListsQwenThenGemma()
         try testQwen3ASRModelMetadata()
         try testQwen3ASR17BModelMetadata()
+        try testCohereTranscribeNanoModelMetadata()
         try testCatalogDownloadsFromPinnedRevisions()
         try testPreviousVersionsKeepFileNames()
         try testRetiredModelDoesNotHaveProductStorageMetadata()
@@ -39,7 +40,12 @@ struct LocalAIModelTests {
         assert(model.runtime == .textChat)
         // Without it the model reasons at length before answering and can
         // run out of tokens with an empty reply.
-        assert(model.serverArguments == ["--reasoning", "off"])
+        assert(model.serverArguments == [
+            "--reasoning", "off",
+            "--spec-type", "ngram-simple",
+            "--spec-ngram-simple-size-n", "3",
+            "--spec-ngram-simple-size-m", "12"
+        ])
         assert(model.capabilities == LocalAIModelCatalog.qwen25_7B.capabilities)
         assert(model.transcriptionRequestFormat == nil)
         // About 3.7 GB resident; offered on the same Macs as Qwen2.5 7B.
@@ -150,8 +156,30 @@ struct LocalAIModelTests {
         assert(model.transcriptionRequestFormat == .qwen3ASRChatCompletions)
         assert(model.capabilities == LocalAIModelCatalog.qwen3ASR06B.capabilities)
         // About 3.0 GB resident; offered from 16 GB, like Gemma 4.
-        assert(model.approximateResidentRAMBytes == 3_500_000_000)
+        assert(model.approximateResidentRAMBytes == 4_000_000_000)
         assert(model.minimumPhysicalMemoryBytes == 16 * 1024 * 1024 * 1024)
+    }
+
+    private static func testCohereTranscribeNanoModelMetadata() throws {
+        let model = LocalAIModelCatalog.cohereTranscribeNano
+        assert(model.id == "cohere-transcribe-2.0-nano")
+        let revision = "b136349f147af4160b079e667e00601eda37a4a8"
+        for artifact in model.artifacts {
+            assert(artifact.downloadURL.absoluteString.hasPrefix("https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/\(revision)/"))
+        }
+        assert(model.artifacts.map(\.approximateBytes) == [89_564_544, 383_457_888])
+        assert(model.artifacts.map(\.checksumSHA256) == [
+            "f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7",
+            "8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c"
+        ])
+        assert(model.runtime == .visionChat(projectorArtifactFileName: model.artifacts[1].expectedFileName))
+        // Transcription only, on 8 GB Macs too, one request at a time.
+        assert(model.supportsTranscription && !model.capabilities.supports(.postProcessing))
+        assert(!model.capabilities.supports(.meetingSummary) && !model.capabilities.supportsContextCapture)
+        assert(model.transcriptionRequestFormat == .cohereTranscribeChatCompletions)
+        assert(model.minimumPhysicalMemoryBytes == 8 * 1024 * 1024 * 1024)
+        assert(model.approximateResidentRAMBytes > model.approximateBytes)
+        assert(model.serverSlotCount(physicalMemory: 64 * 1024 * 1024 * 1024) == 1)
     }
 
     // One download serves post-processing, meeting summaries, and screen context.
@@ -197,6 +225,19 @@ struct LocalAIModelTests {
         assert(model.minimumPhysicalMemoryBytes == 8 * 1024 * 1024 * 1024)
         assert(model.approximateResidentRAMBytes > model.approximateBytes)
         assert(model.serverArguments.isEmpty)
+        // Two pieces of a recording at once with 16 GB or more; a model that
+        // also writes text keeps its whole context for one request.
+        let gibibyte: UInt64 = 1024 * 1024 * 1024
+        for (memory, twoSlots) in [
+            (8 * gibibyte, [String]()),
+            (16 * gibibyte - 1, []),
+            (16 * gibibyte, ["qwen3-asr-0.6b", "qwen3-asr-1.7b"]),
+            (64 * gibibyte, ["qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+        ] {
+            assert(LocalAIModelCatalog.all
+                .filter { $0.serverSlotCount(physicalMemory: memory) == 2 }
+                .map(\.id) == twoSlots)
+        }
     }
 
     private static func testGemmaModelMetadata() throws {
@@ -227,7 +268,12 @@ struct LocalAIModelTests {
         assert(model.approximateResidentRAMBytes > model.approximateBytes)
         // Thinking output must never reach transcripts or summaries.
         // llama.cpp v1.1.1 deprecates enable_thinking in --chat-template-kwargs (#915).
-        assert(model.serverArguments == ["--reasoning", "off"])
+        assert(model.serverArguments == [
+            "--reasoning", "off",
+            "--spec-type", "ngram-simple",
+            "--spec-ngram-simple-size-n", "3",
+            "--spec-ngram-simple-size-m", "12"
+        ])
     }
 
     private static func testGemmaSupportsTranscriptionAndQwenDoesNot() throws {
@@ -242,7 +288,7 @@ struct LocalAIModelTests {
         assert(qwen.transcriptionRequestFormat == nil)
         assert(!qwen.supportsTranscription)
 
-        assert(LocalAIModelCatalog.transcriptionModels.map(\.id) == ["gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+        assert(LocalAIModelCatalog.transcriptionModels.map(\.id) == ["gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b", "cohere-transcribe-2.0-nano"])
     }
 
     private static func testCapabilityLookupUsesStoredModelDescriptors() throws {
@@ -264,7 +310,7 @@ struct LocalAIModelTests {
     }
 
     private static func testCatalogListsQwenThenGemma() throws {
-        assert(LocalAIModelCatalog.all.map(\.id) == ["qwen3.5-4b", "qwen2.5-7b-instruct", "gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+        assert(LocalAIModelCatalog.all.map(\.id) == ["qwen3.5-4b", "qwen2.5-7b-instruct", "gemma-4-e4b-it", "qwen3-asr-0.6b", "qwen3-asr-1.7b", "cohere-transcribe-2.0-nano"])
         assert(LocalAIModelCatalog.model(id: "qwen3-asr-1.7b") == LocalAIModelCatalog.qwen3ASR17B)
         assert(LocalAIModelCatalog.model(id: "qwen3.5-4b") == LocalAIModelCatalog.quality)
         assert(LocalAIModelCatalog.model(id: "qwen3-asr-0.6b") == LocalAIModelCatalog.qwen3ASR06B)

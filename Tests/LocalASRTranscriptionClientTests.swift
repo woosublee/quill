@@ -8,15 +8,19 @@ struct LocalASRTranscriptionClientTests {
             try requestCarriesAudioAndInstruction()
             try qwen3ASRRequestSendsAudioOnly()
             try qwen3ASRRequestForcesChosenLanguage()
-            try qwen3ASRResponseDropsLanguageTag()
-            try qwen3ASRResponseReadsTranscriptFromReasoning()
-            try gemmaResponseKeepsTagLikeText()
+        try cohereRequestNamesTheLanguageInItsSystemTurn()
+            try await qwen3ASRResponseDropsLanguageTag()
+            try await qwen3ASRResponseReadsTranscriptFromReasoning()
+            try await gemmaResponseKeepsTagLikeText()
             try instructionNamesExplicitLanguage()
-            try parsesTranscriptText()
-            try treatsEmptyContentAsSilence()
-            try lengthFinishReasonIsTruncation()
-            try nonOKStatusIsHTTPFailure()
-            try malformedBodyIsInvalidResponse()
+            try await parsesTranscriptText()
+            try await treatsEmptyContentAsSilence()
+            try await lengthFinishReasonIsTruncation()
+            try await nonOKStatusIsHTTPFailure()
+            try await malformedBodyIsInvalidResponse()
+            try await repeatingReplyIsStoppedAsItIsWritten()
+            try await errorAfterTheReplyBeganKeepsItsStatus()
+            try await replyWithoutAnEndIsALostConnection()
             try await transcribeSendsFileBytesThroughInjectedTransport()
             print("LocalASRTranscriptionClientTests passed")
         } catch {
@@ -45,7 +49,7 @@ struct LocalASRTranscriptionClientTests {
         let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
         try expectEqual(body?["temperature"] as? Double, 0, "deterministic")
         try expectEqual(body?["max_tokens"] as? Int, 1_536, "token budget")
-        try expectEqual(body?["stream"] as? Bool, false, "no streaming")
+        try expectEqual(body?["stream"] as? Bool, true, "read as it is written")
         let messages = body?["messages"] as? [[String: Any]]
         let content = messages?.first?["content"] as? [[String: Any]]
         let audioPart = content?.first { $0["type"] as? String == "input_audio" }
@@ -101,21 +105,49 @@ struct LocalASRTranscriptionClientTests {
         try expectEqual(try messages("sw").count, 1, "unconfirmed languages are not forced")
     }
 
-    private static func qwen3ASRResponseDropsLanguageTag() throws {
-        let tagged = try LocalASRTranscriptionClient.parseResponse(
-            data: responseBody(content: "language Korean<asr_text>안녕하세요.", finishReason: "stop"),
+    private static func cohereRequestNamesTheLanguageInItsSystemTurn() throws {
+        func messages(_ code: String?) throws -> [[String: Any]] {
+            let request = try LocalASRTranscriptionClient.makeRequest(
+                baseURL: baseURL,
+                audioData: Data([1, 2]),
+                format: .cohereTranscribeChatCompletions,
+                languageCode: code,
+                timeoutSeconds: 120
+            )
+            let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+            return body?["messages"] as? [[String: Any]] ?? []
+        }
+        let korean = try messages("ko")
+        try expectEqual(korean.map { $0["role"] as? String }, ["system", "user"], "system turn, then audio")
+        try expectEqual(korean.first?["content"] as? String, "<|verbatim|><|ko|>", "Korean tag")
+        let content = korean.last?["content"] as? [[String: Any]]
+        try expectEqual(content?.map { $0["type"] as? String }, ["input_audio"], "audio only")
+        for code in [nil, "auto", "sw"] {
+            try expectEqual(try messages(code).first?["content"] as? String, "<|verbatim|><|unklang|>", "detected")
+        }
+        // One request takes 30 s; the other models' pieces stay at 60 s.
+        try expectEqual(LocalASRRequestFormat.cohereTranscribeChatCompletions.maximumChunkFrameCount, 30 * 16_000, "30 s")
+        for format in [LocalASRRequestFormat.chatCompletionsInputAudio, .qwen3ASRChatCompletions] {
+            try expectEqual(format.maximumChunkFrameCount, 60 * 16_000, "60 s")
+            try expectEqual(format.silenceSearchFrameCount, 20 * 16_000, "20 s search")
+        }
+    }
+
+    private static func qwen3ASRResponseDropsLanguageTag() async throws {
+        let tagged = try await LocalASRTranscriptionClient.readReply(
+            reply(content: "language Korean<asr_text>안녕하세요.", finishReason: "stop"),
             response: http(200),
             format: .qwen3ASRChatCompletions
         )
         try expectEqual(tagged, "안녕하세요.", "language tag removed")
-        let silent = try LocalASRTranscriptionClient.parseResponse(
-            data: responseBody(content: "language None<asr_text>", finishReason: "stop"),
+        let silent = try await LocalASRTranscriptionClient.readReply(
+            reply(content: "language None<asr_text>", finishReason: "stop"),
             response: http(200),
             format: .qwen3ASRChatCompletions
         )
         try expectEqual(silent, "", "no speech is empty")
-        let untagged = try LocalASRTranscriptionClient.parseResponse(
-            data: responseBody(content: " plain text ", finishReason: "stop"),
+        let untagged = try await LocalASRTranscriptionClient.readReply(
+            reply(content: " plain text ", finishReason: "stop"),
             response: http(200),
             format: .qwen3ASRChatCompletions
         )
@@ -125,27 +157,22 @@ struct LocalASRTranscriptionClientTests {
     // The re-uploaded Qwen3-ASR GGUF's template reads "language <Name>" as
     // reasoning (#922). A reply whose transcript also lands there must not be
     // taken for silence; "language None" alone still is.
-    private static func qwen3ASRResponseReadsTranscriptFromReasoning() throws {
-        func parse(content: String, reasoning: String) throws -> String {
-            let object: [String: Any] = ["choices": [[
-                "index": 0,
-                "finish_reason": "stop",
-                "message": ["role": "assistant", "content": content, "reasoning_content": reasoning]
-            ]]]
-            return try LocalASRTranscriptionClient.parseResponse(
-                data: try JSONSerialization.data(withJSONObject: object),
+    private static func qwen3ASRResponseReadsTranscriptFromReasoning() async throws {
+        func parse(content: String, reasoning: String) async throws -> String {
+            return try await LocalASRTranscriptionClient.readReply(
+                reply(content: content, reasoning: reasoning, finishReason: "stop"),
                 response: http(200),
                 format: .qwen3ASRChatCompletions
             )
         }
-        try expectEqual(try parse(content: "안녕하세요.", reasoning: "language Korean"), "안녕하세요.", "content wins")
-        try expectEqual(try parse(content: "", reasoning: "language Korean<asr_text>안녕하세요."), "안녕하세요.", "transcript in reasoning")
-        try expectEqual(try parse(content: "", reasoning: "language None"), "", "no speech is empty")
+        try expectEqual(try await parse(content: "안녕하세요.", reasoning: "language Korean"), "안녕하세요.", "content wins")
+        try expectEqual(try await parse(content: "", reasoning: "language Korean<asr_text>안녕하세요."), "안녕하세요.", "transcript in reasoning")
+        try expectEqual(try await parse(content: "", reasoning: "language None"), "", "no speech is empty")
     }
 
-    private static func gemmaResponseKeepsTagLikeText() throws {
-        let text = try LocalASRTranscriptionClient.parseResponse(
-            data: responseBody(content: "language Korean<asr_text>x", finishReason: "stop"),
+    private static func gemmaResponseKeepsTagLikeText() async throws {
+        let text = try await LocalASRTranscriptionClient.readReply(
+            reply(content: "language Korean<asr_text>x", finishReason: "stop"),
             response: http(200),
             format: .chatCompletionsInputAudio
         )
@@ -161,45 +188,65 @@ struct LocalASRTranscriptionClientTests {
         try expectEqual(unknown, auto, "auto code treated as automatic")
     }
 
-    private static func parsesTranscriptText() throws {
-        let text = try LocalASRTranscriptionClient.parseResponse(
-            data: responseBody(content: "  Hello there.  ", finishReason: "stop"),
+    private static func parsesTranscriptText() async throws {
+        let text = try await LocalASRTranscriptionClient.readReply(
+            reply(content: "  Hello there.  ", finishReason: "stop"),
             response: http(200)
         )
         try expectEqual(text, "Hello there.", "trimmed text")
     }
 
-    private static func treatsEmptyContentAsSilence() throws {
-        let text = try LocalASRTranscriptionClient.parseResponse(
-            data: responseBody(content: nil, finishReason: "stop"),
+    private static func treatsEmptyContentAsSilence() async throws {
+        let text = try await LocalASRTranscriptionClient.readReply(
+            reply(content: nil, finishReason: "stop"),
             response: http(200)
         )
         try expectEqual(text, "", "null content is silence")
     }
 
-    private static func lengthFinishReasonIsTruncation() throws {
+    private static func lengthFinishReasonIsTruncation() async throws {
         do {
-            _ = try LocalASRTranscriptionClient.parseResponse(
-                data: responseBody(content: "partial", finishReason: "length"),
+            _ = try await LocalASRTranscriptionClient.readReply(
+                reply(content: "partial", finishReason: "length"),
                 response: http(200)
             )
             throw TestFailure("expected truncation")
-        } catch is TranscriptionChunkTruncatedFailure {
+        } catch let failure as TranscriptionChunkTruncatedFailure {
+            try expectEqual(failure.partialText, "partial", "the text so far")
         }
+        do {
+            _ = try await LocalASRTranscriptionClient.readReply(
+                reply(content: "Start. " + String(repeating: "Same words. ", count: 60), finishReason: "stop"),
+                response: http(200)
+            )
+            throw TestFailure("expected a repeat to count as truncation")
+        } catch let failure as TranscriptionChunkTruncatedFailure {
+            try expectEqual(failure.partialText, "Start. Same words.", "the repeat is kept once")
+        }
+        let instruction = LocalASRTranscriptionClient.instruction(languageCode: "ko")
+        try expectEqual(
+            try await LocalASRTranscriptionClient.readReply(
+                reply(content: "Before. \(instruction) After.", finishReason: "stop"),
+                response: http(200),
+                instruction: instruction
+            ),
+            "Before. After.",
+            "the echoed instruction is taken out"
+        )
     }
 
-    private static func nonOKStatusIsHTTPFailure() throws {
+    private static func nonOKStatusIsHTTPFailure() async throws {
         do {
-            _ = try LocalASRTranscriptionClient.parseResponse(data: Data("{}".utf8), response: http(503))
+            _ = try await LocalASRTranscriptionClient.readReply(lines([]), response: http(503))
             throw TestFailure("expected HTTP failure")
         } catch let failure as CloudTranscriptionHTTPFailure {
             try expectEqual(failure.statusCode, 503, "status kept")
         }
     }
 
-    private static func malformedBodyIsInvalidResponse() throws {
+    private static func malformedBodyIsInvalidResponse() async throws {
         do {
-            _ = try LocalASRTranscriptionClient.parseResponse(data: Data("not json".utf8), response: http(200))
+            _ = try await LocalASRTranscriptionClient.readReply(lines(["data: not json"]), response: http(200))
             throw TestFailure("expected invalid response")
         } catch is CloudTranscriptionInvalidResponseFailure {
         }
@@ -214,7 +261,7 @@ struct LocalASRTranscriptionClientTests {
         let captured = RequestBox()
         let client = LocalASRTranscriptionClient { request in
             captured.set(request)
-            return (responseBody(content: "ok", finishReason: "stop"), http(200))
+            return (reply(content: "ok", finishReason: "stop"), http(200))
         }
         let text = try await client.transcribe(
             chunkURL: url,
@@ -228,13 +275,73 @@ struct LocalASRTranscriptionClientTests {
         try expectEqual(body.contains(bytes.base64EncodedString()), true, "file bytes sent")
     }
 
-    private static func responseBody(content: String?, finishReason: String) -> Data {
-        let message: [String: Any] = content.map { ["role": "assistant", "content": $0] }
-            ?? ["role": "assistant", "content": NSNull()]
-        let object: [String: Any] = [
-            "choices": [["index": 0, "message": message, "finish_reason": finishReason]]
-        ]
-        return try! JSONSerialization.data(withJSONObject: object)
+    private static func repeatingReplyIsStoppedAsItIsWritten() async throws {
+        let read = Counter()
+        let endless = AsyncThrowingStream<String, Error> {
+            guard read.next() < 10_000 else { return nil }
+            return event(["delta": ["content": "Same words. "], "finish_reason": NSNull()])
+        }
+        do {
+            _ = try await LocalASRTranscriptionClient.readReply(endless, response: http(200))
+            throw TestFailure("expected a repeat to count as truncation")
+        } catch let failure as TranscriptionChunkTruncatedFailure {
+            try expectEqual(failure.partialText, "Same words.", "the repeat is kept once")
+        }
+        try expectEqual(read.value < 100, true, "the rest isn't waited for")
+    }
+
+    // The server answers 200 before it reads the audio, so a failure comes
+    // inside the reply. It is retried like any other server error.
+    private static func errorAfterTheReplyBeganKeepsItsStatus() async throws {
+        do {
+            _ = try await LocalASRTranscriptionClient.readReply(
+                lines([#"data: {"error":{"code":500,"message":"synthetic"}}"#]), response: http(200)
+            )
+            throw TestFailure("expected HTTP failure")
+        } catch let failure as CloudTranscriptionHTTPFailure {
+            try expectEqual(failure.statusCode, 500, "status kept")
+        }
+    }
+
+    private static func replyWithoutAnEndIsALostConnection() async throws {
+        do {
+            _ = try await LocalASRTranscriptionClient.readReply(
+                lines([": alive", event(["delta": ["content": "half a"]])]), response: http(200)
+            )
+            throw TestFailure("expected a lost connection")
+        } catch let error as URLError {
+            try expectEqual(error.code, .networkConnectionLost, "retried as a lost connection")
+        }
+    }
+
+    private static func lines(_ lines: [String]) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            lines.forEach { continuation.yield($0) }
+            continuation.finish()
+        }
+    }
+
+    private static func event(_ choice: [String: Any]) -> String {
+        let data = try! JSONSerialization.data(withJSONObject: ["choices": [choice]])
+        return "data: " + String(decoding: data, as: UTF8.self)
+    }
+
+    /// As llama-server streams a reply: the role, the text in pieces, and the
+    /// reason it ended.
+    private static func reply(
+        content: String?, reasoning: String? = nil, finishReason: String
+    ) -> AsyncThrowingStream<String, Error> {
+        func pieces(_ text: String?, _ key: String) -> [String] {
+            let text = Array(text ?? "")
+            return stride(from: 0, to: text.count, by: 5).map {
+                event(["delta": [key: String(text[$0..<min($0 + 5, text.count)])], "finish_reason": NSNull()])
+            }
+        }
+        return lines(
+            [event(["delta": ["role": "assistant", "content": NSNull()], "finish_reason": NSNull()])]
+                + pieces(reasoning, "reasoning_content") + pieces(content, "content")
+                + [event(["delta": [String: Any](), "finish_reason": finishReason]), "data: [DONE]"]
+        )
     }
 
     private static func http(_ status: Int) -> URLResponse {
@@ -258,4 +365,11 @@ private final class RequestBox: @unchecked Sendable {
 private struct TestFailure: Error, CustomStringConvertible {
     let description: String
     init(_ description: String) { self.description = description }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func next() -> Int { lock.withLock { count += 1; return count } }
 }

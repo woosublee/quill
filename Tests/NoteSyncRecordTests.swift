@@ -368,7 +368,7 @@ struct NoteSyncRecordTests {
 
         // withoutProviderHost copies every context field by hand. Add a new
         // field there too, then update this count.
-        precondition(Mirror(reflecting: context).children.count == 11,
+        precondition(Mirror(reflecting: context).children.count == 12,
                      "QuillUserIssueContext changed; update withoutProviderHost")
     }
 

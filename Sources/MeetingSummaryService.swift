@@ -23,37 +23,13 @@ private struct MeetingSummaryByteTokenCounter: LocalAITokenCounting {
 /// is running but can't count; a server that won't start fails as it would
 /// for the request itself.
 private struct MeetingSummaryLocalTokenCounter: LocalAITokenCounting {
-    private static let requestTimeout: TimeInterval = 10
-
     let executor: AIProcessingBackendExecutor
     let transport: MeetingSummaryService.Transport
 
     func tokenCount(forRenderedChatPrompt prompt: String) async throws -> Int {
         try await executor.withEndpoint { [transport] endpoint in
-            do {
-                // llama-server serves /tokenize beside /v1, not under it.
-                let url = endpoint.baseURL
-                    .deletingLastPathComponent()
-                    .appendingPathComponent("tokenize")
-                var request = URLRequest(url: url)
-                request.httpMethod = "POST"
-                request.timeoutInterval = Self.requestTimeout
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = try JSONSerialization.data(
-                    withJSONObject: ["content": prompt]
-                )
-                let (data, response) = try await transport(request)
-                guard let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
-                      let object = try? JSONSerialization.jsonObject(with: data),
-                      let tokens = (object as? [String: Any])?["tokens"] as? [Any] else {
-                    return prompt.utf8.count
-                }
-                return tokens.count
-            } catch {
-                if AIProcessingFallbackPolicy.isCancellation(error) { throw error }
-                return prompt.utf8.count
-            }
+            try await LocalAIEndpointTokenCounter(endpoint: endpoint, transport: transport)
+                .tokenCount(forRenderedChatPrompt: prompt)
         }
     }
 }
@@ -88,14 +64,18 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     /// for its own backend.
     private let injectedTokenBudgeter: LocalAITokenBudgeter?
     private let transport: Transport
+    /// How a local model's reply is read; nil reads it whole.
+    private let streamingTransport: ChatCompletionStream.Transport?
 
     init(
         backendExecutor: AIProcessingBackendExecutor,
         fallbackExecutor: AIProcessingBackendExecutor?,
         chunker: MeetingSummaryTextChunker = MeetingSummaryTextChunker(),
         tokenBudgeter: LocalAITokenBudgeter? = nil,
-        transport: @escaping Transport = MeetingSummaryService.defaultTransport
+        transport injectedTransport: Transport? = nil,
+        streamingTransport: ChatCompletionStream.Transport? = nil
     ) {
+        let transport = injectedTransport ?? Self.defaultTransport
         self.backendExecutor = backendExecutor
         self.fallbackExecutor = fallbackExecutor
         self.chunker = chunker
@@ -114,6 +94,9 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                 : Self.cloudCompletionCeiling
         )
         self.transport = transport
+        // A test's own transport stands for every request.
+        self.streamingTransport = streamingTransport
+            ?? (injectedTransport == nil ? { try await LLMAPITransport.shared.lines(for: $0) } : nil)
     }
 
     func generate(
@@ -121,13 +104,19 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     ) async throws -> MeetingSummaryGenerationResult {
         do {
             return try await generateWithPrimary(source: source)
-        } catch {
+        } catch let thrown {
+            // A failed merge leaves the partial summaries, which are better
+            // than none when the fallback can't redo the summary (#1050).
+            let mergeFailure = thrown as? MeetingSummaryMergeFailure
+            let error = mergeFailure?.cause ?? thrown
+            let joinedPartials = mergeFailure.map { withProviderHost($0.joinedPartials) }
             guard let fallback = wholeSummaryFallbackExecutor(),
                   Self.isFallbackEligible(
                       error,
                       primaryIsLocal: backendExecutor.choice.isLocal,
                       fallbackIsLocal: fallback.choice.isLocal
                   ) else {
+                if let joinedPartials { return joinedPartials }
                 throw error
             }
             // The fallback service applies its own calendar rule: a cloud
@@ -138,13 +127,15 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                     fallbackExecutor: nil,
                     chunker: chunker,
                     tokenBudgeter: injectedTokenBudgeter,
-                    transport: transport
+                    transport: transport,
+                    streamingTransport: streamingTransport
                 ).generateWithPrimary(source: source)
             } catch let fallbackError {
                 // When both fail, report the model the person chose.
                 if AIProcessingFallbackPolicy.isCancellation(fallbackError) {
                     throw fallbackError
                 }
+                if let joinedPartials { return joinedPartials }
                 throw error
             }
         }
@@ -153,11 +144,23 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     private func generateWithPrimary(
         source: MeetingSummarySource
     ) async throws -> MeetingSummaryGenerationResult {
-        var result = try await MeetingSummaryGenerator(
+        let result = try await MeetingSummaryGenerator(
             requester: self,
             tokenBudgeter: tokenBudgeter,
-            chunker: chunker
+            chunker: chunker,
+            // A fallback the person chose redoes the whole summary first.
+            joinsPartialsWhenMergeFails: wholeSummaryFallbackExecutor() == nil,
+            // A local model leaves items out when it merges and takes up to
+            // half the time doing it (#1068).
+            mergesOnlyOverviews: backendExecutor.choice.isLocal
         ).generate(source: source)
+        return withProviderHost(result)
+    }
+
+    private func withProviderHost(
+        _ result: MeetingSummaryGenerationResult
+    ) -> MeetingSummaryGenerationResult {
+        var result = result
         if result.backendKind == .cloud {
             result.providerHost = URL(string: backendExecutor.cloudBaseURL)?.host
         }
@@ -168,63 +171,25 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
         prompt: MeetingSummaryPrompt
     ) async throws -> MeetingSummaryDraftReply {
         let primary = backendExecutor.choice.modelID
-        let fallback = normalizedFallback(primary: primary)
-        guard let effective = await LLMCooldownManager.shared.effectivePrimary(
-            baseURL: backendExecutor.cloudBaseURL,
+        let baseURL = backendExecutor.cloudBaseURL
+        return try await MeetingSummaryCloudModelOrder(
             primary: primary,
-            fallback: fallback
-        ) else {
-            throw MeetingSummaryError.allModelsCoolingDown
-        }
-
-        var models = [effective]
-        if effective == primary, let fallback {
-            models.append(fallback)
-        }
-
-        var lastError: Error?
-        var primaryError: Error?
-        for (index, modelID) in models.enumerated() {
-            do {
-                return try await requestDraft(
-                    prompt: prompt,
-                    executor: backendExecutor.replacingChoice(
-                        .cloud(modelID: modelID)
-                    ),
-                    localResponseFormat: nil
+            fallback: normalizedFallback(primary: primary),
+            isResting: { modelID in
+                await LLMCooldownManager.shared.isInCooldown(
+                    LLMCooldownIdentity(baseURL: baseURL, model: modelID)
                 )
-            } catch let error as MeetingSummaryError {
-                lastError = error
-                if case .rateLimited(_, let retryAfter, _) = error {
-                    await LLMCooldownManager.shared.setCooldown(
-                        LLMCooldownIdentity(
-                            baseURL: backendExecutor.cloudBaseURL,
-                            model: modelID
-                        ),
-                        retryAfterSeconds: retryAfter
-                    )
-                }
-                let canRetry = index + 1 < models.count
-                    && Self.isFallbackEligible(
-                        error,
-                        primaryIsLocal: false,
-                        fallbackIsLocal: false
-                    )
-                if canRetry {
-                    primaryError = error
-                    continue
-                }
-                // When the fallback fails too, report the primary's error.
-                throw primaryError ?? error
-            } catch {
-                if let primaryError, !AIProcessingFallbackPolicy.isCancellation(error) {
-                    throw primaryError
-                }
-                lastError = error
-                throw error
-            }
+            },
+            mayTryFallback: { _ in !Task.isCancelled }
+        ).run { [self] modelID in
+            try await requestDraft(
+                prompt: prompt,
+                executor: backendExecutor.replacingChoice(
+                    .cloud(modelID: modelID)
+                ),
+                localResponseFormat: nil
+            )
         }
-        throw lastError ?? MeetingSummaryError.allModelsCoolingDown
     }
 
     private func requestDraft(
@@ -240,15 +205,58 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                 localCompletionTokens: localCompletionTokens,
                 localResponseFormat: localResponseFormat
             )
-            let data: Data
-            let response: URLResponse
+            let modelID = endpoint.selectedModelID
+            let client = ChatCompletionClient(
+                accepts: .success,
+                errorCode: .code(allowed: { ProviderDiagnosticCode.normalized($0) }),
+                reportsLengthLimit: true,
+                transport: transport
+            )
+            let content: String?
             do {
-                (data, response) = try await transport(request)
-            } catch let error as URLError where error.code == .timedOut {
-                throw MeetingSummaryError.requestTimedOut(
-                    Self.requestTimeout(for: endpoint),
-                    modelID: endpoint.selectedModelID
-                )
+                if endpoint.kind == .local, let streamingTransport {
+                    var repetition = RepeatedTailDetector()
+                    content = try await client.streamedContent(
+                        for: request, through: streamingTransport, shouldStop: { repetition.append($0) }
+                    )
+                } else {
+                    content = try await client.content(for: request)
+                }
+            } catch let failure as ChatCompletionFailure {
+                switch failure {
+                case .timedOut:
+                    throw MeetingSummaryError.requestTimedOut(
+                        Self.requestTimeout(for: endpoint),
+                        modelID: modelID
+                    )
+                case .rateLimited(let retryAfter, let isDaily, let providerCode):
+                    if endpoint.kind == .cloud {
+                        // A daily limit outlives a relaunch, however short.
+                        await LLMCooldownManager.shared.setCooldown(
+                            LLMCooldownIdentity(
+                                baseURL: backendExecutor.cloudBaseURL,
+                                model: modelID
+                            ),
+                            retryAfterSeconds: retryAfter,
+                            persist: isDaily
+                        )
+                    }
+                    throw MeetingSummaryError.rateLimited(
+                        model: modelID,
+                        retryAfter: retryAfter,
+                        providerCode: providerCode
+                    )
+                case .http(let statusCode, let providerCode):
+                    throw MeetingSummaryError.requestFailed(
+                        statusCode: statusCode,
+                        providerCode: providerCode,
+                        modelID: modelID
+                    )
+                case .invalidReply:
+                    throw MeetingSummaryError.invalidResponse(.responseEnvelope, modelID: modelID)
+                case .lengthLimited:
+                    throw MeetingSummaryError.invalidResponse(.outputTruncated, modelID: modelID)
+                }
             } catch {
                 // A cancelled request stays a cancellation so it is never
                 // retried with the fallback.
@@ -258,38 +266,13 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
                 throw MeetingSummaryError.requestFailed(
                     statusCode: 0,
                     providerCode: nil,
-                    modelID: endpoint.selectedModelID
+                    modelID: modelID
                 )
             }
-
-            guard let http = response as? HTTPURLResponse else {
-                throw MeetingSummaryError.invalidResponse(
-                    .responseEnvelope,
-                    modelID: endpoint.selectedModelID
-                )
-            }
-            guard (200..<300).contains(http.statusCode) else {
-                let providerCode = providerErrorCode(data)
-                if http.statusCode == 429 {
-                    let cooldown = LLMCooldownManager.rateLimitCooldown(from: http)
-                    throw MeetingSummaryError.rateLimited(
-                        model: endpoint.selectedModelID,
-                        retryAfter: cooldown.seconds,
-                        providerCode: providerCode
-                    )
-                }
-                throw MeetingSummaryError.requestFailed(
-                    statusCode: http.statusCode,
-                    providerCode: providerCode,
-                    modelID: endpoint.selectedModelID
-                )
-            }
-
-            let content: String
-            do {
-                content = try responseContent(data)
-            } catch let error as MeetingSummaryError {
-                throw error.attributing(modelID: endpoint.selectedModelID)
+            // A local model that only repeats itself is stopped there, as if it
+            // had reached its limit.
+            guard let content else {
+                throw MeetingSummaryError.invalidResponse(.outputTruncated, modelID: modelID)
             }
             let config = ModelConfiguration.config(for: endpoint.selectedModelID)
             let cleaned = config.shouldStripThinkTags
@@ -317,14 +300,9 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
         }
     }
 
-    /// The shape `MeetingSummaryStrictDecoder` accepts, as JSON text so
-    /// its key order is fixed: llama-server makes the model write keys in
-    /// schema order, which follows the order the prompt shows.
-    private static let responseFormatTemplate = #"""
-    {"type":"json_schema","json_schema":{"name":"meeting_summary","schema":{"type":"object","additionalProperties":false,"required":["overview","keyPoints","decisions","actionItems","openQuestions"],"properties":{"overview":{"type":"object","additionalProperties":false,"required":["text","sourceQuotes"],"properties":{"text":PROSE,"sourceQuotes":{"type":"array","items":{"type":"string"}}}},"keyPoints":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"decisions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}},"actionItems":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["task","owner","dueDate","sourceQuote"],"properties":{"task":PROSE,"owner":{"type":["string","null"]},"dueDate":{"type":["string","null"]},"sourceQuote":{"type":["string","null"]}}}},"openQuestions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text","sourceQuote"],"properties":{"text":PROSE,"sourceQuote":{"type":["string","null"]}}}}}}}}
-    """#
-
-    private static let proseSchema = #"{"type":"string","minLength":1}"#
+    private static func responseFormat(prose: String, onlyOverview: Bool = false) -> String {
+        #"{"type":"json_schema","json_schema":{"name":"meeting_summary","schema":\#(MeetingSummaryResponseSchema.json(prose: prose, limitsOverviewQuotes: onlyOverview, onlyOverview: onlyOverview))}}"#
+    }
 
     /// Generated prose with no CJK ideographs, for an output language that
     /// doesn't write them. A small local model can otherwise drift into
@@ -333,21 +311,21 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
     /// would let the model run past the string's end.
     private static let proseWithoutHanSchema = #"{"type":"string","pattern":"^([^\"\\\\\\x00-\\x1f\u3400-\u9fff\uf900-\ufaff]|\\\\[\"\\\\/bfnrt])+$"}"#
 
-    private static let responseFormat = responseFormatTemplate
-        .replacingOccurrences(of: "PROSE", with: proseSchema)
-    private static let responseFormatWithoutHan = responseFormatTemplate
-        .replacingOccurrences(of: "PROSE", with: proseWithoutHanSchema)
+    private static let responseFormat = responseFormat(prose: MeetingSummaryResponseSchema.prose)
 
     /// Source quotes are not constrained, so Hanja spoken in the meeting is
     /// still quoted as is.
-    private static func responseFormatJSON(outputLanguageCode: String) -> String {
-        guard let code = SpokenLanguageResolver.supportedCode(outputLanguageCode) else {
-            return responseFormat
-        }
-        let primaryCode = code.split(separator: "-").first ?? ""
-        return primaryCode == "zh" || primaryCode == "ja"
-            ? responseFormat
-            : responseFormatWithoutHan
+    private static func responseFormatJSON(
+        outputLanguageCode: String,
+        onlyOverview: Bool
+    ) -> String {
+        let primaryCode = SpokenLanguageResolver.supportedCode(outputLanguageCode)?
+            .split(separator: "-").first
+        let allowsHan = primaryCode == nil || primaryCode == "zh" || primaryCode == "ja"
+        return responseFormat(
+            prose: allowsHan ? MeetingSummaryResponseSchema.prose : proseWithoutHanSchema,
+            onlyOverview: onlyOverview
+        )
     }
 
     private static func requestTimeout(for endpoint: AIProcessingEndpoint) -> TimeInterval {
@@ -416,9 +394,8 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
         return fallback
     }
 
-    /// A cloud model that is offline or timed out is retried only on a local
-    /// fallback; a cloud fallback shares the same provider.
-    static func isFallbackEligible(
+    /// Whether the whole summary may run again on the fallback.
+    private static func isFallbackEligible(
         _ error: Error,
         primaryIsLocal: Bool,
         fallbackIsLocal: Bool
@@ -427,54 +404,12 @@ final class MeetingSummaryService: MeetingSummaryGenerating, @unchecked Sendable
         if primaryIsLocal, AIProcessingFallbackPolicy.isLocalRuntimeFailure(error) {
             return true
         }
-        let reachesAnotherHost = primaryIsLocal || fallbackIsLocal
         guard let error = error as? MeetingSummaryError else { return false }
-        switch error {
-        case .rateLimited, .allModelsCoolingDown:
-            return !primaryIsLocal
-        case .invalidResponse(let subtype, _):
-            // A prompt that doesn't fit the budget won't fit the fallback.
-            return subtype != .contextBudget && subtype != .mergeBudget
-        case .outputRejected, .emptyOutput:
-            return true
-        case .requestTimedOut:
-            return reachesAnotherHost
-        case .requestFailed(let statusCode, _, _):
-            // Status 0 is a transport failure such as a lost connection.
-            return (statusCode == 0 && reachesAnotherHost)
-                || AIProcessingFallbackPolicy.isServerError(statusCode: statusCode)
-        case .invalidInput, .sourceChanged:
-            return false
-        }
-    }
-
-    private func responseContent(_ data: Data) throws -> String {
-        guard let object = try? JSONSerialization.jsonObject(with: data),
-              let root = object as? [String: Any],
-              let choices = root["choices"] as? [[String: Any]],
-              let first = choices.first else {
-            throw MeetingSummaryError.invalidResponse(.responseEnvelope)
-        }
-        // A response that hit the token limit ends mid-JSON, or has no
-        // content when reasoning used it all; say so rather than report a
-        // bad format.
-        if first["finish_reason"] as? String == "length" {
-            throw MeetingSummaryError.invalidResponse(.outputTruncated)
-        }
-        guard let message = first["message"] as? [String: Any],
-              let content = message["content"] as? String else {
-            throw MeetingSummaryError.invalidResponse(.responseEnvelope)
-        }
-        return content
-    }
-
-    private func providerErrorCode(_ data: Data) -> String? {
-        guard let object = try? JSONSerialization.jsonObject(with: data),
-              let root = object as? [String: Any],
-              let error = root["error"] as? [String: Any] else {
-            return nil
-        }
-        return ProviderDiagnosticCode.normalized(error["code"] as? String)
+        return MeetingSummaryFallbackPolicy.shouldFallBack(
+            after: error,
+            fromLocal: primaryIsLocal,
+            toLocal: fallbackIsLocal
+        )
     }
 }
 
@@ -497,7 +432,8 @@ extension MeetingSummaryService: MeetingSummaryDraftRequesting {
                     Self.localCompletionCap
                 ),
                 localResponseFormat: Self.responseFormatJSON(
-                    outputLanguageCode: request.outputLanguageCode
+                    outputLanguageCode: request.outputLanguageCode,
+                    onlyOverview: request.prompt.asksOnlyForOverview
                 )
             )
         }

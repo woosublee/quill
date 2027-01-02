@@ -39,9 +39,6 @@ struct MeetingSummaryView<Notices: View>: View {
     ]
     @State private var newActionID = UUID()
 
-    /// Waits this long after the last keystroke before saving, like the transcript.
-    private static var saveDelay: Duration { .milliseconds(500) }
-
     init(
         envelope: MeetingSummaryEnvelope,
         isEditable: Bool,
@@ -101,15 +98,17 @@ struct MeetingSummaryView<Notices: View>: View {
             // The draft's own save comes back without its empty rows; keep
             // the draft then, since the person may be typing in a new row.
             // A regenerated or reverted summary replaces the draft.
-            if newEnvelope.content == draft.removingEmptyItems() { return }
-            if let lastSavedDraft,
-               newEnvelope.content.hasSameText(as: lastSavedDraft.removingEmptyItems()) {
-                draft = draft.keepingCompletion(from: newEnvelope.content)
-                return
+            let update = MeetingSummaryDraftUpdate(
+                saved: newEnvelope.content,
+                draft: draft,
+                sent: lastSavedDraft.map { [$0] } ?? [],
+                keepsRowsForSameText: false
+            )
+            if update.isReplaced {
+                saveTask?.cancel()
+                lastSavedDraft = nil
             }
-            saveTask?.cancel()
-            lastSavedDraft = nil
-            draft = newEnvelope.content
+            if update.draft != draft { draft = update.draft }
         }
         .onAppear { draftSaver.saveNow = { saveNow() } }
         .onDisappear {
@@ -137,7 +136,7 @@ struct MeetingSummaryView<Notices: View>: View {
     private func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task { @MainActor in
-            try? await Task.sleep(for: Self.saveDelay)
+            try? await Task.sleep(for: MeetingSummaryContent.editSaveDelay)
             guard !Task.isCancelled else { return }
             saveNow()
         }
@@ -149,8 +148,7 @@ struct MeetingSummaryView<Notices: View>: View {
     private func saveNow() -> Bool {
         saveTask?.cancel()
         saveTask = nil
-        guard isEditable,
-              !draft.removingEmptyItems().hasSameText(as: envelope.content) else { return true }
+        guard isEditable, draft.needsSave(over: envelope.content) else { return true }
         // Empty rows only disappear from the saved copy; the draft keeps
         // an empty row the person is still typing in.
         guard onEditContent(draft) else { return false }
@@ -266,7 +264,7 @@ struct MeetingSummaryView<Notices: View>: View {
         guard !draft.endsWithFocusedUntypedAction(focusedID: focusedField?.rowID) else {
             return draft.actionItems
         }
-        return draft.actionItems + [Self.emptyAction(id: newActionID)]
+        return draft.actionItems + [.untyped(id: newActionID)]
     }
 
     private func actionRow(_ item: MeetingSummaryActionItem) -> some View {
@@ -411,7 +409,7 @@ struct MeetingSummaryView<Notices: View>: View {
                 if let index = draft.actionItems.firstIndex(where: { $0.id == id }) {
                     draft.actionItems[index][keyPath: field] = newValue
                 } else if id == newActionID, !newValue.isEmpty {
-                    var item = Self.emptyAction(id: id)
+                    var item = MeetingSummaryActionItem.untyped(id: id)
                     item[keyPath: field] = newValue
                     draft.actionItems.append(item)
                     newActionID = UUID()
@@ -444,16 +442,14 @@ struct MeetingSummaryView<Notices: View>: View {
             focus(.point(newID))
             return
         }
-        let point = MeetingSummaryPoint(id: UUID(), text: "", sourceQuote: nil)
-        draft[keyPath: points].insert(point, at: index + 1)
-        focus(.point(point.id))
+        focus(.point(draft.insertPoint(after: id, in: points)))
     }
 
     private func removePoint(
         _ id: UUID,
         from points: WritableKeyPath<MeetingSummaryContent, [MeetingSummaryPoint]>
     ) {
-        draft[keyPath: points].removeAll { $0.id == id }
+        draft.removePoint(id, from: points)
     }
 
     private func insertAction(after id: UUID) {
@@ -462,13 +458,11 @@ struct MeetingSummaryView<Notices: View>: View {
             focus(.task(newActionID))
             return
         }
-        let item = Self.emptyAction()
-        draft.actionItems.insert(item, at: index + 1)
-        focus(.task(item.id))
+        focus(.task(draft.insertAction(after: id)))
     }
 
     private func removeAction(_ id: UUID) {
-        draft.actionItems.removeAll { $0.id == id }
+        draft.removeAction(id)
     }
 
     /// A checkbox saves on its own through the existing completion path and
@@ -489,17 +483,6 @@ struct MeetingSummaryView<Notices: View>: View {
         DispatchQueue.main.async {
             focusedField = field
         }
-    }
-
-    private static func emptyAction(id: UUID = UUID()) -> MeetingSummaryActionItem {
-        MeetingSummaryActionItem(
-            id: id,
-            task: "",
-            owner: nil,
-            dueDate: nil,
-            sourceQuote: nil,
-            isCompleted: false
-        )
     }
 
     private func nonempty(_ value: String?) -> String? {

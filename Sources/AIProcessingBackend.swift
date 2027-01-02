@@ -303,10 +303,6 @@ enum AIProcessingFallbackPolicy {
         return networkFailureCodes.contains(urlError.code)
     }
 
-    static func isServerError(statusCode: Int) -> Bool {
-        PostProcessingFallbackPolicy.isServerError(statusCode: statusCode)
-    }
-
     /// The local runtime couldn't run the request: unknown or unsupported
     /// model, a server that didn't start or crashed, or a lost connection.
     static func isLocalRuntimeFailure(_ error: Error) -> Bool {
@@ -335,6 +331,42 @@ struct AIProcessingEndpoint: Sendable, Equatable {
     let requestModelID: String
     let selectedModelID: String
     let supportsImages: Bool
+}
+
+/// Counts a prompt with a running local model's own tokenizer. Falls back to
+/// one token a byte when the server can't count.
+struct LocalAIEndpointTokenCounter: LocalAITokenCounting {
+    private static let requestTimeout: TimeInterval = 10
+
+    let endpoint: AIProcessingEndpoint
+    let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse)
+
+    func tokenCount(forRenderedChatPrompt prompt: String) async throws -> Int {
+        do {
+            // llama-server serves /tokenize beside /v1, not under it.
+            let url = endpoint.baseURL
+                .deletingLastPathComponent()
+                .appendingPathComponent("tokenize")
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.timeoutInterval = Self.requestTimeout
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(
+                withJSONObject: ["content": prompt]
+            )
+            let (data, response) = try await transport(request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let object = try? JSONSerialization.jsonObject(with: data),
+                  let tokens = (object as? [String: Any])?["tokens"] as? [Any] else {
+                return prompt.utf8.count
+            }
+            return tokens.count
+        } catch {
+            if AIProcessingFallbackPolicy.isCancellation(error) { throw error }
+            return prompt.utf8.count
+        }
+    }
 }
 
 enum AIProcessingBackendError: LocalizedError, Equatable {

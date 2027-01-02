@@ -54,7 +54,7 @@ struct AppStateStorageSafetyTests {
         try await verifiesClearingHistoryRemovesUnrecoveredPieces()
         try await verifiesDeletedUnrecoveredNoteStaysDeletedWhenPieceRemovalStops()
         try await verifiesRecoveringNoteCannotBeDeleted()
-        try await verifiesDeletedSummaryCanBeCancelled()
+        try await verifiesDeletedSummaryIsGoneForGood()
         try await verifiesLeftoverRecordingNoteCanBeDeletedDuringAnotherRecording()
         try await AppStateTestStorage.withIsolatedStorage { environment in
             try prepareStorageDirectories(for: environment.storageLayout)
@@ -1637,10 +1637,9 @@ struct AppStateStorageSafetyTests {
         }
     }
 
-    /// Deleting a summary keeps it for the Cancel window (#440): Cancel puts
-    /// it back, a later deletion ends the window, and a note that has a new
-    /// summary isn't overwritten.
-    private static func verifiesDeletedSummaryCanBeCancelled() async throws {
+    /// Deleting only a summary takes it from the list and the store at once;
+    /// the note stays.
+    private static func verifiesDeletedSummaryIsGoneForGood() async throws {
         try await AppStateTestStorage.withIsolatedStorage { environment in
             try prepareStorageDirectories(for: environment.storageLayout)
             let summary = MeetingSummaryEnvelope(
@@ -1660,36 +1659,18 @@ struct AppStateStorageSafetyTests {
             )
             let note = makeHistoryItem(audioFileName: nil, transcriptFileName: nil)
                 .withMeetingSummary(summary)
-            let other = makeHistoryItem(audioFileName: nil, transcriptFileName: nil)
             let store = PipelineHistoryStore(storeURL: environment.storageLayout.historyStoreURL)
             _ = try store.append(note, maxCount: Int.max)
-            _ = try store.append(other, maxCount: Int.max)
             let appState = await MainActor.run { AppState(dependencies: environment.dependencies) }
             let stored = { store.loadAllHistory().first { $0.id == note.id } }
 
-            // Cancel puts the summary back, in memory and in the store.
-            let pendingAfterDelete = try await MainActor.run { () -> Bool in
+            let kept = try await MainActor.run { () -> Bool in
                 try appState.deleteMeetingSummary(noteID: note.id)
-                return appState.pendingSummaryDeletion?.noteID == note.id
+                let listed = appState.pipelineHistory.first { $0.id == note.id }
+                return listed != nil && listed?.meetingSummary == nil
             }
-            try expect(pendingAfterDelete, "a deleted summary waits for Cancel")
-            try expect(stored()?.meetingSummaryJSON == nil, "the summary is deleted from the store")
-            let restored = await MainActor.run { () -> Bool in
-                appState.cancelPendingSummaryDeletion()
-                return appState.pendingSummaryDeletion == nil
-                    && appState.pipelineHistory.first { $0.id == note.id }?.meetingSummary != nil
-            }
-            try expect(restored, "Cancel puts the summary back in the list")
-            try expect(stored()?.meetingSummary?.sourceFingerprint == summary.sourceFingerprint, "Cancel saves the summary again")
-
-            // A later note deletion ends the summary's Cancel window.
-            let endedByDeletion = try await MainActor.run { () -> Bool in
-                try appState.deleteMeetingSummary(noteID: note.id)
-                appState.moveHistoryEntriesToRecentlyDeleted(ids: [other.id])
-                return appState.pendingSummaryDeletion == nil
-            }
-            try expect(endedByDeletion, "a new deletion ends the summary's Cancel window")
-            try expect(stored()?.meetingSummaryJSON == nil, "the summary stays deleted")
+            try expect(kept, "the note stays in the list without its summary")
+            try expect(stored() != nil && stored()?.meetingSummaryJSON == nil, "the summary is deleted from the store")
         }
     }
 
