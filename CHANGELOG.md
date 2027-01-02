@@ -8,6 +8,12 @@ This project uses semantic versioning for public releases. Use `MAJOR.MINOR.PATC
 - `MINOR` changes add user-visible features and improvements.
 - `PATCH` changes fix bugs, polish existing behavior, or make small internal improvements.
 
+## [1.12.0] - 2027-01-03
+
+### Added
+
+- **Keep AirPods' microphone ready.** Short dictations no longer lose their first words. Turn it on in Settings › Input; it is off by default and needs macOS 26 or later and AirPods with the high-quality microphone mode. Music may stutter with apps that adjust your Mac's sound.
+
 ## [1.11.0] - 2027-01-02
 
 ### Added
