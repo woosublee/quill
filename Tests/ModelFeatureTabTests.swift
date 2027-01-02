@@ -29,6 +29,7 @@ struct ModelFeatureTabTests {
         let data = try Data(contentsOf: URL(fileURLWithPath: "Resources/Localization/Localizable.xcstrings"))
         let strings = (try JSONSerialization.jsonObject(with: data) as! [String: Any])["strings"] as! [String: Any]
         let keys = ModelFeatureTab.allCases.flatMap { [$0.titleKey, $0.tabTitleKey, $0.descriptionKey] } + [
+            ModelFeatureTab.transcriptionOffKey,
             note(.transcription, on: true, locked: true)!,
             note(.transcription, on: false, choice: true)!,
             note(.postProcessing, on: true, stt: false)!,

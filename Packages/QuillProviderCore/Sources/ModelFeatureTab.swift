@@ -27,6 +27,10 @@ public enum ModelFeatureTab: String, CaseIterable, Identifiable, Hashable, Senda
         }
     }
 
+    /// What the button that opens the panel says instead of a transcription
+    /// model while transcription is off: recordings are still made.
+    public static let transcriptionOffKey = "Record only"
+
     /// The tab itself, where four titles share a phone's width.
     public var tabTitleKey: String {
         self == .postProcessing ? "Cleanup" : titleKey
