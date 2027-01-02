@@ -54,11 +54,12 @@ It is built for everyday writing and work notes: replying to messages, drafting 
 | Model | Best for | Size | Korean errors | English errors | 30-min recording |
 |---|---|---|---|---|---|
 | Whisper large-v3-turbo | Recordings in one language | 1.6 GB | 1.5% | 5.3% | 38 s |
+| Cohere Transcribe 2 Nano | Everyday recordings on any Mac | 0.5 GB | 1.5% | 5.0% | 20 s |
 | Qwen3-ASR 1.7B | Meetings that mix Korean and English (16 GB of memory or more) | 2.5 GB | 1.3% | 4.5% | 66 s |
-| Qwen3-ASR 0.6B | Macs with little free storage | 1.0 GB | 2.7% | 5.5% | 35 s |
+| Qwen3-ASR 0.6B | Languages Nano leaves out, such as Russian or Thai | 1.0 GB | 2.7% | 5.5% | 35 s |
 | Gemma 4 E4B | When you already use it for other AI features (16 GB of memory or more) | 6.0 GB | 3.1% | 9.0% | 111 s |
 
-<sub>December 2026, M4 Max, Quill 1.6.3. Error rates on FLEURS public read speech (character error rate for Korean, word error rate for English); times on a ~30-minute Korean recording of joined Zeroth read sentences. Real meetings can have more errors.</sub>
+<sub>December 2026, M4 Max, Quill 1.6.3 (Nano: January 2027, on the newer engine it needs). Error rates on FLEURS public read speech (character error rate for Korean, word error rate for English); times on a ~30-minute Korean recording of joined Zeroth read sentences. Real meetings can have more errors.</sub>
 
 ## Requirements
 

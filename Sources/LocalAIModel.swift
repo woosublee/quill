@@ -275,7 +275,37 @@ struct LocalAIModelCatalog {
         transcriptionRequestFormat: .qwen3ASRChatCompletions
     )
 
-    static let all: [LocalAIModel] = [quality, qwen25_7B, gemma4E4B, qwen3ASR06B, qwen3ASR17B]
+    // #918: needs llama.cpp v1.2.0 or later. Two requests at once are no
+    // faster than one (20.3 s and 19.6 s for 30 minutes), so it keeps one slot.
+    static let cohereTranscribeNano = LocalAIModel(
+        id: "cohere-transcribe-2.0-nano",
+        displayName: "Cohere Transcribe 2 Nano",
+        description: "Small, fast, and accurate in 14 languages, including Korean.",
+        artifacts: [
+            LocalAIModelArtifact(
+                downloadURL: URL(string: "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8/cohere-transcribe-2.0-nano-Q8_0.gguf")!,
+                expectedFileName: "cohere-transcribe-2.0-nano-Q8_0.gguf",
+                approximateBytes: 89_564_544,
+                checksumSHA256: "f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7"
+            ),
+            LocalAIModelArtifact(
+                downloadURL: URL(string: "https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf")!,
+                expectedFileName: "cohere-transcribe-2.0-nano-mmproj-Q8_0.gguf",
+                approximateBytes: 383_457_888,
+                checksumSHA256: "8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c"
+            )
+        ],
+        // Measured about 0.8 GB resident with the projector loaded; rounded up.
+        approximateResidentRAMBytes: 1_000_000_000,
+        minimumPhysicalMemoryBytes: 8 * 1024 * 1024 * 1024,
+        capabilities: AIModelCapabilityCatalog.cohereTranscribeCapabilities,
+        runtime: .visionChat(projectorArtifactFileName: "cohere-transcribe-2.0-nano-mmproj-Q8_0.gguf"),
+        transcriptionRequestFormat: .cohereTranscribeChatCompletions
+    )
+
+    static let all: [LocalAIModel] = [
+        quality, qwen25_7B, gemma4E4B, qwen3ASR06B, qwen3ASR17B, cohereTranscribeNano
+    ]
 
     /// The model that replaced `model`, if any (#917).
     static func replacement(for model: LocalAIModel) -> LocalAIModel? {

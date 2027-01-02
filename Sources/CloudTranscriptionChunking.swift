@@ -84,13 +84,6 @@ enum TranscriptionChunkSizing: Equatable, Sendable {
     }
 }
 
-enum LocalTranscriptionChunkLimits {
-    /// 60 s at 16 kHz mono. Gemma 4 silently drops audio past about 2 minutes.
-    static let maximumFrameCount: UInt64 = 960_000
-    /// 20 s search back from the nominal end for a quiet cut point.
-    static let silenceSearchFrameCount: UInt64 = 320_000
-}
-
 struct CloudTranscriptionSourceIdentity: Codable, Equatable, Sendable {
     let audioFileName: String
     let physicalByteCount: UInt64

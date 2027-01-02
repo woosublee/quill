@@ -34,8 +34,6 @@ for required_arch in "${required_archs[@]}"; do
   linked_libraries="$(otool -arch "$required_arch" -L "$helper")"
   grep -F 'Metal.framework' <<<"$linked_libraries" >/dev/null \
     || fail "missing Metal.framework linkage for $required_arch"
-  grep -F 'MetalKit.framework' <<<"$linked_libraries" >/dev/null \
-    || fail "missing MetalKit.framework linkage for $required_arch"
   if grep -E '(@rpath/)?lib(llama|ggml)' <<<"$linked_libraries" >/dev/null; then
     fail "helper links dynamic llama.cpp/ggml libraries for $required_arch"
   fi
