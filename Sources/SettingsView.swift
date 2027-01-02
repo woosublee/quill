@@ -5088,7 +5088,7 @@ struct InputSettingsView: View {
     private var keepBluetoothMicReadyOption: some View {
         Toggle("Keep AirPods microphone ready", isOn: $appState.keepBluetoothMicReady)
             .toggleStyle(.settingsOption)
-        Text("Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback.")
+        Text("Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback. Music may stutter with apps that adjust your Mac’s sound.")
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)

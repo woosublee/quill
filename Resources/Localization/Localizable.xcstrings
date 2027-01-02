@@ -17,18 +17,18 @@
         }
       }
     },
-    "Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback.": {
+    "Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback. Music may stutter with apps that adjust your Mac’s sound.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback."
+            "value": "Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback. Music may stutter with apps that adjust your Mac’s sound."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "마이크와 스피커가 같은 AirPods일 때 녹음이 더 빨리 시작돼요. 녹음하지 않는 동안에는 아무것도 저장하지 않지만, macOS에 마이크 사용 중으로 보일 수 있고 배터리와 소리 재생에 영향을 줄 수 있어요."
+            "value": "마이크와 스피커가 같은 AirPods일 때 녹음이 더 빨리 시작돼요. 녹음하지 않는 동안에는 아무것도 저장하지 않지만, macOS에 마이크 사용 중으로 보일 수 있고 배터리와 소리 재생에 영향을 줄 수 있어요. 소리를 조절하는 다른 앱과 함께 쓰면 음악이 끊길 수 있어요."
           }
         }
       }

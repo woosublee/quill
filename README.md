@@ -37,6 +37,7 @@ It is built for everyday writing and work notes: replying to messages, drafting 
 - **Turn speech into finished text:** Clean up filler words, punctuation, phrasing, names, and project-specific vocabulary before the text is pasted.
 - **Edit by voice:** Highlight existing text and say what to change, such as “make this shorter” or “turn this into bullets.”
 - **Keep context with your notes:** Use local history, optional calendar context, and Note Browser workflows to connect recordings with the work they came from.
+- **Start fast with AirPods:** Optionally keep supported AirPods' microphone ready so the first words of a short dictation aren't lost (macOS 26 or later, off by default).
 - **Turn meetings into notes:** Summarize a recording into key points and to-dos, and see who said what (macOS 14 or later on Apple silicon).
 - **Keep notes on all your devices:** Sync through your own iCloud or Google Drive with your other Macs and with [Quill for iPhone and iPad](https://apps.apple.com/app/id6823384148).
 - **Choose your transcription path:** Use provider-based transcription or local transcription options depending on your privacy, speed, and setup needs.
