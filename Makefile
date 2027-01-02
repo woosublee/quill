@@ -377,7 +377,7 @@ $(SHARED_CORE_BUILD_DIR)/%/libQuillSummaryGenerationCore.a: $(SUMMARY_GENERATION
 	@mkdir -p "$(@D)"
 	$(call shared_core_compile,QuillSummaryGenerationCore,$(SUMMARY_GENERATION_CORE_SOURCES),-I "$(@D)")
 
-$(APP_EXECUTABLE_TARGET): $(SOURCES) Info.plist $(ICON_ICNS) $(BUILD_SETTINGS) $(SPARKLE_STAMP) $(WHISPER_STAMP) $(LLAMA_STAMP) $(LOCALIZATION_STAMP) $(APP_SOURCES_STAMP) $(SPEAKER_STAMP) Quill.entitlements $(PROVISIONING_SCRIPT) $(PROVISIONING_PROFILE) $(if $(filter universal,$(ARCH)),$(foreach arch,$(SHARED_CORE_ARCHS),$(call shared_core_lib,$(arch))),$(call shared_core_lib,$(ARCH)))
+$(APP_EXECUTABLE_TARGET): $(SOURCES) Info.plist $(ICON_ICNS) $(BUILD_SETTINGS) $(SPARKLE_STAMP) $(WHISPER_STAMP) $(LLAMA_STAMP) $(LOCALIZATION_STAMP) $(APP_SOURCES_STAMP) $(SPEAKER_STAMP) ThirdPartyNotices.md Quill.entitlements $(PROVISIONING_SCRIPT) $(PROVISIONING_PROFILE) $(if $(filter universal,$(ARCH)),$(foreach arch,$(SHARED_CORE_ARCHS),$(call shared_core_lib,$(arch))),$(call shared_core_lib,$(ARCH)))
 	@mkdir -p "$(MACOS_DIR)" "$(RESOURCES)" "$(FRAMEWORKS)"
 	@framework="$$(cat "$(SPARKLE_STAMP)" 2>/dev/null)"; \
 		if [ -z "$$framework" ] || [ ! -d "$$framework" ]; then \
@@ -440,6 +440,7 @@ endif
 	@plutil -replace GoogleCalendarOAuthClientID -string "$(GOOGLE_CALENDAR_OAUTH_CLIENT_ID)" "$(CONTENTS)/Info.plist"
 	@plutil -replace GoogleCalendarOAuthClientSecret -string "$(GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET)" "$(CONTENTS)/Info.plist"
 	@cp $(ICON_ICNS) "$(RESOURCES)/AppIcon.icns"
+	@cp ThirdPartyNotices.md "$(RESOURCES)/ThirdPartyNotices.md"
 	@rm -rf "$(RESOURCES)/en.lproj" "$(RESOURCES)/ko.lproj"
 	@ditto --norsrc --noextattr "$(LOCALIZATION_BUILD_DIR)/en.lproj" "$(RESOURCES)/en.lproj"
 	@ditto --norsrc --noextattr "$(LOCALIZATION_BUILD_DIR)/ko.lproj" "$(RESOURCES)/ko.lproj"
@@ -926,6 +927,8 @@ _test-core: $(SPARKLE_STAMP) $(LOCALIZATION_STAMP) $(TEST_BUILD_DIR)/Localizatio
 	@$(TEST_BUILD_DIR)/AppTextInsertionCoreTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/LazyAccessibilityActivation.swift Tests/LazyAccessibilityActivationCoreTests.swift -o $(TEST_BUILD_DIR)/LazyAccessibilityActivationCoreTests
 	@$(TEST_BUILD_DIR)/LazyAccessibilityActivationCoreTests
+	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/BluetoothMicHardware.swift Sources/BluetoothMicWarmup.swift Tests/BluetoothMicWarmupTests.swift -o $(TEST_BUILD_DIR)/BluetoothMicWarmupTests
+	@$(TEST_BUILD_DIR)/BluetoothMicWarmupTests
 	@swiftc -parse-as-library $(call shared_core_flags,$(HOST_ARCH)) $(STANDALONE_TEST_TARGET) Sources/ConfiguredTimeout.swift Sources/WaveformAmplitude.swift Tests/RecordingSafetyLimitsTests.swift -o $(TEST_BUILD_DIR)/RecordingSafetyLimitsTests
 	@$(TEST_BUILD_DIR)/RecordingSafetyLimitsTests
 	@$(TEST_BUILD_DIR)/CalendarEventMatcherTests

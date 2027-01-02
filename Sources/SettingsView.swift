@@ -5073,9 +5073,44 @@ struct InputSettingsView: View {
             }
             .disabled(appState.isRecording)
             .opacity(appState.isRecording ? 0.5 : 1)
+
+            if #available(macOS 26, *) {
+                Divider()
+                keepBluetoothMicReadyOption
+            }
         }
         .onAppear {
             appState.refreshAvailableMicrophones()
+        }
+    }
+
+    @ViewBuilder
+    private var keepBluetoothMicReadyOption: some View {
+        Toggle("Keep AirPods microphone ready", isOn: $appState.keepBluetoothMicReady)
+            .toggleStyle(.settingsOption)
+        Text("Recording starts faster when the same AirPods are your microphone and speaker. Nothing is recorded in between, but macOS may show the microphone as in use, and it can affect battery life and playback. Music may stutter with apps that adjust your Mac’s sound.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if let statusKey = bluetoothMicStatusKey {
+            Text(localizedCatalogString(statusKey))
+                .font(.caption.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var bluetoothMicStatusKey: String? {
+        // Turned off, it can still be waiting to give the headset back.
+        guard appState.keepBluetoothMicReady || appState.bluetoothMicStatus == .releasing else { return nil }
+        switch appState.bluetoothMicStatus {
+        case .inactive: return nil
+        case .needsPermission: return "Microphone access is needed."
+        case .unavailable: return "No supported AirPods are both your microphone and speaker."
+        case .busy: return "Waiting until the AirPods aren’t in use."
+        case .preparing: return "Getting the microphone ready…"
+        case .ready: return "The microphone is ready."
+        case .failed: return "The microphone couldn’t be kept ready. Recording still works as usual."
+        case .releasing: return "Waiting to return the AirPods to normal playback."
         }
     }
 
