@@ -3,6 +3,19 @@ import AVFoundation
 import Combine
 import os
 
+/// The headset Quill switched and hasn't given back. Quitting while music plays
+/// can't wait for it to end, so the next launch gives it back.
+struct BluetoothMicMemory {
+    var load: () -> String?
+    var save: (String?) -> Void
+
+    static let none = BluetoothMicMemory(load: { nil }, save: { _ in })
+    static let saved = BluetoothMicMemory(
+        load: { UserDefaults.standard.string(forKey: "switched_bluetooth_output") },
+        save: { UserDefaults.standard.set($0, forKey: "switched_bluetooth_output") }
+    )
+}
+
 /// Keeps a supported headset's microphone ready between recordings (#1000).
 /// All HAL operations are serialized off the recording path. Route changes,
 /// permission revocations and Bluetooth handoffs can happen without an
@@ -27,11 +40,13 @@ final class BluetoothMicWarmup: @unchecked Sendable {
 
     init(
         hardware: BluetoothMicHardware = CoreAudioBluetoothMic(),
+        memory: BluetoothMicMemory = .none,
         isAuthorized: @escaping () -> Bool = {
             AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         }
     ) {
-        session = BluetoothMicSession(hardware: hardware)
+        session = BluetoothMicSession(hardware: hardware, memory: memory)
+        if memory.load() != nil { engagement.withLock { $0.isEngaged = true } }
         self.isAuthorized = isAuthorized
         let center = NSWorkspace.shared.notificationCenter
         workspaceObservers = [
@@ -129,19 +144,40 @@ final class BluetoothMicSession {
 
     private(set) var status: Status = .inactive
     private let hardware: BluetoothMicHardware
-    private var owned: BluetoothMicRoute?
+    private let memory: BluetoothMicMemory
+    /// An earlier run's headset is looked for once.
+    private var hasLookedBack = false
+    private var owned: BluetoothMicRoute? {
+        didSet { if owned != oldValue { memory.save(owned?.outputUID) } }
+    }
     private var pending: BluetoothMicRoute?
     private var deadline: ContinuousClock.Instant?
     private var verifyReleaseAfter: ContinuousClock.Instant?
     private var retryAfter: ContinuousClock.Instant?
     private(set) var isReleasing = false
 
-    init(hardware: BluetoothMicHardware) {
+    init(hardware: BluetoothMicHardware, memory: BluetoothMicMemory = .none) {
         self.hardware = hardware
+        self.memory = memory
+    }
+
+    /// Takes back what an earlier run switched, to release it like our own.
+    private func lookBack() {
+        guard !hasLookedBack else { return }
+        hasLookedBack = true
+        guard let outputUID = memory.load() else { return }
+        if let route = hardware.switchedRoute(outputUID: outputUID) {
+            owned = route
+            isReleasing = true
+        } else {
+            // Gone, or back to normal by itself.
+            memory.save(nil)
+        }
     }
 
     @discardableResult
     func update(selection: String?, recording: Bool, now: ContinuousClock.Instant = .now) -> TimeInterval {
+        lookBack()
         if selection == nil {
             retryAfter = nil
             status = .inactive

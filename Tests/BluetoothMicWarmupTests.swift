@@ -40,6 +40,17 @@ struct BluetoothMicWarmupTests {
             events.append(cancelPending ? "cancel" : "release")
             return releaseSucceeds
         }
+        var isSwitched = true
+        func switchedRoute(outputUID: String) -> BluetoothMicRoute? {
+            isSwitched && outputUID == headset.outputUID ? connected : nil
+        }
+    }
+
+    private final class Saved {
+        var output: String?
+        var memory: BluetoothMicMemory {
+            BluetoothMicMemory(load: { self.output }, save: { self.output = $0 })
+        }
     }
 
     static func main() {
@@ -62,6 +73,8 @@ struct BluetoothMicWarmupTests {
         testSleepWaitsForTheRelease()
         testReleaseFinishesAfterTheRecording()
         testQuitDuringNegotiationChecksAgain()
+        testNextLaunchGivesBackWhatQuittingCouldNot()
+        testOffGivesBackAnEarlierRunsHeadset()
         print("BluetoothMicWarmupTests passed")
     }
 
@@ -213,6 +226,7 @@ struct BluetoothMicWarmupTests {
             add("release")
             return true
         }
+        func switchedRoute(outputUID: String) -> BluetoothMicRoute? { headset }
     }
 
     private static func waitFor(_ semaphore: DispatchSemaphore, _ message: String) {
@@ -275,10 +289,17 @@ struct BluetoothMicWarmupTests {
         let warmup = BluetoothMicWarmup(hardware: hw, isAuthorized: { true })
         warmup.update(selection: "default", recording: false)
         waitFor(hw.started, "The microphone is kept ready")
-        warmup.update(selection: nil, recording: true)
+        let refreshed = DispatchSemaphore(value: 0)
+        let watch = warmup.status.dropFirst().sink { if $0 == .releasing { refreshed.signal() } }
+        // The first only begins the release; the next would finish it.
+        for _ in 0..<2 {
+            warmup.update(selection: nil, recording: true)
+            waitFor(refreshed, "The update was handled")
+        }
         TestSupport.expect(!hw.log.contains("release"), "Not under a recording")
         warmup.update(selection: nil, recording: false)
         waitFor(hw.releasing, "The headset is given back once the recording ends")
+        watch.cancel()
     }
 
     private static func testQuitDuringNegotiationChecksAgain() {
@@ -288,6 +309,49 @@ struct BluetoothMicWarmupTests {
         session.shutdown(quitting: true)
         TestSupport.expectEqual(hw.events, ["request", "stop", "cancel", "release"])
         TestSupport.expect(!session.isReleasing, "The switch that was still under way is checked before quitting")
+    }
+
+    /// Music still plays when Quill quits, so the release has to wait for the
+    /// next launch.
+    private static func testNextLaunchGivesBackWhatQuittingCouldNot() {
+        let hw = Hardware()
+        let saved = Saved()
+        hw.ready = true
+        let first = BluetoothMicSession(hardware: hw, memory: saved.memory)
+        for _ in 0..<3 { first.update(selection: "default", recording: false) }
+        TestSupport.expectEqual(saved.output, headset.outputUID)
+        hw.releaseSucceeds = false
+        first.shutdown(quitting: true)
+        TestSupport.expectEqual(saved.output, headset.outputUID)
+
+        hw.events = []
+        let second = BluetoothMicSession(hardware: hw, memory: saved.memory)
+        second.update(selection: nil, recording: false)
+        TestSupport.expect(second.isReleasing, "It waits while the music plays")
+        second.update(selection: nil, recording: true)
+        hw.releaseSucceeds = true
+        second.update(selection: nil, recording: false)
+        TestSupport.expectEqual(hw.events, ["release", "release"])
+        TestSupport.expect(!second.isReleasing, "Given back once it can be")
+        TestSupport.expectEqual(saved.output, nil)
+
+        // Back to normal by itself meanwhile: nothing is written to it.
+        hw.events = []
+        hw.isSwitched = false
+        saved.output = headset.outputUID
+        let third = BluetoothMicSession(hardware: hw, memory: saved.memory)
+        third.update(selection: nil, recording: false)
+        TestSupport.expectEqual(hw.events, [])
+        TestSupport.expectEqual(saved.output, nil)
+    }
+
+    private static func testOffGivesBackAnEarlierRunsHeadset() {
+        let hw = LiveHardware()
+        let saved = Saved()
+        saved.output = headset.outputUID
+        let warmup = BluetoothMicWarmup(hardware: hw, memory: saved.memory, isAuthorized: { true })
+        warmup.update(selection: nil, recording: false)
+        waitFor(hw.releasing, "Given back though the setting is off")
     }
 
     private static func testSuspendReleases() {

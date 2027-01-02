@@ -26,6 +26,8 @@ protocol BluetoothMicHardware: AnyObject {
     func startIdleInput(_ route: BluetoothMicRoute) -> Bool
     func stopIdleInput()
     func releaseStereo(_ route: BluetoothMicRoute, cancelPending: Bool) -> Bool
+    /// The headset `outputUID` names, if it is connected and still switched.
+    func switchedRoute(outputUID: String) -> BluetoothMicRoute?
 }
 
 /// Only called on the warmup queue. Never changes the default input, output or volume.
@@ -97,6 +99,16 @@ final class CoreAudioBluetoothMic: BluetoothMicHardware {
         let route = BluetoothMicRoute(input: input, output: output, inputUID: inputUID, outputUID: outputUID)
         return route.matches(selection: selection, defaultInput: number(system, kAudioHardwarePropertyDefaultInputDevice))
             ? route : nil
+    }
+
+    func switchedRoute(outputUID: String) -> BluetoothMicRoute? {
+        guard #available(macOS 26, *), outputUID.hasSuffix(":output"),
+              let output = deviceID(for: outputUID), output != kAudioObjectUnknown,
+              number(output, Self.profile) == Self.sco else { return nil }
+        let inputUID = String(outputUID.dropLast(":output".count)) + ":input"
+        // `releaseStereo` looks the input up again.
+        return BluetoothMicRoute(input: deviceID(for: inputUID) ?? kAudioObjectUnknown, output: output,
+                                 inputUID: inputUID, outputUID: outputUID)
     }
 
     func canBegin(_ route: BluetoothMicRoute) -> Bool {

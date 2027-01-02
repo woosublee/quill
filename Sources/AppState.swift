@@ -3842,7 +3842,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
     }
     @Published private(set) var bluetoothMicStatus: BluetoothMicSession.Status = .inactive
-    private let bluetoothMicWarmup = BluetoothMicWarmup()
+    private let bluetoothMicWarmup = BluetoothMicWarmup(memory: .saved)
     private var bluetoothMicWarmupCancellable: AnyCancellable?
     /// False while setup is open. The recording is still followed then, so
     /// the headset is given back once it ends.
