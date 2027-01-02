@@ -1,6 +1,6 @@
 # ModelPicker
 
-노트 사이드바 둘째 줄, `InputPicker` 옆 남은 폭을 채우는 모델 버튼입니다(`modelButton`). 전사 모델 이름을 보여 줍니다.
+노트 사이드바 둘째 줄, `InputPicker` 옆 남은 폭을 채우는 모델 버튼입니다(`modelButton`). 전사 모델 이름을 보여 주고, 전사를 끄면 "녹음만"입니다.
 
 - 높이 26, 좌우 8, 반경 7, primary 6% 채움. `waveform` 아이콘 + 모델 이름(12 Semibold, 끝 말줄임) + 아래 화살표 8. 폭은 모델 이름에 따라 바뀌지 않습니다.
 - 누르면 모델 창(`ModelPopoverView`)이 열립니다: 전사, 후처리, 요약, 화자 분리 칸(공용 `ModelFeatureTab`, iPhone 모델 시트와 같음)마다 스위치와 모델 목록, 안 받은 모델의 받기, 설정으로 가는 톱니. 버튼 왼쪽 끝에 맞춰 아래로 펼쳐지고 팝오버 꼬리는 없습니다(`dropdownPanel`). 골라도 닫히지 않습니다.

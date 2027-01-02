@@ -317,10 +317,10 @@ C["SearchField"] = (70, "노트 검색 필드", None, f'''<div class="q-stage co
 - 검색어가 있으면 오른쪽에 지우기(`xmark.circle.fill` 10, `label-tertiary`). Esc나 지우기는 검색어를 비우고 닫습니다. 검색어가 비어 있을 때 포커스가 떠나면 닫힙니다.
 """)
 
-C["ModelPicker"] = (80, "다음 녹음의 전사 모델", None, f'''<div class="q-stage" style="background:var(--surface-window);width:280px;flex-direction:column">{item(f'<span class="q-input model" style="width:200px">{ic("wave", 12)}<span class="lb">Whisper Large v3 Turbo</span>{ic("chev", 8, 1.8)}</span>', '기본')}{item(f'<span class="q-input model" style="width:200px">{ic("wave", 12)}<span class="lb">끔</span>{ic("chev", 8, 1.8)}</span>', '전사를 껐을 때')}</div>''',
+C["ModelPicker"] = (80, "다음 녹음의 전사 모델", None, f'''<div class="q-stage" style="background:var(--surface-window);width:280px;flex-direction:column">{item(f'<span class="q-input model" style="width:200px">{ic("wave", 12)}<span class="lb">Whisper Large v3 Turbo</span>{ic("chev", 8, 1.8)}</span>', '기본')}{item(f'<span class="q-input model" style="width:200px">{ic("wave", 12)}<span class="lb">녹음만</span>{ic("chev", 8, 1.8)}</span>', '전사를 껐을 때')}</div>''',
 """# ModelPicker
 
-노트 사이드바 둘째 줄, `InputPicker` 옆 남은 폭을 채우는 모델 버튼입니다(`modelButton`). 전사 모델 이름을 보여 줍니다.
+노트 사이드바 둘째 줄, `InputPicker` 옆 남은 폭을 채우는 모델 버튼입니다(`modelButton`). 전사 모델 이름을 보여 주고, 전사를 끄면 "녹음만"입니다.
 
 - 높이 26, 좌우 8, 반경 7, primary 6% 채움. `waveform` 아이콘 + 모델 이름(12 Semibold, 끝 말줄임) + 아래 화살표 8. 폭은 모델 이름에 따라 바뀌지 않습니다.
 - 누르면 모델 창(`ModelPopoverView`)이 열립니다: 전사, 후처리, 요약, 화자 분리 칸(공용 `ModelFeatureTab`, iPhone 모델 시트와 같음)마다 스위치와 모델 목록, 안 받은 모델의 받기, 설정으로 가는 톱니. 버튼 왼쪽 끝에 맞춰 아래로 펼쳐지고 팝오버 꼬리는 없습니다(`dropdownPanel`). 골라도 닫히지 않습니다.

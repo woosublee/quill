@@ -9,6 +9,7 @@ import QuillAudioLevelCore
 import QuillNoteCore
 import QuillNoteSyncCore
 import QuillNoteUI
+import QuillProviderCore
 import QuillDesignTokens
 
 // MARK: - Audio Import
@@ -812,13 +813,13 @@ struct NoteBrowserView: View {
     private var transcriptionSelectionLabel: String {
         appState.transcriptionEnabled
             ? appState.noteBrowserTranscriptionChoiceLabel
-            : localizedCatalogString("Off")
+            : localizedCatalogString(ModelFeatureTab.transcriptionOffKey)
     }
 
     private var transcriptionSelectionDetailLabel: String {
         appState.transcriptionEnabled
             ? appState.noteBrowserTranscriptionChoiceDetailLabel
-            : localizedCatalogString("Off")
+            : localizedCatalogString(ModelFeatureTab.transcriptionOffKey)
     }
 
     var body: some View {
